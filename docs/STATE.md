@@ -8,11 +8,11 @@ Phase 0, in progress.
 
 ## Last done
 
-Task 2 — repo skeleton, toolchain (Rokit-pinned), Lune test runner, CI workflow, docs.
+Tasks 2–9 code. Tasks 2, 3, 4, 5 and 8 are complete (54 Lune tests passing). Tasks 6, 7 and 9 have their code and tests in place, and a Lune simulation passes; each still needs its Studio check (see Next step).
 
 ## Next step
 
-Task 3 — `Schema.validate` with its 16 test cases.
+Run the Studio checks, in order: Task 6 step 6 (boot lines), Task 7 step 6 (Ping round trip, bad type, rate limit), Task 9 steps 5–9 (persistence, tampering, leave during load, session stolen, live server). Then Task 10 (Server Authority spike) and Task 11 (sign-off).
 
 ## Open bugs
 
