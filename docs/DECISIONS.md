@@ -13,3 +13,26 @@ Verano Bay is a solo project. The experience and all assets are owned by the dev
 ## 2026-12-18 — String requires only inside `src/shared/`
 
 Modules under `src/shared/` load each other with relative string requires (`require("./X")`, `require("../Util/Signal")`) so the same files run in Roblox and in Lune, where the unit tests live. Server and client code keeps instance-path requires (`ReplicatedStorage.Shared...`). No `init.luau` and no `@self` aliases under `src/shared/`, because Lune and Roblox resolve those differently.
+
+## 2026-12-18 — Server Authority vs classic physics (DRAFT: measurements pending)
+
+**API names, from create.roblox.com/docs/projects/server-authority, its techniques page and the engine reference (read 2026-12-18). The spike uses only these:**
+
+- Authority-mode property: `Workspace.AuthorityMode`, values `Enum.AuthorityMode.Server` and `Enum.AuthorityMode.Automatic` (classic). Setting `Server` also turns on `NextGenerationReplication`, `PlayerScriptsUseInputActionSystem`, `SignalBehavior = Deferred`, `UseFixedSimulation` and `StreamingEnabled`.
+- Simulation binding: `RunService:BindToSimulation(function(deltaTime: number), frequency: Enum.StepFrequency = Hz60, priority: int = 2000) -> RBXScriptConnection`. Called at a fixed rate, and re-called by the client during rollback and resimulation. Bind it in a ModuleScript initialized on both server and client. Only "Simulation Access" members may be touched inside it. Use `time()` for timing inside it, never `os.clock()` or `tick()`.
+- Player input: `InputContext` → `InputAction` → `InputBinding`, with the context parented under the `Player`. Read `InputAction:GetState()` inside the bound function on both sides. Inputs are replayed during resimulation. Other players' inputs aren't forwarded to clients by default, so the server writes them into attributes inside the bound function (the racing-template pattern).
+- Prediction: automatic near the local character. Force it with `RunService:SetPredictionMode(instance, Enum.PredictionMode.On)` (client only), and check it with `RunService:GetPredictionStatus(instance)` (`Predicted` / `Authoritative` / `None`).
+- Client network ownership isn't allowed under Server Authority, so `SetNetworkOwner` is classic-only.
+
+**Spike:** `spikes/server-authority/` (see its README for the run protocol).
+
+**Results** (to fill in from the Studio runs: local server, 3 clients, 0.15 s incoming replication lag):
+
+| Mode | Feel (1–5) | Client 1 snaps / 2 min | Client 2 maxJump in the hit (studs) | Server median Hz |
+|---|---|---|---|---|
+| Server Authority | | | | |
+| Classic | | | | |
+
+**Rule (GAME_PROMPT 6.5):** pick Server Authority if feel ≥ 4, snaps ≤ 2 per 2 minutes, and maxJump ≤ 4 studs. Otherwise pick classic.
+
+**Decision:** pending.

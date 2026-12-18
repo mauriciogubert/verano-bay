@@ -1,0 +1,37 @@
+{
+	"name": "verano-bay-spike-server-authority",
+	"tree": {
+		"$className": "DataModel",
+		"ReplicatedStorage": {
+			"Spike": { "$path": "src/shared" }
+		},
+		"ServerScriptService": {
+			"Spike": { "$path": "src/server" }
+		},
+		"StarterPlayer": {
+			"StarterPlayerScripts": {
+				"Spike": { "$path": "src/client" }
+			}
+		},
+		"Workspace": {
+			"Baseplate": {
+				"$className": "Part",
+				"$properties": {
+					"Anchored": true,
+					"Size": [2048, 16, 2048],
+					"Position": [0, -8, 0],
+					"Material": "Asphalt",
+					"Color": [0.3, 0.3, 0.32]
+				}
+			},
+			"SpawnLocation": {
+				"$className": "SpawnLocation",
+				"$properties": {
+					"Anchored": true,
+					"Size": [12, 1, 12],
+					"Position": [0, 0.5, 520]
+				}
+			}
+		}
+	}
+}
