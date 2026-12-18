@@ -9,6 +9,7 @@ local specs: { Spec } = {
 	{ name = "Schema", tests = require("./Schema.spec") },
 	{ name = "RateLimiter", tests = require("./RateLimiter.spec") },
 	{ name = "Signal", tests = require("./Signal.spec") },
+	{ name = "Loader", tests = require("./Loader.spec") },
 }
 
 local passed, failed = 0, 0
