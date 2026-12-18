@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Rokit
+        env:
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -sSf https://raw.githubusercontent.com/rojo-rbx/rokit/main/scripts/install.sh | bash
+          echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
+
+      - name: Install tools
+        run: |
+          rokit authenticate github --token "${{ secrets.GITHUB_TOKEN }}"
+          rokit install --no-trust-check
+
+      - name: Install packages
+        run: wally install
+
+      - name: Unit tests (Lune)
+        run: lune run tests/unit/run
+
+      - name: Format check (StyLua)
+        run: stylua --check src tests
+
+      - name: Lint (Selene)
+        run: selene src tests
+
+      - name: Build place (Rojo)
+        run: rojo build default.project.json -o build.rbxl

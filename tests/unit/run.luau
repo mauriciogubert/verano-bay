@@ -1,0 +1,36 @@
+--!strict
+-- Lune test runner. Run from the repo root: lune run tests/unit/run
+-- Each spec file returns { [testName]: () -> () } and is listed here by hand.
+
+type Spec = { name: string, tests: { [string]: () -> () } }
+
+local specs: { Spec } = {
+	{ name = "Harness", tests = require("./Harness.spec") },
+}
+
+local passed, failed = 0, 0
+
+for _, spec in specs do
+	local names = {}
+	for name in spec.tests do
+		table.insert(names, name)
+	end
+	table.sort(names)
+
+	for _, name in names do
+		local ok, err = pcall(spec.tests[name])
+		if ok then
+			passed += 1
+			print(`PASS {spec.name}: {name}`)
+		else
+			failed += 1
+			print(`FAIL {spec.name}: {name}: {err}`)
+		end
+	end
+end
+
+print(`{passed} passed, {failed} failed`)
+
+if failed > 0 then
+	require("@lune/process").exit(1)
+end
