@@ -33,7 +33,7 @@ Measures whether Roblox's Server Authority model feels good enough for Verano Ba
 3. Open Studio's network settings and set **incoming replication lag** to **0.15 s**.
 4. Test tab: start a **local server with 3 clients**.
 5. On client 1, drive hard for 2 minutes: slaloms and fast cornering, no handbrake. Clients 2 and 3 stay parked. Note client 1's `snaps` line.
-6. On client 1, drive head-on into client 2's car at about 60 studs/s (watch the speed readout). On client 2, press **P** right after the hit and note `maxJump`.
+6. On client 1, drive head-on into client 2's car at about 60 studs/s (watch the speed readout). Right after the hit, press **P** on client 1 and on client 2. Note both `maxJump` values and record the larger one; spec 6.5 says neither car may jump more than 4 studs.
 7. Note the server's `median Hz` line and your feel score (1–5).
 8. **Classic run.** Stop. Set `AuthorityMode` to **Automatic**, leaving the other five settings as they are so authority is the only thing that changes. Repeat steps 3–7. The Output prints `[Spike] mode=Classic`.
 9. Put both rows in the table in `docs/DECISIONS.md` and apply the rule.

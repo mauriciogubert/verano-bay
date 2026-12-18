@@ -29,6 +29,9 @@ jobs:
       - name: Unit tests (Lune)
         run: lune run tests/unit/run
 
+      - name: Simulation tests (Lune, engine code against fake Roblox services)
+        run: lune run tests/sim/run
+
       - name: Format check (StyLua)
         run: stylua --check src tests
 

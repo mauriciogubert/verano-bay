@@ -46,10 +46,31 @@ local function isInGame(player: Player): boolean
 	return player.Parent == Players
 end
 
+local function deepCopy(value: any): any
+	if type(value) ~= "table" then
+		return value
+	end
+	local out = {}
+	for k, v in value do
+		out[k] = deepCopy(v)
+	end
+	return out
+end
+
+-- Kicks the player and releases the session. Nothing is changed in profile.Data beforehand.
+local function abandon(player: Player, profile: any, message: string)
+	if isInGame(player) then
+		player:Kick(message)
+	end
+	profile:EndSession()
+end
+
 local function loadPlayer(player: Player)
+	-- A Cancel function turns off ProfileStore's own start timeout, so it carries ours.
+	local deadline = os.clock() + Data.loadTimeoutSeconds
 	local profile = store:StartSessionAsync(tostring(player.UserId), {
 		Cancel = function()
-			return not isInGame(player)
+			return not isInGame(player) or os.clock() > deadline
 		end,
 	})
 
@@ -66,17 +87,31 @@ local function loadPlayer(player: Player)
 		return
 	end
 
-	local ok, err = Migrations.migrate(profile.Data, MigrationSteps, Data.schemaVersion)
-	if not ok then
-		warn(`[Data] could not migrate {player.Name}: {err}`)
-		player:Kick(KICK_OUT_OF_DATE)
-		profile:EndSession()
+	-- Migrate a copy, so a failing or half-finished migration never reaches the saved data.
+	local migrated = deepCopy(profile.Data)
+	local ran, ok, err = pcall(Migrations.migrate, migrated, MigrationSteps, Data.schemaVersion)
+	if not ran then
+		warn(`[Data] migration error for {player.Name}: {ok}`)
+		abandon(player, profile, KICK_LOAD_FAILED)
 		return
 	end
+	if not ok then
+		warn(`[Data] could not migrate {player.Name}: {err}`)
+		abandon(player, profile, KICK_OUT_OF_DATE)
+		return
+	end
+	profile.Data = migrated
 
-	profile:AddUserId(player.UserId)
-	profile:Reconcile()
-	DefaultData.initNew(profile.Data, os.time(), HttpService:GenerateGUID(false))
+	local setUp, setupError = pcall(function()
+		profile:AddUserId(player.UserId)
+		profile:Reconcile()
+		DefaultData.initNew(profile.Data, os.time(), HttpService:GenerateGUID(false))
+	end)
+	if not setUp then
+		warn(`[Data] could not prepare the save for {player.Name}: {setupError}`)
+		abandon(player, profile, KICK_LOAD_FAILED)
+		return
+	end
 
 	profile.OnSessionEnd:Connect(function()
 		local unexpected = profiles[player] == profile
@@ -95,6 +130,18 @@ end
 function DataService:Init()
 	-- Cast: ProfileStore's generic wants a JSON-shaped type; SaveData is plain data but the checker can't prove it.
 	store = ProfileStore.New(Data.storeName, DefaultData.template() :: any)
+
+	-- Studio-only test hook. It's an instance, not a module function, because Studio's command bar
+	-- gets its own copy of every module: run
+	--   game.ServerScriptService.Server.DebugEndSession:Fire(game.Players:GetPlayers()[1])
+	if RunService:IsStudio() then
+		local event = Instance.new("BindableEvent")
+		event.Name = "DebugEndSession"
+		event.Event:Connect(function(player: Player)
+			DataService:_endSessionForTest(player)
+		end)
+		event.Parent = script.Parent.Parent
+	end
 end
 
 function DataService:Start()
@@ -119,6 +166,7 @@ function DataService:GetData(player: Player): Types.SaveData?
 end
 
 -- Studio only: ends a session as if another server had taken it (Task 9 session-stolen check).
+-- From the command bar use the DebugEndSession event (see Init); requiring this module there gets a fresh copy.
 function DataService:_endSessionForTest(player: Player)
 	assert(RunService:IsStudio(), "[Data] _endSessionForTest is Studio-only")
 	local profile = profiles[player]

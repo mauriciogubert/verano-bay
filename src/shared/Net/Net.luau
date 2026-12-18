@@ -93,6 +93,12 @@ function Net.serverInit()
 			remote.OnServerEvent:Connect(function(player: Player, ...: any)
 				dispatch(name, def, player, ...)
 			end)
+		else
+			-- Clients must never fire server-to-client remotes. Listening also stops Roblox
+			-- queueing those calls until its queue overflows.
+			remote.OnServerEvent:Connect(function(player: Player)
+				reject(player, name, "wrong direction")
+			end)
 		end
 	end
 

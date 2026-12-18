@@ -28,11 +28,19 @@ Modules under `src/shared/` load each other with relative string requires (`requ
 
 **Results** (to fill in from the Studio runs: local server, 3 clients, 0.15 s incoming replication lag):
 
-| Mode | Feel (1–5) | Client 1 snaps / 2 min | Client 2 maxJump in the hit (studs) | Server median Hz |
+| Mode | Feel (1–5) | Client 1 snaps / 2 min | maxJump in the hit, larger of clients 1 and 2 (studs) | Server median Hz |
 |---|---|---|---|---|
 | Server Authority | | | | |
 | Classic | | | | |
 
-**Rule (GAME_PROMPT 6.5):** pick Server Authority if feel ≥ 4, snaps ≤ 2 per 2 minutes, and maxJump ≤ 4 studs. Otherwise pick classic.
+**Rule (GAME_PROMPT 6.5):** pick Server Authority if feel ≥ 4, snaps ≤ 2 per 2 minutes, and maxJump ≤ 4 studs for *either* car in the hit. Otherwise pick classic.
 
 **Decision:** pending.
+
+## 2026-12-18 — Save store and keys
+
+Player saves use ProfileStore (session-locked) in the DataStore `PlayerData`, keyed by `tostring(player.UserId)`, with schema v1. Renaming the store or changing the key format would orphan every save, so treat both as permanent; schema changes go through `MigrationSteps`. Studio uses the Dev experience's live store (not `ProfileStore.Mock`), so Studio tests touch real Dev-place saves, but never production ones, which will live in a separate experience.
+
+## 2026-12-18 — Engine code gets simulation tests
+
+`tests/sim/` runs the real `Net`, services and bootstraps in Lune against fake Roblox services and a fake ProfileStore that mirrors 1.0.3's documented behavior (`EndSession` fires `OnSessionEnd` straight away). CI runs them next to the unit tests. They catch logic regressions in engine code between Studio sessions. They don't replace the Studio checks, which stay the authority for real engine behavior.

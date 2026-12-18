@@ -18,6 +18,7 @@ function EconomyService:Init()
 end
 
 -- Adds amount to the player's banked cash. False if the amount is invalid or the save isn't loaded.
+-- reason is also the analytics item SKU, so keep reasons to a small fixed set (Roblox caps unique SKUs).
 function EconomyService:Grant(player: Player, amount: number, reason: string): boolean
 	if not Money.isValidAmount(amount, Economy.maxGrant) then
 		return false
@@ -31,15 +32,22 @@ function EconomyService:Grant(player: Player, amount: number, reason: string): b
 	player:SetAttribute("Cash", data.cash)
 	print(`[Economy] +${amount} to {player.Name} ({reason})`)
 
-	AnalyticsService:LogEconomyEvent(
-		player,
-		Enum.AnalyticsEconomyFlowType.Source,
-		"Cash",
-		amount,
-		data.cash,
-		Enum.AnalyticsEconomyTransactionType.Gameplay.Name,
-		reason
-	)
+	-- Analytics must never turn a completed grant into an error (receipt code will rely on this).
+	local endingBalance = data.cash
+	local logged, err = pcall(function()
+		AnalyticsService:LogEconomyEvent(
+			player,
+			Enum.AnalyticsEconomyFlowType.Source,
+			"Cash",
+			amount,
+			endingBalance,
+			Enum.AnalyticsEconomyTransactionType.Gameplay.Name,
+			reason
+		)
+	end)
+	if not logged then
+		warn(`[Economy] analytics failed: {err}`)
+	end
 	return true
 end
 

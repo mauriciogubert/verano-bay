@@ -13,10 +13,26 @@ export type Rule = {
 
 local DEFAULT_MAX_LEN = 200
 
+-- "NaN" or "infinite" for the first bad value (all NaN checks before infinity checks), else nil.
+local function nonFinite(values: { number }): string?
+	for _, n in values do
+		if n ~= n then
+			return "NaN"
+		end
+	end
+	for _, n in values do
+		if n == math.huge or n == -math.huge then
+			return "infinite"
+		end
+	end
+	return nil
+end
+
 local Schema = {}
 
 -- Callers pass argCount = select("#", ...) so trailing nils still count.
 -- Check order: argument count, missing, type, NaN, infinite, integer, min, max, UTF-8, length.
+-- Vector3 and CFrame values get the NaN and infinite checks on every component.
 function Schema.validate(rules: { Rule }, args: { any }, argCount: number): (boolean, string?)
 	if argCount > #rules then
 		return false, `too many arguments (got {argCount}, max {#rules})`
@@ -39,11 +55,9 @@ function Schema.validate(rules: { Rule }, args: { any }, argCount: number): (boo
 
 		if rule.type == "number" then
 			local n = v :: number
-			if n ~= n then
-				return false, `arg {i}: NaN`
-			end
-			if n == math.huge or n == -math.huge then
-				return false, `arg {i}: infinite`
+			local bad = nonFinite({ n })
+			if bad then
+				return false, `arg {i}: {bad}`
 			end
 			if rule.integer and math.floor(n) ~= n then
 				return false, `arg {i}: not an integer`
@@ -53,6 +67,17 @@ function Schema.validate(rules: { Rule }, args: { any }, argCount: number): (boo
 			end
 			if rule.max ~= nil and n > rule.max then
 				return false, `arg {i}: above max {rule.max}`
+			end
+		elseif rule.type == "Vector3" then
+			local vector = v :: Vector3
+			local bad = nonFinite({ vector.X, vector.Y, vector.Z })
+			if bad then
+				return false, `arg {i}: {bad}`
+			end
+		elseif rule.type == "CFrame" then
+			local bad = nonFinite({ (v :: CFrame):GetComponents() })
+			if bad then
+				return false, `arg {i}: {bad}`
 			end
 		elseif rule.type == "string" then
 			local s = v :: string

@@ -3,6 +3,11 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+-- String requires inside Shared don't wait for replication, so wait for the whole game first.
+if not game:IsLoaded() then
+	game.Loaded:Wait()
+end
+
 -- Wait for replication, then require by static path so strict type checking can resolve the module.
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 Shared:WaitForChild("Util"):WaitForChild("Loader")

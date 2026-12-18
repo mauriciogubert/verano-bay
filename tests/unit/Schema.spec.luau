@@ -1,6 +1,10 @@
 --!strict
 local expect = require("./expect")
+local roblox = require("@lune/roblox")
 local Schema = require("../../src/shared/Net/Schema")
+
+local Vector3 = roblox.Vector3
+local CFrame = roblox.CFrame
 
 type Case = { rules: { any }, args: { any }, count: number, ok: boolean, err: string? }
 
@@ -97,6 +101,48 @@ local cases: { [string]: Case } = {
 		count = 1,
 		ok = false,
 		err = "arg 1: invalid UTF-8",
+	},
+	["accepts a finite Vector3"] = {
+		rules = { { type = "Vector3" } },
+		args = { Vector3.new(1, 2, 3) },
+		count = 1,
+		ok = true,
+		err = nil,
+	},
+	["rejects NaN inside a Vector3"] = {
+		rules = { { type = "Vector3" } },
+		args = { Vector3.new(0 / 0, 0, 0) },
+		count = 1,
+		ok = false,
+		err = "arg 1: NaN",
+	},
+	["rejects infinity inside a Vector3"] = {
+		rules = { { type = "Vector3" } },
+		args = { Vector3.new(0, math.huge, 0) },
+		count = 1,
+		ok = false,
+		err = "arg 1: infinite",
+	},
+	["accepts a finite CFrame"] = {
+		rules = { { type = "CFrame" } },
+		args = { CFrame.new(1, 2, 3) },
+		count = 1,
+		ok = true,
+		err = nil,
+	},
+	["rejects NaN inside a CFrame"] = {
+		rules = { { type = "CFrame" } },
+		args = { CFrame.new(0, 0 / 0, 0) },
+		count = 1,
+		ok = false,
+		err = "arg 1: NaN",
+	},
+	["rejects infinity inside a CFrame"] = {
+		rules = { { type = "CFrame" } },
+		args = { CFrame.new(-math.huge, 0, 0) },
+		count = 1,
+		ok = false,
+		err = "arg 1: infinite",
 	},
 	["reports the right arg index"] = {
 		rules = { { type = "string" }, { type = "number" } },
