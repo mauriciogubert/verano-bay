@@ -1,0 +1,15 @@
+--!strict
+local expect = require("./expect")
+local Money = require("../../src/shared/Logic/Money")
+
+return {
+	["valid amounts"] = function()
+		expect.eq(Money.isValidAmount(100, 1e7), true)
+	end,
+	["invalid amounts"] = function()
+		local bad: { any } = { 0, -5, 1.5, 0 / 0, math.huge, "100", 10000001 }
+		for _, amount in bad do
+			expect.eq(Money.isValidAmount(amount, 10000000), false, `isValidAmount({tostring(amount)})`)
+		end
+	end,
+}

@@ -11,6 +11,10 @@ local specs: { Spec } = {
 	{ name = "Signal", tests = require("./Signal.spec") },
 	{ name = "Loader", tests = require("./Loader.spec") },
 	{ name = "Remotes", tests = require("./Remotes.spec") },
+	{ name = "DefaultData", tests = require("./DefaultData.spec") },
+	{ name = "Migrations", tests = require("./Migrations.spec") },
+	{ name = "Receipts", tests = require("./Receipts.spec") },
+	{ name = "Money", tests = require("./Money.spec") },
 }
 
 local passed, failed = 0, 0
