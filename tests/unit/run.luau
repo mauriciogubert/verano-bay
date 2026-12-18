@@ -10,6 +10,7 @@ local specs: { Spec } = {
 	{ name = "RateLimiter", tests = require("./RateLimiter.spec") },
 	{ name = "Signal", tests = require("./Signal.spec") },
 	{ name = "Loader", tests = require("./Loader.spec") },
+	{ name = "Remotes", tests = require("./Remotes.spec") },
 }
 
 local passed, failed = 0, 0

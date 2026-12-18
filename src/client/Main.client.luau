@@ -4,8 +4,11 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 -- Wait for replication, then require by static path so strict type checking can resolve the module.
-ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("Loader")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+Shared:WaitForChild("Util"):WaitForChild("Loader")
+Shared:WaitForChild("Net"):WaitForChild("Net")
 local Loader = require(ReplicatedStorage.Shared.Util.Loader)
+local Net = require(ReplicatedStorage.Shared.Net.Net)
 
 local started = os.clock()
 
@@ -15,7 +18,7 @@ for _, child in script.Parent:WaitForChild("Controllers"):GetChildren() do
 		table.insert(modules, child)
 	end
 end
-table.sort(modules, function(a, b)
+table.sort(modules, function(a: ModuleScript, b: ModuleScript)
 	return a.Name < b.Name
 end)
 
@@ -24,6 +27,7 @@ for _, moduleScript in modules do
 	table.insert(entries, { name = moduleScript.Name, module = (require :: any)(moduleScript) })
 end
 
+Net.clientInit()
 Loader.run(entries, os.clock)
 
 print(`[Boot] client ready: {#entries} controllers in {math.round((os.clock() - started) * 1000)} ms`)
