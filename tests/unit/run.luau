@@ -7,6 +7,7 @@ type Spec = { name: string, tests: { [string]: () -> () } }
 local specs: { Spec } = {
 	{ name = "Harness", tests = require("./Harness.spec") },
 	{ name = "Schema", tests = require("./Schema.spec") },
+	{ name = "RateLimiter", tests = require("./RateLimiter.spec") },
 }
 
 local passed, failed = 0, 0
