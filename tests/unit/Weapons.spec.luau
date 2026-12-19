@@ -4,6 +4,20 @@ local loadShared = require("./loadShared")
 local roblox = require("@lune/roblox")
 local Vector3 = roblox.Vector3
 
+-- Lune has no Random datatype. Weapons.spread only calls NextNumber, so the port uses a
+-- seeded Park-Miller generator; the Studio spec uses Roblox's Random.
+local Random = {
+	new = function(seed: number)
+		local state = seed
+		return {
+			NextNumber = function(_self): number
+				state = (state * 16807) % 2147483647
+				return state / 2147483647
+			end,
+		}
+	end,
+}
+
 local function spec(): { [string]: () -> () }
 	local Config = loadShared("Config/Weapons")
 	local Weapons = loadShared("Logic/Weapons")
@@ -37,10 +51,10 @@ local function spec(): { [string]: () -> () }
 			end
 		end,
 		["spread is repeatable for a seed"] = function()
-			local a = Weapons.spread(Vector3.zAxis, 3, 5, Random.new(42))
-			local b = Weapons.spread(Vector3.zAxis, 3, 5, Random.new(42))
+			local a = Weapons.spread(Vector3.new(0, 0, 1), 3, 5, Random.new(42))
+			local b = Weapons.spread(Vector3.new(0, 0, 1), 3, 5, Random.new(42))
 			for i = 1, 3 do
-				expect.truthy(a[i]:FuzzyEq(b[i], 1e-9), "same")
+				expect.truthy((a[i] - b[i]).Magnitude < 1e-9, "same")
 			end
 		end,
 		["rank gate blocks a rank-1 player from the MX"] = function()
