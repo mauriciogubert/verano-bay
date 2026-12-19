@@ -285,12 +285,9 @@ local function spawnAround()
 	-- Far from everyone and unseen: back to the pool.
 	for _, p in peds do
 		local pos = p.root.Position
-		if
-			PlayerPositions.nearestDistance(pos, viewers) > DESPAWN_RADIUS
+		local unseenFar = PlayerPositions.nearestDistance(pos, viewers) > DESPAWN_RADIUS
 			and not PlayerPositions.canAnyoneSee(pos, Traffic.sightDistance, viewers)
-		then
-			release(p)
-		elseif pos.Y < -50 then
+		if unseenFar or pos.Y < -50 then
 			release(p)
 		end
 	end

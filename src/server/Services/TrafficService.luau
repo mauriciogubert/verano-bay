@@ -760,8 +760,8 @@ local function updateTiers(now: number)
 			nearest = math.min(nearest, d)
 			if d < Traffic.promoteRadius then
 				wanted = true
-			elseif d < Traffic.promoteAheadRadius and v.velocity.Magnitude > 10 and rel:Dot(v.velocity.Unit) > 0 then
-				wanted = true
+			elseif d < Traffic.promoteAheadRadius and v.velocity.Magnitude > 10 then
+				wanted = wanted or rel:Dot(v.velocity.Unit) > 0
 			end
 		end
 		if a.tier == "logical" then

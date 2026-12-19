@@ -813,9 +813,8 @@ local function brain(now: number)
 			leave(unit, now)
 		end
 		if unit.leaving then
-			if now > unit.leaveAt and not PlayerPositions.canAnyoneSee(root.Position, 400) then
-				despawn(unit)
-			elseif PlayerPositions.nearestDistance(root.Position) > Police.despawnRadius then
+			local gone = now > unit.leaveAt and not PlayerPositions.canAnyoneSee(root.Position, 400)
+			if gone or PlayerPositions.nearestDistance(root.Position) > Police.despawnRadius then
 				despawn(unit)
 			end
 			continue

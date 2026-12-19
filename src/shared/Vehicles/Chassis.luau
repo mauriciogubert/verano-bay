@@ -144,9 +144,8 @@ function Chassis.step(self: Chassis, input: Input, dt: number)
 	local tireAttr = self.model:GetAttribute("TireGrip")
 	local tire = if type(tireAttr) == "number" then math.clamp(tireAttr, 0.1, 1) else 1
 	local topSpeed = spec.topSpeed * (0.35 + 0.65 * tire)
-	if drive > 0 and forwardSpeed >= topSpeed then
-		engineForce = 0
-	elseif drive < 0 and -forwardSpeed >= spec.reverseSpeed then
+	local atTopSpeed = drive > 0 and forwardSpeed >= topSpeed
+	if atTopSpeed or (drive < 0 and -forwardSpeed >= spec.reverseSpeed) then
 		engineForce = 0
 	end
 	engineForce *= math.sign(drive)
