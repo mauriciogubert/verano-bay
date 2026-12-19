@@ -6,6 +6,7 @@
 
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
+local roblox = require("@lune/roblox")
 local task = require("@lune/task")
 
 local World = {}
@@ -382,6 +383,11 @@ function World.new(options: Options?)
 			workspace = nil,
 			Enum = Enum,
 			task = task,
+			-- Roblox datatypes the engine and config modules use (Color3 in Config/Weapons, ...).
+			Vector3 = roblox.Vector3,
+			Vector2 = roblox.Vector2,
+			CFrame = roblox.CFrame,
+			Color3 = roblox.Color3,
 			Instance = { new = newInstance },
 			print = function(...)
 				local parts = {}
