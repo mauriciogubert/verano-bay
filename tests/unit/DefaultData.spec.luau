@@ -2,7 +2,7 @@
 local expect = require("./expect")
 local loadShared = require("./loadShared")
 
-local function spec(): { [string]: () -> () }
+local function makeTests(): { [string]: () -> () }
 	local DefaultData = loadShared("Logic/DefaultData")
 
 	local function deepCopy(t: any): any
@@ -51,4 +51,4 @@ local function spec(): { [string]: () -> () }
 	}
 end
 
-return spec()
+return makeTests()

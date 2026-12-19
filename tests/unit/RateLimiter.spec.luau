@@ -2,7 +2,7 @@
 local expect = require("./expect")
 local loadShared = require("./loadShared")
 
-local function spec(): { [string]: () -> () }
+local function makeTests(): { [string]: () -> () }
 	local RateLimiter = loadShared("Net/RateLimiter")
 
 	local function spent(): any
@@ -45,4 +45,4 @@ local function spec(): { [string]: () -> () }
 	}
 end
 
-return spec()
+return makeTests()

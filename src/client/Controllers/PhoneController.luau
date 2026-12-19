@@ -56,7 +56,7 @@ end
 
 local function button(parent: Instance, text: string, onTap: () -> (), primary: boolean?): TextButton
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(0, 84, 0, 30)
+	b.Size = UDim2.fromOffset(84, 30)
 	b.BackgroundColor3 = if primary then ACCENT else Color3.fromRGB(60, 64, 72)
 	b.TextColor3 = if primary then PANEL else Color3.new(1, 1, 1)
 	b.Font = Enum.Font.GothamBold

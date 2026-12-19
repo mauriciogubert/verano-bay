@@ -4,7 +4,7 @@ local loadShared = require("./loadShared")
 local roblox = require("@lune/roblox")
 local Vector3 = roblox.Vector3
 
-local function spec(): { [string]: () -> () }
+local function makeTests(): { [string]: () -> () }
 	local RoadGraph = loadShared("Traffic/RoadGraph")
 
 	-- A one-way square loop, 100 studs a side, with intersections at the corners.
@@ -148,4 +148,4 @@ local function spec(): { [string]: () -> () }
 	return tests
 end
 
-return spec()
+return makeTests()

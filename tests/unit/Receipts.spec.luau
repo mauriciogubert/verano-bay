@@ -2,7 +2,7 @@
 local expect = require("./expect")
 local loadShared = require("./loadShared")
 
-local function spec(): { [string]: () -> () }
+local function makeTests(): { [string]: () -> () }
 	local Receipts = loadShared("Logic/Receipts")
 
 	return {
@@ -32,4 +32,4 @@ local function spec(): { [string]: () -> () }
 	}
 end
 
-return spec()
+return makeTests()

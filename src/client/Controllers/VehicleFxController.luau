@@ -8,7 +8,6 @@
 -- and 2754720042, tire squeal 109487442763183, horn 130596202107609,
 -- siren 1081285613, crash 9116546593 (ProSoundEffects).
 
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")

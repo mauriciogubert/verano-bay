@@ -20,13 +20,13 @@ local Signal = {}
 
 function Signal.new(): Signal
 	local entries: { Entry } = {}
-	local self = {} :: Signal
+	local signal = {} :: Signal
 
-	function self:Connect(fn: (...any) -> ()): Connection
+	function signal:Connect(fn: (...any) -> ()): Connection
 		local connection = { connected = true } :: Connection
 		local entry: Entry = { connection = connection, fn = fn }
 
-		function connection:Disconnect()
+		function connection.Disconnect(_: Connection)
 			if not connection.connected then
 				return
 			end
@@ -41,7 +41,7 @@ function Signal.new(): Signal
 		return connection
 	end
 
-	function self:Fire(...: any)
+	function signal:Fire(...: any)
 		local snapshot = table.clone(entries)
 		local firstError: any = nil
 		local hasError = false
@@ -59,14 +59,14 @@ function Signal.new(): Signal
 		end
 	end
 
-	function self:DisconnectAll()
+	function signal:DisconnectAll()
 		for _, entry in entries do
 			entry.connection.connected = false
 		end
 		table.clear(entries)
 	end
 
-	return self
+	return signal
 end
 
 return Signal

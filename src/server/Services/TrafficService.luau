@@ -367,7 +367,7 @@ local function leaderAhead(a: Agent): (number, number, Agent?)
 end
 
 -- Is anything coming the other way into this intersection (for a left turn)?
-local function oncoming(info: StopInfo, a: Agent): boolean
+local function oncoming(info: StopInfo, _a: Agent): boolean
 	local g = graph :: RoadGraph.Graph
 	local state = intersections[info.intersection]
 	for _, stopId in state.stops do
@@ -796,7 +796,7 @@ end
 
 -- Spawning and despawning ---------------------------------------------------------------
 
-local function spawnAround(now: number)
+local function spawnAround(_now: number)
 	local viewers = PlayerPositions.all()
 	local logical = counts()
 	for _, v in viewers do

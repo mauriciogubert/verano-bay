@@ -2,7 +2,7 @@
 local expect = require("./expect")
 local loadShared = require("./loadShared")
 
-local function spec(): { [string]: () -> () }
+local function makeTests(): { [string]: () -> () }
 	local Migrations = loadShared("Logic/Migrations")
 	local MigrationSteps = loadShared("Logic/MigrationSteps")
 
@@ -60,4 +60,4 @@ local function spec(): { [string]: () -> () }
 	}
 end
 
-return spec()
+return makeTests()

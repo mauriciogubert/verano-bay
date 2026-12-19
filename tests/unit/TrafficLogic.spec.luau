@@ -2,7 +2,7 @@
 local expect = require("./expect")
 local loadShared = require("./loadShared")
 
-local function spec(): { [string]: () -> () }
+local function makeTests(): { [string]: () -> () }
 	local TrafficLogic = loadShared("Logic/TrafficLogic")
 	local Traffic = loadShared("Config/Traffic")
 	local Vehicles = loadShared("Config/Vehicles")
@@ -136,4 +136,4 @@ local function spec(): { [string]: () -> () }
 	return tests
 end
 
-return spec()
+return makeTests()

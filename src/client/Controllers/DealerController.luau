@@ -170,7 +170,7 @@ local function build()
 	local limit = Instance.new("UISizeConstraint")
 	limit.MaxSize = Vector2.new(420, 380)
 	limit.Parent = panel
-	panel.Size = UDim2.new(0.9, 0, 0.8, 0)
+	panel.Size = UDim2.fromScale(0.9, 0.8)
 	panel.Parent = gui
 	gui.Parent = player:WaitForChild("PlayerGui")
 end

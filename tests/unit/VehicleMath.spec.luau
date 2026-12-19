@@ -8,7 +8,7 @@ local function near(actual: number, expected: number, tolerance: number, label: 
 	end
 end
 
-local function spec(): { [string]: () -> () }
+local function makeTests(): { [string]: () -> () }
 	local VM = loadShared("Logic/VehicleMath")
 	local Vehicles = loadShared("Config/Vehicles")
 
@@ -148,4 +148,4 @@ local function spec(): { [string]: () -> () }
 	}
 end
 
-return spec()
+return makeTests()

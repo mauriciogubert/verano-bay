@@ -18,7 +18,7 @@ local Random = {
 	end,
 }
 
-local function spec(): { [string]: () -> () }
+local function makeTests(): { [string]: () -> () }
 	local Config = loadShared("Config/Weapons")
 	local Weapons = loadShared("Logic/Weapons")
 
@@ -76,4 +76,4 @@ local function spec(): { [string]: () -> () }
 	}
 end
 
-return spec()
+return makeTests()
