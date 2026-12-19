@@ -125,18 +125,15 @@ local function drawGarage()
 		end
 	end
 	if player:GetAttribute("Police") == true then
-		row(
-			"Police cruiser",
+		row("Police cruiser", {
 			{
-				{
-					text = "Spawn",
-					primary = true,
-					tap = function()
-						Net.fireServer("SpawnCruiser")
-					end,
-				},
-			}
-		)
+				text = "Spawn",
+				primary = true,
+				tap = function()
+					Net.fireServer("SpawnCruiser")
+				end,
+			},
+		})
 	end
 end
 

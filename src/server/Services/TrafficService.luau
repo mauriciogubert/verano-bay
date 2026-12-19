@@ -1128,20 +1128,17 @@ function TrafficService:DebugAgents(): { { [string]: any } }
 	local list = {}
 	for _, a in agents do
 		local p = positionOf(a)
-		table.insert(
-			list,
-			{
-				id = a.id,
-				tier = a.tier,
-				spec = a.specId,
-				x = p.X,
-				z = p.Z,
-				speed = a.speed,
-				edge = a.route[1].index,
-				waiting = a.waiting,
-				model = if a.model then a.model.Name else nil,
-			}
-		)
+		table.insert(list, {
+			id = a.id,
+			tier = a.tier,
+			spec = a.specId,
+			x = p.X,
+			z = p.Z,
+			speed = a.speed,
+			edge = a.route[1].index,
+			waiting = a.waiting,
+			model = if a.model then a.model.Name else nil,
+		})
 	end
 	return list
 end
