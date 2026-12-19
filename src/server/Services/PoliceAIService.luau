@@ -98,7 +98,12 @@ end
 type Suspect = { pos: Vector3, vel: Vector3, car: Model?, carRoot: BasePart?, heat: number }
 
 local function suspectOf(player: Player?): Suspect?
-	if player == nil or player.Parent ~= Players or player:GetAttribute("Jailed") == true or player:GetAttribute("Downed") == true then
+	if
+		player == nil
+		or player.Parent ~= Players
+		or player:GetAttribute("Jailed") == true
+		or player:GetAttribute("Downed") == true
+	then
 		return nil
 	end
 	local character = player.Character
@@ -363,7 +368,8 @@ local function newUnit(kind: string, specId: string, cf: CFrame, target: Player?
 		goalPos = nil,
 		pathAt = 0,
 	}
-	local model = VehicleService:Spawn(specId, cf, aiFor(unit), { attributes = { PoliceUnit = true, PoliceUnitId = nextId } })
+	local model =
+		VehicleService:Spawn(specId, cf, aiFor(unit), { attributes = { PoliceUnit = true, PoliceUnitId = nextId } })
 	model:SetAttribute("Siren", true)
 	CollectionService:AddTag(model, "PoliceUnit")
 	unit.model = model
@@ -531,7 +537,11 @@ local function updateOfficers()
 		if humanoid == nil or oroot == nil or root == nil then
 			continue
 		end
-		if s == nil or unit.leaving or (s.car and flat(s.pos - oroot.Position).Magnitude > Police.officerRecallRadius) then
+		if
+			s == nil
+			or unit.leaving
+			or (s.car and flat(s.pos - oroot.Position).Magnitude > Police.officerRecallRadius)
+		then
 			removeOfficer(unit) -- back in the car
 			continue
 		end
@@ -566,7 +576,7 @@ local function placeRoadblock(player: Player, s: Suspect, now: number)
 	local prop: Prop = { part = barrier, kind = "roadblock", expires = now + Police.roadblockSeconds, units = {} }
 	for _, side in { -1, 1 } do
 		local at = point + right * (side * 14) + d * 6
-		local look = (d * -0.5 + right * (-side)).Unit
+		local look = (d * -0.5 + right * -side).Unit
 		local unit = newUnit("roadblock", Police.carId, CFrame.lookAt(at, at + look), player)
 		unit.expires = prop.expires
 		table.insert(prop.units, unit)
@@ -695,12 +705,20 @@ local function canSee(player: Player, pos: Vector3): boolean
 	end
 	for _, unit in units do
 		local root = rootOf(unit)
-		if root and (root.Position - pos).Magnitude <= HeatConfig.policeSight and PlayerPositions.hasSight(root.Position, pos) then
+		if
+			root
+			and (root.Position - pos).Magnitude <= HeatConfig.policeSight
+			and PlayerPositions.hasSight(root.Position, pos)
+		then
 			return true
 		end
 		local officer = unit.officer
 		local oroot = officer and officer:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if oroot and (oroot.Position - pos).Magnitude <= HeatConfig.policeSight and PlayerPositions.hasSight(oroot.Position, pos) then
+		if
+			oroot
+			and (oroot.Position - pos).Magnitude <= HeatConfig.policeSight
+			and PlayerPositions.hasSight(oroot.Position, pos)
+		then
 			return true
 		end
 	end
@@ -741,7 +759,9 @@ local function copsNear(suspect: Player): number
 	end
 	local n = 0
 	for _, p in Players:GetPlayers() do
-		local r = if p:GetAttribute("Police") == true and p.Character then p.Character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		local r = if p:GetAttribute("Police") == true and p.Character
+			then p.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			else nil
 		if r and (r.Position - root.Position).Magnitude <= Police.playerCopRadius then
 			n += 1
 		end
@@ -880,7 +900,8 @@ local function brain(now: number)
 	for i = #props, 1, -1 do
 		local prop = props[i]
 		local target = if #prop.units > 0 then prop.units[1].target else nil
-		local stillNeeded = target ~= nil and (HeatLogic.response(HeatService:GetHeat(target :: Player)) or {} :: any).roadblock == true
+		local stillNeeded = target ~= nil
+			and (HeatLogic.response(HeatService:GetHeat(target :: Player)) or {} :: any).roadblock == true
 		if now > prop.expires or (prop.kind == "roadblock" and not stillNeeded) then
 			prop.part:Destroy()
 			for _, unit in prop.units do
@@ -905,7 +926,8 @@ local function repathAll(now: number)
 		if s == nil or root == nil then
 			continue
 		end
-		local far = flat(s.pos - root.Position).Magnitude > Police.directRadius * 0.8 or not PlayerPositions.hasSight(root.Position, s.pos)
+		local far = flat(s.pos - root.Position).Magnitude > Police.directRadius * 0.8
+			or not PlayerPositions.hasSight(root.Position, s.pos)
 		if not far then
 			continue
 		end
@@ -947,7 +969,8 @@ end
 
 -- Debug and tests: unit counts by kind, props and helicopters.
 function PoliceAIService:GetStats(): { [string]: number }
-	local stats: { [string]: number } = { car = 0, swat = 0, roadblock = 0, leaving = 0, officers = 0, props = #props, helis = 0, spikes = 0 }
+	local stats: { [string]: number } =
+		{ car = 0, swat = 0, roadblock = 0, leaving = 0, officers = 0, props = #props, helis = 0, spikes = 0 }
 	for _, unit in units do
 		if unit.leaving then
 			stats.leaving += 1

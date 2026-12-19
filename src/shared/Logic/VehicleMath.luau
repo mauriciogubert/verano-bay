@@ -25,7 +25,12 @@ VehicleMath.MPH_PER_STUD_PER_SECOND = 0.626
 -- compression: studs the spring is shorter than rest (0 when the ray misses).
 -- compressionSpeed: dx/dt, positive while compressing.
 -- Never negative: a suspension can push the car up but not pull it down.
-function VehicleMath.suspensionForce(compression: number, compressionSpeed: number, stiffness: number, damping: number): number
+function VehicleMath.suspensionForce(
+	compression: number,
+	compressionSpeed: number,
+	stiffness: number,
+	damping: number
+): number
 	if compression <= 0 then
 		return 0
 	end
@@ -100,7 +105,13 @@ function VehicleMath.torqueAt(curve: { TorquePoint }, rpm: number): number
 end
 
 -- Engine rpm from road speed through a gear (no clutch slip), never below idle.
-function VehicleMath.engineRpm(speed: number, wheelRadius: number, gearRatio: number, finalDrive: number, idleRpm: number): number
+function VehicleMath.engineRpm(
+	speed: number,
+	wheelRadius: number,
+	gearRatio: number,
+	finalDrive: number,
+	idleRpm: number
+): number
 	local wheelRpm = math.abs(speed) / wheelRadius * 60 / (2 * math.pi)
 	return math.max(idleRpm, wheelRpm * gearRatio * finalDrive)
 end

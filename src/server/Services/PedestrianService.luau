@@ -33,8 +33,24 @@ local FLEE_SECONDS = 10
 local COWER_SECONDS = 8
 local KNOCKDOWN_SECONDS = 12
 local WITNESS_RADIUS = 60
-local SKIN = { Color3.fromRGB(255, 220, 185), Color3.fromRGB(234, 192, 150), Color3.fromRGB(198, 140, 95), Color3.fromRGB(141, 96, 63), Color3.fromRGB(92, 60, 40) }
-local CLOTHES = { Color3.fromRGB(40, 60, 110), Color3.fromRGB(150, 40, 40), Color3.fromRGB(35, 35, 40), Color3.fromRGB(220, 220, 220), Color3.fromRGB(60, 110, 70), Color3.fromRGB(200, 150, 50), Color3.fromRGB(120, 80, 140), Color3.fromRGB(90, 140, 170), Color3.fromRGB(160, 110, 80) }
+local SKIN = {
+	Color3.fromRGB(255, 220, 185),
+	Color3.fromRGB(234, 192, 150),
+	Color3.fromRGB(198, 140, 95),
+	Color3.fromRGB(141, 96, 63),
+	Color3.fromRGB(92, 60, 40),
+}
+local CLOTHES = {
+	Color3.fromRGB(40, 60, 110),
+	Color3.fromRGB(150, 40, 40),
+	Color3.fromRGB(35, 35, 40),
+	Color3.fromRGB(220, 220, 220),
+	Color3.fromRGB(60, 110, 70),
+	Color3.fromRGB(200, 150, 50),
+	Color3.fromRGB(120, 80, 140),
+	Color3.fromRGB(90, 140, 170),
+	Color3.fromRGB(160, 110, 80),
+}
 
 type Ped = {
 	model: Model,
@@ -269,7 +285,10 @@ local function spawnAround()
 	-- Far from everyone and unseen: back to the pool.
 	for _, p in peds do
 		local pos = p.root.Position
-		if PlayerPositions.nearestDistance(pos, viewers) > DESPAWN_RADIUS and not PlayerPositions.canAnyoneSee(pos, Traffic.sightDistance, viewers) then
+		if
+			PlayerPositions.nearestDistance(pos, viewers) > DESPAWN_RADIUS
+			and not PlayerPositions.canAnyoneSee(pos, Traffic.sightDistance, viewers)
+		then
 			release(p)
 		elseif pos.Y < -50 then
 			release(p)
@@ -366,7 +385,12 @@ local function checkCars(p: Ped, cars: { CarInfo }, now: number)
 		local dist = rel.Magnitude
 		-- Hit: inside the car's footprint (plus a stud), and the car is moving toward us.
 		local localPos = car.cf:PointToObjectSpace(pos)
-		if math.abs(localPos.X) < car.size.X / 2 + 1 and math.abs(localPos.Z) < car.size.Z / 2 + 1 and math.abs(localPos.Y) < car.size.Y and car.vel:Dot(rel) > 0 then
+		if
+			math.abs(localPos.X) < car.size.X / 2 + 1
+			and math.abs(localPos.Z) < car.size.Z / 2 + 1
+			and math.abs(localPos.Y) < car.size.Y
+			and car.vel:Dot(rel) > 0
+		then
 			knockDown(p, car.vel, now)
 			if car.driver then
 				PedestrianService:ReportCrime(car.driver, "HitPedestrian", pos)
@@ -397,7 +421,16 @@ local function tick(now: number)
 			local seat = model:FindFirstChild("DriverSeat", true) :: VehicleSeat?
 			local occupant = seat and seat.Occupant
 			local driver = if occupant then Players:GetPlayerFromCharacter(occupant.Parent) else nil
-			table.insert(cars, { pos = root.Position, vel = root.AssemblyLinearVelocity, cf = root.CFrame, size = size, driver = driver })
+			table.insert(
+				cars,
+				{
+					pos = root.Position,
+					vel = root.AssemblyLinearVelocity,
+					cf = root.CFrame,
+					size = size,
+					driver = driver,
+				}
+			)
 		end
 	end
 	for _, p in peds do

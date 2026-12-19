@@ -101,7 +101,10 @@ return function(Shared: Instance): { [string]: () -> () }
 		local errors = RoadGraph.validate(RoadGraph.fromRecords(records))
 		expect.truthy(hasError(errors, "sharp turn"), "hairpin flagged")
 		records[2].intersection = "B"
-		expect.falsy(hasError(RoadGraph.validate(RoadGraph.fromRecords(records)), "sharp turn"), "allowed at an intersection")
+		expect.falsy(
+			hasError(RoadGraph.validate(RoadGraph.fromRecords(records)), "sharp turn"),
+			"allowed at an intersection"
+		)
 	end
 
 	tests["catches nodes linked too close together"] = function()

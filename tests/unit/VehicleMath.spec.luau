@@ -134,9 +134,11 @@ local function spec(): { [string]: () -> () }
 					state.gear = VM.autoShift(state.gear, rpm, #spec.gearRatios)
 					ratio = spec.gearRatios[state.gear]
 					rpm = VM.engineRpm(v, spec.wheelRadius, ratio, spec.finalDrive, spec.idleRpm)
-					local force = VM.driveForce(1, rpm, spec.redline, spec.torqueCurve, ratio, spec.finalDrive, spec.wheelRadius)
+					local force =
+						VM.driveForce(1, rpm, spec.redline, spec.torqueCurve, ratio, spec.finalDrive, spec.wheelRadius)
 					local driven = if spec.drive == "FWD" then spec.grip.front else spec.grip.rear
-					force = math.min(force, spec.mass * (196.2 + VM.downforceAccel(v, spec.aero.downforce)) * 0.5 * driven)
+					force =
+						math.min(force, spec.mass * (196.2 + VM.downforceAccel(v, spec.aero.downforce)) * 0.5 * driven)
 					v += (force / spec.mass - VM.dragAccel(v, spec.aero.drag) - 0.012 * 196.2) * dt
 					t += dt
 				end

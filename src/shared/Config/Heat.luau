@@ -43,11 +43,56 @@ Heat.tickHz = 4
 
 -- AI response per Heat level (index = level).
 Heat.response = {
-	{ cars = 1, aggressive = false, shoot = false, pit = false, roadblock = false, heli = false, swat = false, spikes = false },
-	{ cars = 2, aggressive = true, shoot = false, pit = false, roadblock = false, heli = false, swat = false, spikes = false },
-	{ cars = 3, aggressive = true, shoot = true, pit = true, roadblock = true, heli = false, swat = false, spikes = false },
-	{ cars = 4, aggressive = true, shoot = true, pit = true, roadblock = true, heli = true, swat = false, spikes = false },
-	{ cars = 4, aggressive = true, shoot = true, pit = true, roadblock = true, heli = true, swat = true, spikes = true },
+	{
+		cars = 1,
+		aggressive = false,
+		shoot = false,
+		pit = false,
+		roadblock = false,
+		heli = false,
+		swat = false,
+		spikes = false,
+	},
+	{
+		cars = 2,
+		aggressive = true,
+		shoot = false,
+		pit = false,
+		roadblock = false,
+		heli = false,
+		swat = false,
+		spikes = false,
+	},
+	{
+		cars = 3,
+		aggressive = true,
+		shoot = true,
+		pit = true,
+		roadblock = true,
+		heli = false,
+		swat = false,
+		spikes = false,
+	},
+	{
+		cars = 4,
+		aggressive = true,
+		shoot = true,
+		pit = true,
+		roadblock = true,
+		heli = true,
+		swat = false,
+		spikes = false,
+	},
+	{
+		cars = 4,
+		aggressive = true,
+		shoot = true,
+		pit = true,
+		roadblock = true,
+		heli = true,
+		swat = true,
+		spikes = true,
+	},
 }
 
 return Heat

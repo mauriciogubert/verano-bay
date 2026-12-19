@@ -89,25 +89,85 @@ function Graybox.build(spec: Vehicles.VehicleSpec, paint: Color3?): Model
 	local hullTop = hullBottom + hullHeight
 	local parts: { BasePart } = {}
 
-	local hull = makePart("Hull", Vector3.new(W, hullHeight, L), CFrame.new(0, hullBottom + hullHeight / 2, 0), paint or spec.color, Enum.Material.SmoothPlastic)
+	local hull = makePart(
+		"Hull",
+		Vector3.new(W, hullHeight, L),
+		CFrame.new(0, hullBottom + hullHeight / 2, 0),
+		paint or spec.color,
+		Enum.Material.SmoothPlastic
+	)
 	hull.CanCollide = true
 	hull.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.3, 0, 1, 1)
 	table.insert(parts, hull)
 
 	local cabinHeight = H - spec.wheelRadius - hullHeight
-	table.insert(parts, makePart("Cabin", Vector3.new(W * 0.86, cabinHeight, L * 0.48), CFrame.new(0, hullTop + cabinHeight / 2, L * 0.04), Color3.fromRGB(45, 55, 65), Enum.Material.Glass))
+	table.insert(
+		parts,
+		makePart(
+			"Cabin",
+			Vector3.new(W * 0.86, cabinHeight, L * 0.48),
+			CFrame.new(0, hullTop + cabinHeight / 2, L * 0.04),
+			Color3.fromRGB(45, 55, 65),
+			Enum.Material.Glass
+		)
+	)
 
 	for _, side in { -1, 1 } do
-		table.insert(parts, makePart("Headlight", Vector3.new(1.2, 0.5, 0.2), CFrame.new(side * (W / 2 - 1), hullTop - 0.5, -L / 2 - 0.05), Color3.fromRGB(255, 250, 225), Enum.Material.Neon))
-		table.insert(parts, makePart("Taillight", Vector3.new(1.2, 0.4, 0.2), CFrame.new(side * (W / 2 - 1), hullTop - 0.5, L / 2 + 0.05), Color3.fromRGB(140, 20, 20), Enum.Material.Neon))
+		table.insert(
+			parts,
+			makePart(
+				"Headlight",
+				Vector3.new(1.2, 0.5, 0.2),
+				CFrame.new(side * (W / 2 - 1), hullTop - 0.5, -L / 2 - 0.05),
+				Color3.fromRGB(255, 250, 225),
+				Enum.Material.Neon
+			)
+		)
+		table.insert(
+			parts,
+			makePart(
+				"Taillight",
+				Vector3.new(1.2, 0.4, 0.2),
+				CFrame.new(side * (W / 2 - 1), hullTop - 0.5, L / 2 + 0.05),
+				Color3.fromRGB(140, 20, 20),
+				Enum.Material.Neon
+			)
+		)
 	end
 
 	if spec.class == "Police" then
 		local barY = hullTop + cabinHeight + 0.2
-		table.insert(parts, makePart("LightbarRed", Vector3.new(W * 0.3, 0.4, 0.8), CFrame.new(-W * 0.16, barY, L * 0.02), Color3.fromRGB(220, 30, 30), Enum.Material.Neon))
-		table.insert(parts, makePart("LightbarBlue", Vector3.new(W * 0.3, 0.4, 0.8), CFrame.new(W * 0.16, barY, L * 0.02), Color3.fromRGB(30, 60, 230), Enum.Material.Neon))
+		table.insert(
+			parts,
+			makePart(
+				"LightbarRed",
+				Vector3.new(W * 0.3, 0.4, 0.8),
+				CFrame.new(-W * 0.16, barY, L * 0.02),
+				Color3.fromRGB(220, 30, 30),
+				Enum.Material.Neon
+			)
+		)
+		table.insert(
+			parts,
+			makePart(
+				"LightbarBlue",
+				Vector3.new(W * 0.3, 0.4, 0.8),
+				CFrame.new(W * 0.16, barY, L * 0.02),
+				Color3.fromRGB(30, 60, 230),
+				Enum.Material.Neon
+			)
+		)
 		for _, side in { -1, 1 } do
-			table.insert(parts, makePart("DoorPanel", Vector3.new(0.1, hullHeight * 0.8, L * 0.35), CFrame.new(side * (W / 2 + 0.05), hullBottom + hullHeight / 2, 0), Color3.fromRGB(20, 20, 25), Enum.Material.SmoothPlastic))
+			table.insert(
+				parts,
+				makePart(
+					"DoorPanel",
+					Vector3.new(0.1, hullHeight * 0.8, L * 0.35),
+					CFrame.new(side * (W / 2 + 0.05), hullBottom + hullHeight / 2, 0),
+					Color3.fromRGB(20, 20, 25),
+					Enum.Material.SmoothPlastic
+				)
+			)
 		end
 	end
 
@@ -198,7 +258,13 @@ function Graybox.buildProxy(spec: Vehicles.VehicleSpec, paint: Color3?): Model
 	local s = spec.suspension
 	local drop = s.restLength - spec.mass * Graybox.GRAVITY / 4 / s.stiffness
 	for i, offset in Graybox.mountOffsets(spec) do
-		local wheel = makePart(`Wheel{i}`, Vector3.new(0.9, spec.wheelRadius * 2, spec.wheelRadius * 2), CFrame.new(offset - Vector3.new(0, drop, 0)), Color3.fromRGB(25, 25, 28), Enum.Material.SmoothPlastic)
+		local wheel = makePart(
+			`Wheel{i}`,
+			Vector3.new(0.9, spec.wheelRadius * 2, spec.wheelRadius * 2),
+			CFrame.new(offset - Vector3.new(0, drop, 0)),
+			Color3.fromRGB(25, 25, 28),
+			Enum.Material.SmoothPlastic
+		)
 		wheel.Shape = Enum.PartType.Cylinder
 		wheel.CastShadow = false
 		wheel.Parent = model
@@ -220,8 +286,10 @@ function Graybox.addDriver(model: Model, skin: Color3, shirt: Color3)
 	local driver = Instance.new("Model")
 	driver.Name = "NpcDriver"
 	local base = seat.CFrame
-	local torso = makePart("Torso", Vector3.new(1.8, 2, 1), base * CFrame.new(0, 1.2, 0.2), shirt, Enum.Material.SmoothPlastic)
-	local head = makePart("Head", Vector3.new(1.1, 1.1, 1.1), base * CFrame.new(0, 2.8, 0.2), skin, Enum.Material.SmoothPlastic)
+	local torso =
+		makePart("Torso", Vector3.new(1.8, 2, 1), base * CFrame.new(0, 1.2, 0.2), shirt, Enum.Material.SmoothPlastic)
+	local head =
+		makePart("Head", Vector3.new(1.1, 1.1, 1.1), base * CFrame.new(0, 2.8, 0.2), skin, Enum.Material.SmoothPlastic)
 	head.Shape = Enum.PartType.Ball
 	for _, part in { torso, head } do
 		part.Parent = driver

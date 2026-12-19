@@ -109,7 +109,13 @@ local function ragdoll(character: Model)
 		end
 	end
 	for _, motor in character:GetDescendants() do
-		if motor:IsA("Motor6D") and motor.Part0 and motor.Part1 and motor.Name ~= "RootJoint" and motor.Name ~= "Root" then
+		if
+			motor:IsA("Motor6D")
+			and motor.Part0
+			and motor.Part1
+			and motor.Name ~= "RootJoint"
+			and motor.Name ~= "Root"
+		then
 			local a0 = Instance.new("Attachment")
 			a0.Name = "RagdollA0"
 			a0.CFrame = motor.C0
@@ -129,7 +135,7 @@ local function ragdoll(character: Model)
 			socket.TwistUpperAngle = 45
 			socket.Parent = motor.Part0
 			motor.Enabled = false
-			;(motor.Part1 :: BasePart).CanCollide = true
+			(motor.Part1 :: BasePart).CanCollide = true
 		end
 	end
 	-- The server simulates the collapse, so the client can't stand the body back up.
@@ -276,7 +282,13 @@ end
 
 -- Applies damage from `source` ("gun" | "police" | ...) and returns what reached
 -- health. Armor soaks first; headshot multipliers are the caller's job.
-function HealthService:Damage(player: Player, amount: number, source: string, attacker: Player?, _headshot: boolean?): number
+function HealthService:Damage(
+	player: Player,
+	amount: number,
+	source: string,
+	attacker: Player?,
+	_headshot: boolean?
+): number
 	local s = stateOf(player)
 	local humanoid = humanoidOf(player)
 	if humanoid == nil or humanoid.Health <= 0 or s.downed or s.respawning or amount <= 0 then

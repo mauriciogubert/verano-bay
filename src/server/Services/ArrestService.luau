@@ -227,7 +227,11 @@ local function syncCuffPrompts()
 			cuffPrompts[player] = nil
 		end
 		-- A jail escapee who loses all their Heat is no longer worth double.
-		if player:GetAttribute("Escaped") == true and HeatService:GetHeat(player) <= 0 and not player_jailed(player) then
+		if
+			player:GetAttribute("Escaped") == true
+			and HeatService:GetHeat(player) <= 0
+			and not player_jailed(player)
+		then
 			player:SetAttribute("Escaped", false)
 		end
 	end
@@ -269,7 +273,12 @@ local function tick(dt: number)
 			for _, officer in officers do
 				local oroot = officer:FindFirstChild("HumanoidRootPart") :: BasePart?
 				local ohum = officer:FindFirstChildOfClass("Humanoid")
-				if oroot and ohum and ohum.Health > 0 and (oroot.Position - root.Position).Magnitude <= Police.bustFootRadius then
+				if
+					oroot
+					and ohum
+					and ohum.Health > 0
+					and (oroot.Position - root.Position).Magnitude <= Police.bustFootRadius
+				then
 					near = true
 					break
 				end
@@ -382,7 +391,11 @@ local function setupEscape()
 		prompt.RequiresLineOfSight = false
 		prompt.Parent = wall
 		prompt.Triggered:Connect(function(player: Player)
-			if jailedUntil[player] ~= nil and player:GetAttribute("Escaping") == "yard" and near(player, wall :: BasePart, 12) then
+			if
+				jailedUntil[player] ~= nil
+				and player:GetAttribute("Escaping") == "yard"
+				and near(player, wall :: BasePart, 12)
+			then
 				escape(player)
 			end
 		end)
@@ -416,7 +429,11 @@ local function escapeTick()
 			local range = (light:GetAttribute("Range") :: number?) or 150
 			local half = math.rad((light:GetAttribute("HalfAngle") :: number?) or 7)
 			local rel = flat(root.Position - pivotPos)
-			if rel.Magnitude > 1 and rel.Magnitude <= range and math.acos(math.clamp(rel.Unit:Dot(beamDir), -1, 1)) <= half then
+			if
+				rel.Magnitude > 1
+				and rel.Magnitude <= range
+				and math.acos(math.clamp(rel.Unit:Dot(beamDir), -1, 1)) <= half
+			then
 				-- The light can't see through the laundry room or walls.
 				local params = RaycastParams.new()
 				params.FilterType = Enum.RaycastFilterType.Exclude

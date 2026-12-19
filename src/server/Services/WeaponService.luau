@@ -54,7 +54,14 @@ local rng = Random.new()
 local function stateOf(player: Player): PlayerState
 	local s = states[player]
 	if s == nil then
-		s = { mags = {}, lastShot = {}, reloadingUntil = 0, lastPublic = -math.huge, lastNearPolice = -math.huge, lastPanic = -math.huge }
+		s = {
+			mags = {},
+			lastShot = {},
+			reloadingUntil = 0,
+			lastPublic = -math.huge,
+			lastNearPolice = -math.huge,
+			lastPanic = -math.huge,
+		}
 		states[player] = s
 	end
 	return s
@@ -189,7 +196,11 @@ local function stun(victim: Player)
 	print(`[Weapon] {victim.Name} stunned`)
 	task.delay(Config.stunSeconds, function()
 		local now = Workspace:GetServerTimeNow()
-		if humanoid.Parent == nil or ((victim:GetAttribute("StunnedUntil") :: number?) or 0) > now + 0.05 or HealthService:IsDowned(victim) then
+		if
+			humanoid.Parent == nil
+			or ((victim:GetAttribute("StunnedUntil") :: number?) or 0) > now + 0.05
+			or HealthService:IsDowned(victim)
+		then
 			return
 		end
 		local starter = game:GetService("StarterPlayer")

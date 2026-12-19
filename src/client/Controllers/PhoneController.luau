@@ -113,15 +113,31 @@ local function drawGarage()
 		for _, car in list do
 			local spec = (Vehicles :: any)[car.modelId]
 			local name = if spec and spec.displayName then spec.displayName else tostring(car.modelId)
-			row(name, { { text = "Spawn", primary = true, tap = function()
-				Net.fireServer("SpawnCar", tostring(car.guid))
-			end } })
+			row(
+				name,
+				{
+					{
+						text = "Spawn",
+						primary = true,
+						tap = function()
+							Net.fireServer("SpawnCar", tostring(car.guid))
+						end,
+					},
+				}
+			)
 		end
 	end
 	if player:GetAttribute("Police") == true then
-		row("Police cruiser", { { text = "Spawn", primary = true, tap = function()
-			Net.fireServer("SpawnCruiser")
-		end } })
+		row(
+			"Police cruiser",
+			{ {
+				text = "Spawn",
+				primary = true,
+				tap = function()
+					Net.fireServer("SpawnCruiser")
+				end,
+			} }
+		)
 	end
 end
 
@@ -169,16 +185,23 @@ local function drawCrew()
 	end
 	for _, inv in pendingInvites do
 		row(`Invite from {inv.name}`, {
-			{ text = "Decline", tap = function()
-				Net.fireServer("CrewAnswer", inv.id, false)
-				table.remove(pendingInvites, table.find(pendingInvites, inv) or 0)
-				render()
-			end },
-			{ text = "Accept", primary = true, tap = function()
-				Net.fireServer("CrewAnswer", inv.id, true)
-				table.remove(pendingInvites, table.find(pendingInvites, inv) or 0)
-				render()
-			end },
+			{
+				text = "Decline",
+				tap = function()
+					Net.fireServer("CrewAnswer", inv.id, false)
+					table.remove(pendingInvites, table.find(pendingInvites, inv) or 0)
+					render()
+				end,
+			},
+			{
+				text = "Accept",
+				primary = true,
+				tap = function()
+					Net.fireServer("CrewAnswer", inv.id, true)
+					table.remove(pendingInvites, table.find(pendingInvites, inv) or 0)
+					render()
+				end,
+			},
 		})
 	end
 	if type(crew) == "string" and crew ~= "" then
@@ -188,55 +211,113 @@ local function drawCrew()
 				row(p.DisplayName .. (if tostring(p.UserId) == crew then "  (leader)" else ""))
 			end
 		end
-		row("Leave the crew", { { text = "Leave", tap = function()
-			Net.fireServer("CrewLeave")
-		end } })
+		row("Leave the crew", { {
+			text = "Leave",
+			tap = function()
+				Net.fireServer("CrewLeave")
+			end,
+		} })
 	end
 	label(body, "Online players", 13, Color3.fromRGB(160, 165, 175))
 	local any = false
 	for _, p in Players:GetPlayers() do
 		if p ~= player and (p:GetAttribute("Crew") == nil or p:GetAttribute("Crew") == "") then
 			any = true
-			row(p.DisplayName, { { text = "Invite", primary = true, tap = function()
-				Net.fireServer("CrewInvite", p.UserId)
-			end } })
+			row(
+				p.DisplayName,
+				{
+					{
+						text = "Invite",
+						primary = true,
+						tap = function()
+							Net.fireServer("CrewInvite", p.UserId)
+						end,
+					},
+				}
+			)
 		end
 	end
 	if not any then
 		label(body, "Nobody else free right now.", 13)
 	end
-	row("Invite friends to Verano Bay", { { text = "Invite", primary = true, tap = function()
-		task.spawn(function()
-			local ok, can = pcall(function()
-				return SocialService:CanSendGameInviteAsync(player)
-			end)
-			if ok and can then
-				SocialService:PromptGameInvite(player)
-			end
-		end)
-	end } })
+	row(
+		"Invite friends to Verano Bay",
+		{
+			{
+				text = "Invite",
+				primary = true,
+				tap = function()
+					task.spawn(function()
+						local ok, can = pcall(function()
+							return SocialService:CanSendGameInviteAsync(player)
+						end)
+						if ok and can then
+							SocialService:PromptGameInvite(player)
+						end
+					end)
+				end,
+			},
+		}
+	)
 end
 
 local function drawTeam()
 	label(body, "TEAM", 16, ACCENT)
 	local cop = player:GetAttribute("Police") == true
 	label(body, if cop then "You're on duty with the Verano PD." else "You're a criminal.", 13)
-	label(body, "Police needs rank 5, no Heat and an empty bag. The team holds about a third of the server.", 12, Color3.fromRGB(160, 165, 175))
-	row("Criminals", { { text = if cop then "Switch" else "Current", primary = cop, tap = function()
-		Net.fireServer("SetTeam", "Criminals")
-	end } })
-	row("Police", { { text = if cop then "Current" else "Join", primary = not cop, tap = function()
-		Net.fireServer("SetTeam", "Police")
-	end } })
+	label(
+		body,
+		"Police needs rank 5, no Heat and an empty bag. The team holds about a third of the server.",
+		12,
+		Color3.fromRGB(160, 165, 175)
+	)
+	row(
+		"Criminals",
+		{
+			{
+				text = if cop then "Switch" else "Current",
+				primary = cop,
+				tap = function()
+					Net.fireServer("SetTeam", "Criminals")
+				end,
+			},
+		}
+	)
+	row(
+		"Police",
+		{
+			{
+				text = if cop then "Current" else "Join",
+				primary = not cop,
+				tap = function()
+					Net.fireServer("SetTeam", "Police")
+				end,
+			},
+		}
+	)
 end
 
 local function drawPassive()
 	label(body, "PASSIVE MODE", 16, ACCENT)
 	local on = player:GetAttribute("Passive") == true
-	label(body, "Passive players can't shoot or be shot by players, and crashes don't damage their car. Any Heat or robbery turns it off.", 12, Color3.fromRGB(160, 165, 175))
-	row(if on then "Passive mode is ON" else "Passive mode is OFF", { { text = if on then "Turn off" else "Turn on", primary = true, tap = function()
-		Net.fireServer("SetPassive", not on)
-	end } })
+	label(
+		body,
+		"Passive players can't shoot or be shot by players, and crashes don't damage their car. Any Heat or robbery turns it off.",
+		12,
+		Color3.fromRGB(160, 165, 175)
+	)
+	row(
+		if on then "Passive mode is ON" else "Passive mode is OFF",
+		{
+			{
+				text = if on then "Turn off" else "Turn on",
+				primary = true,
+				tap = function()
+					Net.fireServer("SetPassive", not on)
+				end,
+			},
+		}
+	)
 end
 
 render = function()

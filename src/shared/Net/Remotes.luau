@@ -49,7 +49,13 @@ local Remotes: { [string]: RemoteDef } = {
 		burst = 6,
 	},
 	BuyArmor = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
-	DebugSetHeat = { dir = "c2s", reliable = true, args = { { type = "number", integer = true, min = 0, max = 5 } }, ratePerSec = 2, burst = 4 },
+	DebugSetHeat = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "number", integer = true, min = 0, max = 5 } },
+		ratePerSec = 2,
+		burst = 4,
+	},
 	-- Player police (Phase 4b). SetTeam("Police" | "Criminals"); the rest act on the
 	-- caller's own cruiser and kit.
 	SetTeam = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 10 } }, ratePerSec = 1, burst = 2 },
@@ -62,8 +68,20 @@ local Remotes: { [string]: RemoteDef } = {
 	-- HackState(active, startServerTime, hits, lockedUntil) for the hacker's panel.
 	HackState = { dir = "s2c", reliable = true },
 	-- Crews and passive mode (Phase 4e). Players are named by UserId.
-	CrewInvite = { dir = "c2s", reliable = true, args = { { type = "number", integer = true, min = 1 } }, ratePerSec = 1, burst = 3 },
-	CrewAnswer = { dir = "c2s", reliable = true, args = { { type = "number", integer = true, min = 1 }, { type = "boolean" } }, ratePerSec = 2, burst = 4 },
+	CrewInvite = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "number", integer = true, min = 1 } },
+		ratePerSec = 1,
+		burst = 3,
+	},
+	CrewAnswer = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "number", integer = true, min = 1 }, { type = "boolean" } },
+		ratePerSec = 2,
+		burst = 4,
+	},
 	CrewLeave = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
 	CrewInvited = { dir = "s2c", reliable = true },
 	SetPassive = { dir = "c2s", reliable = true, args = { { type = "boolean" } }, ratePerSec = 1, burst = 2 },

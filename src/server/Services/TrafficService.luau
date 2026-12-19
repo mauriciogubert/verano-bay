@@ -59,12 +59,25 @@ export type Agent = {
 }
 
 type StopInfo = { intersection: string, axis: string, heading: Vector3 }
-type IntersectionState = { id: string, offset: number, phase: string, timeLeft: number, center: Vector3, model: Instance?, stops: { number } }
+type IntersectionState = {
+	id: string,
+	offset: number,
+	phase: string,
+	timeLeft: number,
+	center: Vector3,
+	model: Instance?,
+	stops: { number },
+}
 
 local TURN_SPEED = 16 -- studs/s through a left or right turn
 local STOP_MARGIN = 1.5 -- the nose stops this far before the line
 local CAST_HEIGHT = 1.5
-local SKIN = { Color3.fromRGB(255, 220, 185), Color3.fromRGB(225, 175, 130), Color3.fromRGB(170, 120, 80), Color3.fromRGB(110, 75, 50) }
+local SKIN = {
+	Color3.fromRGB(255, 220, 185),
+	Color3.fromRGB(225, 175, 130),
+	Color3.fromRGB(170, 120, 80),
+	Color3.fromRGB(110, 75, 50),
+}
 
 local TrafficService = {}
 
@@ -120,7 +133,15 @@ local function analyzeGraph(g: RoadGraph.Graph)
 			stopInfo[id] = { intersection = node.intersection, axis = node.approach, heading = heading }
 			local state = intersections[node.intersection]
 			if state == nil then
-				state = { id = node.intersection, offset = 0, phase = "AR", timeLeft = 0, center = Vector3.zero, model = nil, stops = {} }
+				state = {
+					id = node.intersection,
+					offset = 0,
+					phase = "AR",
+					timeLeft = 0,
+					center = Vector3.zero,
+					model = nil,
+					stops = {},
+				}
 				intersections[node.intersection] = state
 			end
 			table.insert(state.stops, id)
@@ -378,7 +399,11 @@ local function oncoming(info: StopInfo, a: Agent): boolean
 		end
 		local root = model.PrimaryPart :: BasePart
 		local rel = flat(root.Position - state.center)
-		if rel.Magnitude < Traffic.leftTurnClearance + 20 and rel:Dot(info.heading) > 0 and root.AssemblyLinearVelocity:Dot(-info.heading) > 5 then
+		if
+			rel.Magnitude < Traffic.leftTurnClearance + 20
+			and rel:Dot(info.heading) > 0
+			and root.AssemblyLinearVelocity:Dot(-info.heading) > 5
+		then
 			return true
 		end
 	end
@@ -453,7 +478,9 @@ local function castAhead(a: Agent): (number, number)
 	local nose = cf * CFrame.new(0, CAST_HEIGHT - 0.8, -(spec.size.Z / 2 + 1.5))
 	local target = pointAhead(a, math.max(Traffic.minLookahead, a.speed * Traffic.lookaheadSeconds) + spec.size.Z / 2)
 	local toward = flat(target - nose.Position)
-	local dir = if toward.Magnitude > 1 and toward.Unit:Dot(flat(cf.LookVector).Unit) > 0.3 then toward.Unit else flat(cf.LookVector).Unit
+	local dir = if toward.Magnitude > 1 and toward.Unit:Dot(flat(cf.LookVector).Unit) > 0.3
+		then toward.Unit
+		else flat(cf.LookVector).Unit
 	local origin = CFrame.lookAt(nose.Position, nose.Position + dir)
 	local hit = Workspace:Blockcast(origin, Vector3.new(spec.size.X * 0.85, 3, 1), dir * length, castParams)
 	if hit == nil or hit.Instance:IsDescendantOf(model :: Model) then
@@ -822,7 +849,8 @@ local function spawnAround(now: number)
 				end
 			end
 			if best then
-				local a = newAgent(best.edge, best.progress, (graph :: RoadGraph.Graph).nodes[best.edge.to].speedLimit * 0.8)
+				local a =
+					newAgent(best.edge, best.progress, (graph :: RoadGraph.Graph).nodes[best.edge.to].speedLimit * 0.8)
 				local list = occupancy[best.edge.index] or {}
 				occupancy[best.edge.index] = list
 				table.insert(list, a)
@@ -832,7 +860,10 @@ local function spawnAround(now: number)
 	end
 	-- Logical cars far from everyone go away.
 	for _, a in agents do
-		if a.tier == "logical" and PlayerPositions.nearestDistance(positionOf(a), viewers) > Traffic.logicalKeepRadius then
+		if
+			a.tier == "logical"
+			and PlayerPositions.nearestDistance(positionOf(a), viewers) > Traffic.logicalKeepRadius
+		then
 			removeAgent(a, false)
 			stats.despawned += 1
 		end
@@ -956,7 +987,10 @@ local function tick(dt: number, now: number)
 		if a.stoppedFor > Traffic.stuckSeconds then
 			viewers = viewers or PlayerPositions.all()
 			-- Out of sight after 20 s; after 60 s even in sight, so a jam can't last.
-			if a.stoppedFor > Traffic.stuckSeconds * 3 or not PlayerPositions.canAnyoneSee(pos, Traffic.sightDistance, viewers) then
+			if
+				a.stoppedFor > Traffic.stuckSeconds * 3
+				or not PlayerPositions.canAnyoneSee(pos, Traffic.sightDistance, viewers)
+			then
 				stats.stuckDespawns += 1
 				warn(`[Traffic] despawned stuck {a.tier} car #{a.id} at ({math.round(pos.X)}, {math.round(pos.Z)})`)
 				removeAgent(a, true)
@@ -981,7 +1015,10 @@ local function sendSnapshots()
 				local p = RoadGraph.pointOnEdge(a.route[1], a.progress)
 				if (p - pos).Magnitude < Traffic.snapshotRadius then
 					local e = a.route[1]
-					table.insert(cars, { id = a.id, edge = e.index, fraction = a.progress / math.max(e.length, 1e-3), speed = a.speed })
+					table.insert(
+						cars,
+						{ id = a.id, edge = e.index, fraction = a.progress / math.max(e.length, 1e-3), speed = a.speed }
+					)
 				end
 			end
 		end

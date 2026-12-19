@@ -198,9 +198,21 @@ local function buildTouchControls(hud: ScreenGui): Frame
 	holdFires(gas, scriptableBinding(actions.throttle), 1, 0)
 	holdFires(brake, scriptableBinding(actions.brake), 1, 0)
 	local buttons: { [InputAction]: TextButton } = {
-		[actions.handbrake] = touchButton(touch, "Handbrake", "HAND", UDim2.fromOffset(90, 60), UDim2.new(1, -150, 1, -230)),
+		[actions.handbrake] = touchButton(
+			touch,
+			"Handbrake",
+			"HAND",
+			UDim2.fromOffset(90, 60),
+			UDim2.new(1, -150, 1, -230)
+		),
 		[actions.exit] = touchButton(touch, "Exit", "EXIT", UDim2.fromOffset(80, 50), UDim2.new(1, -60, 0.45, 0)),
-		[actions.lookBack] = touchButton(touch, "LookBack", "BACK", UDim2.fromOffset(80, 50), UDim2.new(1, -150, 0.45, 0)),
+		[actions.lookBack] = touchButton(
+			touch,
+			"LookBack",
+			"BACK",
+			UDim2.fromOffset(80, 50),
+			UDim2.new(1, -150, 0.45, 0)
+		),
 		[actions.horn] = touchButton(touch, "Horn", "HORN", UDim2.fromOffset(80, 50), UDim2.new(1, -240, 0.45, 0)),
 	}
 	for a, button in buttons do
@@ -228,8 +240,10 @@ local function buildHud(spec: Vehicles.VehicleSpec): ScreenGui
 	corner.CornerRadius = UDim.new(0, 12)
 	corner.Parent = panel
 
-	label(panel, "Speed", "0", UDim2.fromOffset(150, 52), UDim2.fromOffset(10, 4), 44).TextXAlignment = Enum.TextXAlignment.Right
-	label(panel, "Unit", "mph", UDim2.fromOffset(50, 20), UDim2.fromOffset(164, 32), 16).TextXAlignment = Enum.TextXAlignment.Left
+	label(panel, "Speed", "0", UDim2.fromOffset(150, 52), UDim2.fromOffset(10, 4), 44).TextXAlignment =
+		Enum.TextXAlignment.Right
+	label(panel, "Unit", "mph", UDim2.fromOffset(50, 20), UDim2.fromOffset(164, 32), 16).TextXAlignment =
+		Enum.TextXAlignment.Left
 	label(panel, "Gear", "1", UDim2.fromOffset(40, 40), UDim2.fromOffset(192, 6), 30)
 	label(panel, "Name", spec.displayName, UDim2.fromOffset(220, 14), UDim2.fromOffset(10, 56), 12)
 	local bar = Instance.new("Frame")
@@ -397,18 +411,28 @@ local function enter(model: Model)
 	onFoot.Enabled = false
 	driving.Enabled = true
 
-	table.insert(a.connections, RunService.PreSimulation:Connect(function(dt: number)
-		local pedals = (actions.throttle:GetState() :: number) - (actions.brake:GetState() :: number)
-		local steer = (actions.steer:GetState() :: Vector2).X
-		Chassis.step(chassis, { throttle = pedals, steer = steer, handbrake = actions.handbrake:GetState() :: boolean }, dt)
-	end))
-	table.insert(a.connections, model:GetAttributeChangedSignal("Health"):Connect(function()
-		local health = (model:GetAttribute("Health") :: number?) or spec.health
-		if health < a.lastHealth then
-			a.shake = math.min(a.shake + (a.lastHealth - health) * SHAKE_PER_DAMAGE, 1.5)
-		end
-		a.lastHealth = health
-	end))
+	table.insert(
+		a.connections,
+		RunService.PreSimulation:Connect(function(dt: number)
+			local pedals = (actions.throttle:GetState() :: number) - (actions.brake:GetState() :: number)
+			local steer = (actions.steer:GetState() :: Vector2).X
+			Chassis.step(
+				chassis,
+				{ throttle = pedals, steer = steer, handbrake = actions.handbrake:GetState() :: boolean },
+				dt
+			)
+		end)
+	)
+	table.insert(
+		a.connections,
+		model:GetAttributeChangedSignal("Health"):Connect(function()
+			local health = (model:GetAttribute("Health") :: number?) or spec.health
+			if health < a.lastHealth then
+				a.shake = math.min(a.shake + (a.lastHealth - health) * SHAKE_PER_DAMAGE, 1.5)
+			end
+			a.lastHealth = health
+		end)
+	)
 	RunService:BindToRenderStep(CAMERA_RENDER, Enum.RenderPriority.Camera.Value + 1, function(dt: number)
 		if active == a then
 			updateCamera(a, dt)
@@ -422,7 +446,13 @@ local function watchCharacter(character: Model)
 	local function check()
 		local seatPart = humanoid.SeatPart
 		local model = seatPart and seatPart.Parent
-		if seatPart and seatPart.Name == "DriverSeat" and model and model:IsA("Model") and model:GetAttribute("VehicleId") then
+		if
+			seatPart
+			and seatPart.Name == "DriverSeat"
+			and model
+			and model:IsA("Model")
+			and model:GetAttribute("VehicleId")
+		then
 			if active == nil or active.model ~= model then
 				enter(model)
 			end

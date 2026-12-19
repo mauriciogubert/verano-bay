@@ -542,7 +542,11 @@ local function tick()
 			local near = false
 			for player in run.robbers do
 				local root = rootOf(player)
-				if root and player.Parent == Players and (root.Position - run.drillMount.Position).Magnitude <= Config.DRILL_RANGE then
+				if
+					root
+					and player.Parent == Players
+					and (root.Position - run.drillMount.Position).Magnitude <= Config.DRILL_RANGE
+				then
 					near = true
 				end
 			end
@@ -602,10 +606,16 @@ local function laserTick()
 			if not live then
 				continue
 			end
-			for _, hit in Workspace:GetPartBoundsInBox(bar.part.CFrame, bar.part.Size + Vector3.new(0, 0.6, 0.6), overlap) do
+			for _, hit in
+				Workspace:GetPartBoundsInBox(bar.part.CFrame, bar.part.Size + Vector3.new(0, 0.6, 0.6), overlap)
+			do
 				local character = hit:FindFirstAncestorOfClass("Model")
 				local player = character and Players:GetPlayerFromCharacter(character)
-				if player and player:GetAttribute("Police") ~= true and os.clock() - (run.laserHit[player] or 0) >= 1 then
+				if
+					player
+					and player:GetAttribute("Police") ~= true
+					and os.clock() - (run.laserHit[player] or 0) >= 1
+				then
 					run.laserHit[player] = os.clock()
 					HealthService:Damage(player, Config.LASER_DAMAGE, "laser", nil)
 					if run.state == "OPEN" then
@@ -620,10 +630,21 @@ local function laserTick()
 end
 
 -- Debug and tests: the run state of every robbery.
-function RobberyService:GetRuns(): { { id: string, state: string, total: number, alarm: boolean, flags: { [string]: boolean } } }
+function RobberyService:GetRuns(): {
+	{
+		id: string,
+		state: string,
+		total: number,
+		alarm: boolean,
+		flags: { [string]: boolean },
+	}
+}
 	local list = {}
 	for _, run in runs do
-		table.insert(list, { id = run.model.Name, state = run.state, total = run.total, alarm = run.alarm, flags = run.flags })
+		table.insert(
+			list,
+			{ id = run.model.Name, state = run.state, total = run.total, alarm = run.alarm, flags = run.flags }
+		)
 	end
 	return list
 end

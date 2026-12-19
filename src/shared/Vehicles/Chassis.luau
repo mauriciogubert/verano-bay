@@ -131,7 +131,15 @@ function Chassis.step(self: Chassis, input: Input, dt: number)
 		ratio = spec.gearRatios[state.gear]
 		rpm = VehicleMath.engineRpm(forwardSpeed, spec.wheelRadius, ratio, spec.finalDrive, spec.idleRpm)
 	end
-	local engineForce = VehicleMath.driveForce(math.abs(drive), rpm, spec.redline, spec.torqueCurve, ratio, spec.finalDrive, spec.wheelRadius)
+	local engineForce = VehicleMath.driveForce(
+		math.abs(drive),
+		rpm,
+		spec.redline,
+		spec.torqueCurve,
+		ratio,
+		spec.finalDrive,
+		spec.wheelRadius
+	)
 	-- Shot or spiked tires (the TireGrip attribute, 0..1) cut grip and top speed.
 	local tireAttr = self.model:GetAttribute("TireGrip")
 	local tire = if type(tireAttr) == "number" then math.clamp(tireAttr, 0.1, 1) else 1
@@ -207,7 +215,10 @@ function Chassis.step(self: Chassis, input: Input, dt: number)
 		end
 
 		local fx = if wheel.driven then engineForce / drivenCount else 0
-		local brakeForce = brake * mass * spec.brakeDecel * (if wheel.front then FRONT_BRAKE_SHARE else REAR_BRAKE_SHARE)
+		local brakeForce = brake
+			* mass
+			* spec.brakeDecel
+			* (if wheel.front then FRONT_BRAKE_SHARE else REAR_BRAKE_SHARE)
 		if not wheel.front and input.handbrake then
 			brakeForce = math.max(brakeForce, mass * spec.brakeDecel * HANDBRAKE_SHARE)
 			fx = 0

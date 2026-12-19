@@ -146,7 +146,10 @@ local function tryEnter(record: CarRecord, player: Player)
 	if record.seat.Occupant ~= nil or record.ai ~= nil then
 		return
 	end
-	if ((hrp :: BasePart).Position - record.chassis.root.Position).Magnitude > ENTER_DISTANCE + record.spec.size.Z / 2 then
+	if
+		((hrp :: BasePart).Position - record.chassis.root.Position).Magnitude
+		> ENTER_DISTANCE + record.spec.size.Z / 2
+	then
 		return
 	end
 	record.seat:Sit(humanoid)
@@ -184,7 +187,9 @@ function VehicleService:Spawn(vehicleId: string, cframe: CFrame, ai: AIInput?, o
 	end
 	model:PivotTo(cframe * CFrame.new(0, Graybox.rideHeight(spec) + 0.3, 0))
 	local seat = model:FindFirstChild("DriverSeat") :: Seat
-	local prompt = (model.PrimaryPart :: BasePart):FindFirstChild("Door"):FindFirstChild("EnterPrompt") :: ProximityPrompt
+	local prompt = (model.PrimaryPart :: BasePart)
+			:FindFirstChild("Door")
+			:FindFirstChild("EnterPrompt") :: ProximityPrompt
 	model.Parent = folder
 
 	local record: CarRecord = {
@@ -284,7 +289,12 @@ end
 
 -- Replace the door prompt's handler and text; with no handler it goes back to the
 -- normal instant "Drive" prompt.
-function VehicleService:SetPrompt(model: Model, handler: ((player: Player) -> ())?, text: string?, holdDuration: number?)
+function VehicleService:SetPrompt(
+	model: Model,
+	handler: ((player: Player) -> ())?,
+	text: string?,
+	holdDuration: number?
+)
 	local record = cars[model]
 	if record == nil then
 		return
@@ -463,7 +473,10 @@ local function checkLot(now: number)
 	for model, record in cars do
 		-- Stolen NPC cars left alone vanish 60 s after the last player saw them.
 		if record.stolen and isIntact(record) then
-			if record.seat.Occupant ~= nil or PlayerPositions.canAnyoneSee(record.chassis.root.Position, Traffic.sightDistance, viewers) then
+			if
+				record.seat.Occupant ~= nil
+				or PlayerPositions.canAnyoneSee(record.chassis.root.Position, Traffic.sightDistance, viewers)
+			then
 				record.unseenSince = nil
 			else
 				record.unseenSince = record.unseenSince or now

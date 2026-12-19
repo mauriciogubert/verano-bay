@@ -50,7 +50,15 @@ local Robberies: { [string]: Robbery } = {
 		stepDistance = 10,
 		steps = {
 			register = { kind = "register", label = "Rob register", hold = 6, share = 0.4, alarm = 0 },
-			grab = { kind = "grab", label = "Grab cash", hold = 2, share = 0.2, after = { "register" }, alarm = 0, vanish = true },
+			grab = {
+				kind = "grab",
+				label = "Grab cash",
+				hold = 2,
+				share = 0.2,
+				after = { "register" },
+				alarm = 0,
+				vanish = true,
+			},
 		},
 	},
 	Jewelry = {
@@ -67,7 +75,14 @@ local Robberies: { [string]: Robbery } = {
 		steps = {
 			glass = { kind = "glass", label = "Smash glass", hold = 1, group = "entry", alarm = 0, vanish = true },
 			lockpick = { kind = "lockpick", label = "Pick lock", hold = 8, group = "entry", alarm = 20, vanish = true },
-			case = { kind = "case", label = "Grab jewels", hold = 1.5, cash = 500, after = { "glass", "lockpick" }, vanish = true },
+			case = {
+				kind = "case",
+				label = "Grab jewels",
+				hold = 1.5,
+				cash = 500,
+				after = { "glass", "lockpick" },
+				vanish = true,
+			},
 			safe = { kind = "safe", label = "Crack safe", hold = 10, cash = 3000, after = { "glass", "lockpick" } },
 		},
 	},

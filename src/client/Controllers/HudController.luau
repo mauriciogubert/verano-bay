@@ -143,7 +143,14 @@ local function drawStreets()
 	for _, seg in segs do
 		local a, b = ints[seg.a], ints[seg.b]
 		if a and b then
-			rect(canvas, math.min(a.x, b.x) - half, math.min(a.z, b.z) - half, math.max(a.x, b.x) + half, math.max(a.z, b.z) + half, STREET)
+			rect(
+				canvas,
+				math.min(a.x, b.x) - half,
+				math.min(a.z, b.z) - half,
+				math.max(a.x, b.x) + half,
+				math.max(a.z, b.z) + half,
+				STREET
+			)
 		end
 	end
 end
@@ -413,7 +420,9 @@ local function update()
 		if r and (r.Position - pos).Magnitude <= Police.directRadius and i < #policeBlips then
 			i += 1
 			place(policeBlips[i], r.Position)
-			policeBlips[i].BackgroundColor3 = if math.floor(now * 3) % 2 == 0 then Color3.fromRGB(60, 120, 255) else Color3.fromRGB(255, 60, 60)
+			policeBlips[i].BackgroundColor3 = if math.floor(now * 3) % 2 == 0
+				then Color3.fromRGB(60, 120, 255)
+				else Color3.fromRGB(255, 60, 60)
 		end
 	end
 	for k = i + 1, #policeBlips do

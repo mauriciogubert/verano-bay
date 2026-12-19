@@ -77,7 +77,12 @@ local function leave(player: Player)
 	crews[newLeader.UserId] = members
 	publish(newLeader.UserId)
 	for _, p in members do
-		Notify.send(p, `{player.DisplayName} left the crew` .. (if id == player.UserId then `; {newLeader.DisplayName} leads` else ""), "info")
+		Notify.send(
+			p,
+			`{player.DisplayName} left the crew`
+				.. (if id == player.UserId then `; {newLeader.DisplayName} leads` else ""),
+			"info"
+		)
 	end
 end
 
@@ -244,7 +249,11 @@ function SocialService:Start()
 				end
 				task.wait(0.2)
 			end
-			if player.Parent == Players and DataService:GetData(player) and ProgressionService:GetRank(player) < NEW_PLAYER_RANK then
+			if
+				player.Parent == Players
+				and DataService:GetData(player)
+				and ProgressionService:GetRank(player) < NEW_PLAYER_RANK
+			then
 				SocialService:SetPassive(player, true, true)
 				passiveChangedAt[player] = nil -- may turn it off and on freely at first
 			end

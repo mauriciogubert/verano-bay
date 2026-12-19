@@ -82,7 +82,8 @@ local function fill()
 		info.TextSize = 12
 		info.TextColor3 = Color3.fromRGB(170, 175, 185)
 		info.TextXAlignment = Enum.TextXAlignment.Left
-		info.Text = string.format("%s  ·  %d mph  ·  rank %d", spec.class, math.round(spec.topSpeed * 0.626), spec.rank)
+		info.Text =
+			string.format("%s  ·  %d mph  ·  rank %d", spec.class, math.round(spec.topSpeed * 0.626), spec.rank)
 		info.Parent = row
 		local buy = Instance.new("TextButton")
 		buy.AnchorPoint = Vector2.new(1, 0.5)

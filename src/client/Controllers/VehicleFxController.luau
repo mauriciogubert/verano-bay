@@ -154,16 +154,19 @@ local function attach(model: Model): CarFx?
 	end
 	table.insert(fx.connections, model:GetAttributeChangedSignal("Horn"):Connect(onHorn))
 	table.insert(fx.connections, model:GetAttributeChangedSignal("Siren"):Connect(onSiren))
-	table.insert(fx.connections, model:GetAttributeChangedSignal("Health"):Connect(function()
-		local health = (model:GetAttribute("Health") :: number?) or spec.health
-		local lost = fx.lastHealth - health
-		fx.lastHealth = health
-		if lost > 0 then
-			players.crash.Volume = math.clamp(0.4 + lost / 60, 0.4, 2)
-			players.crash.TimePosition = 0
-			players.crash:Play()
-		end
-	end))
+	table.insert(
+		fx.connections,
+		model:GetAttributeChangedSignal("Health"):Connect(function()
+			local health = (model:GetAttribute("Health") :: number?) or spec.health
+			local lost = fx.lastHealth - health
+			fx.lastHealth = health
+			if lost > 0 then
+				players.crash.Volume = math.clamp(0.4 + lost / 60, 0.4, 2)
+				players.crash.TimePosition = 0
+				players.crash:Play()
+			end
+		end)
+	)
 	onHorn()
 	onSiren()
 	return fx
@@ -202,14 +205,26 @@ local function update(fx: CarFx, dt: number)
 		local ratio = spec.gearRatios[state.gear]
 		rpm = VehicleMath.engineRpm(forwardSpeed, spec.wheelRadius, ratio, spec.finalDrive, spec.idleRpm)
 		state.gear = VehicleMath.autoShift(state.gear, rpm, #spec.gearRatios)
-		rpm = VehicleMath.engineRpm(forwardSpeed, spec.wheelRadius, spec.gearRatios[state.gear], spec.finalDrive, spec.idleRpm)
+		rpm = VehicleMath.engineRpm(
+			forwardSpeed,
+			spec.wheelRadius,
+			spec.gearRatios[state.gear],
+			spec.finalDrive,
+			spec.idleRpm
+		)
 		local accel = (math.abs(forwardSpeed) - fx.lastSpeed) / math.max(dt, 1e-3)
 		throttle = math.clamp(accel / 10, 0, 1)
 		local yawRate = root.AssemblyAngularVelocity:Dot(up)
 		steerAngle = if math.abs(forwardSpeed) > 2
-			then math.clamp(-math.deg(math.atan(spec.wheelbase * yawRate / forwardSpeed)), -spec.maxSteer, spec.maxSteer)
+			then math.clamp(
+				-math.deg(math.atan(spec.wheelbase * yawRate / forwardSpeed)),
+				-spec.maxSteer,
+				spec.maxSteer
+			)
 			else 0
-		slip = if math.abs(forwardSpeed) + math.abs(sideways) > 4 then VehicleMath.slipAngle(forwardSpeed, sideways) else 0
+		slip = if math.abs(forwardSpeed) + math.abs(sideways) > 4
+			then VehicleMath.slipAngle(forwardSpeed, sideways)
+			else 0
 	end
 	fx.lastSpeed = math.abs(forwardSpeed)
 

@@ -108,9 +108,15 @@ local function rebuild()
 	local r = row(#Config.order + 1)
 	nameLabel(r, "Armor vest")
 	local armor = (player:GetAttribute("Armor") :: number?) or 0
-	button(r, if armor >= Config.armorMax then "Full" else `Buy  ${Config.armorPrice}`, 130, armor < Config.armorMax and cash >= Config.armorPrice, function()
-		Net.fireServer("BuyArmor")
-	end)
+	button(
+		r,
+		if armor >= Config.armorMax then "Full" else `Buy  ${Config.armorPrice}`,
+		130,
+		armor < Config.armorMax and cash >= Config.armorPrice,
+		function()
+			Net.fireServer("BuyArmor")
+		end
+	)
 end
 
 local function close()

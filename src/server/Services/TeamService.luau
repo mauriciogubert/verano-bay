@@ -97,7 +97,15 @@ function TeamService:CanJoinWith(player: Player, policeCount: number, playerCoun
 	if data == nil then
 		return false, "Still loading"
 	end
-	return PoliceLogic.canJoin(ProgressionService:GetRank(player), data.copBanUntil, os.time(), policeCount, playerCount, HeatService:GetHeat(player), BagService:Peek(player))
+	return PoliceLogic.canJoin(
+		ProgressionService:GetRank(player),
+		data.copBanUntil,
+		os.time(),
+		policeCount,
+		playerCount,
+		HeatService:GetHeat(player),
+		BagService:Peek(player)
+	)
 end
 
 function TeamService:CanJoin(player: Player): (boolean, string?)
@@ -173,7 +181,12 @@ end
 
 local function spawnCruiser(player: Player)
 	local root = rootOf(player)
-	if not TeamService:IsPolice(player) or root == nil or player:GetAttribute("Jailed") == true or player:GetAttribute("Downed") == true then
+	if
+		not TeamService:IsPolice(player)
+		or root == nil
+		or player:GetAttribute("Jailed") == true
+		or player:GetAttribute("Downed") == true
+	then
 		return
 	end
 	local cf = RoadSpot.near(root.Position, CRUISER_RANGE)
@@ -224,7 +237,10 @@ local function blips()
 			for _, w in wanted do
 				local r = if w.player ~= p then rootOf(w.player) else nil
 				if r and (w.level >= 2 or (mine and (r.Position - mine.Position).Magnitude <= HEAT1_RADIUS)) then
-					table.insert(list, { kind = "wanted", x = math.round(r.Position.X), z = math.round(r.Position.Z), heat = w.level })
+					table.insert(
+						list,
+						{ kind = "wanted", x = math.round(r.Position.X), z = math.round(r.Position.Z), heat = w.level }
+					)
 				end
 			end
 		end
@@ -233,7 +249,10 @@ local function blips()
 			for _, other in Players:GetPlayers() do
 				local r = if other ~= p and other:GetAttribute("Crew") == crew then rootOf(other) else nil
 				if r then
-					table.insert(list, { kind = "crew", x = math.round(r.Position.X), z = math.round(r.Position.Z), heat = 0 })
+					table.insert(
+						list,
+						{ kind = "crew", x = math.round(r.Position.X), z = math.round(r.Position.Z), heat = 0 }
+					)
 				end
 			end
 		end

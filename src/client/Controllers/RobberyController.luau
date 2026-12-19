@@ -156,7 +156,12 @@ local function update()
 	if root and folder then
 		for _, model in folder:GetChildren() do
 			local volume = model:FindFirstChild("Volume")
-			if model:GetAttribute("State") == "IN_PROGRESS" and volume and volume:IsA("BasePart") and insideVolume(volume, root.Position) then
+			if
+				model:GetAttribute("State") == "IN_PROGRESS"
+				and volume
+				and volume:IsA("BasePart")
+				and insideVolume(volume, root.Position)
+			then
 				local label = (model:GetAttribute("Label") :: string?) or model.Name
 				text = `{label}  ·  steps left {(model:GetAttribute("StepsLeft") :: number?) or 0}`
 				local drill = model:GetAttribute("DrillLeft")
