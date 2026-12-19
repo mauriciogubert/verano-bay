@@ -48,6 +48,11 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(select(2, Weapons.canBuy(Config.list.MX, 5, false, 5999)), "not enough cash")
 			expect.eq(select(2, Weapons.canBuy(Config.list.P9, 1, true, 0)), "already owned")
 		end,
+		["police-only weapons are not sold at the counter"] = function()
+			local ok, reason = Weapons.canBuy(Config.list.STUN, 1, false, 100000)
+			expect.falsy(ok)
+			expect.eq(reason, "not sold here")
+		end,
 		["ammo purchases stop at the cap"] = function()
 			local add, cost = Weapons.ammoPurchase(30, 48)
 			expect.eq(add, 30)

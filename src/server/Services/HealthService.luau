@@ -206,8 +206,11 @@ local function onCharacter(player: Player, character: Model)
 		-- Dying while downed changes nothing: a police down still ends in jail (and
 		-- the cop's bounty), any other down still pays the hospital.
 		local wasDowned, wasPoliceDown, cop = s.downed, s.policeDown, s.downedBy
+		-- A wanted player who kills their own character is fleeing: it ends in a bust
+		-- (bag confiscated), not a free Heat wipe at the hospital.
+		local wasWanted = not wasDowned and HeatService:GetHeat(player) > 0
 		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if root and not s.downed then
+		if root and not s.downed and not wasWanted then
 			BagService:Drop(player, root.Position)
 		end
 		s.downed = true
@@ -222,6 +225,9 @@ local function onCharacter(player: Player, character: Model)
 			elseif wasPoliceDown then
 				respawn(player, "jail")
 				ArrestService:Bust(player, "downed", cop)
+			elseif wasWanted then
+				respawn(player, "jail")
+				ArrestService:Bust(player, "fled", nil)
 			else
 				HeatService:Clear(player)
 				local paid = if wasDowned then EconomyService:SpendUpTo(player, HOSPITAL_FEE, "hospital") else 0

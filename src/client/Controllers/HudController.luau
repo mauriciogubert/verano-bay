@@ -54,6 +54,7 @@ local canvas: Frame
 local overlay: Frame
 local arrow: TextLabel
 local searchCircle: Frame
+local heatBar: Frame
 local heatSegments: { Frame } = {}
 local heatLabel: TextLabel
 local toastList: Frame
@@ -185,13 +186,24 @@ local function drawFixedBlips()
 	folder.ChildAdded:Connect(addBlip)
 end
 
-local function buildMinimap()
+-- Minimap and HEAT bar size follow PreferredInput (140 px on touch, 220 otherwise).
+local function applyMapSize()
 	local size = if UserInputService.PreferredInput == Enum.PreferredInput.Touch then 140 else 220
+	mapFrame.Size = UDim2.fromOffset(size, size)
+	heatBar.Position = UDim2.new(1, -16, 0, 8 + size + 8)
+	heatBar.Size = UDim2.fromOffset(size, 22)
+	local segWidth = (size - 50 - 4 * 4) / 5
+	for i, seg in heatSegments do
+		seg.Position = UDim2.fromOffset(50 + (i - 1) * (segWidth + 4), 3)
+		seg.Size = UDim2.fromOffset(segWidth, 16)
+	end
+end
+
+local function buildMinimap()
 	mapFrame = Instance.new("Frame")
 	mapFrame.Name = "Minimap"
 	mapFrame.AnchorPoint = Vector2.new(1, 0)
 	mapFrame.Position = UDim2.new(1, -16, 0, 8)
-	mapFrame.Size = UDim2.fromOffset(size, size)
 	mapFrame.BackgroundColor3 = GROUND
 	mapFrame.ClipsDescendants = true
 	round(mapFrame, UDim.new(0, 18))
@@ -248,26 +260,24 @@ local function buildMinimap()
 	local bar = Instance.new("Frame")
 	bar.Name = "Heat"
 	bar.AnchorPoint = Vector2.new(1, 0)
-	bar.Position = UDim2.new(1, -16, 0, 8 + size + 8)
-	bar.Size = UDim2.fromOffset(size, 22)
 	bar.BackgroundTransparency = 1
 	bar.Parent = gui
+	heatBar = bar
 	heatLabel = text("Label", bar, 14, Enum.Font.GothamBlack)
 	heatLabel.Size = UDim2.fromOffset(46, 22)
 	heatLabel.Text = "HEAT"
 	heatLabel.TextXAlignment = Enum.TextXAlignment.Left
-	local segWidth = (size - 50 - 4 * 4) / 5
 	for i = 1, 5 do
 		local seg = Instance.new("Frame")
 		seg.Name = `Seg{i}`
-		seg.Position = UDim2.fromOffset(50 + (i - 1) * (segWidth + 4), 3)
-		seg.Size = UDim2.fromOffset(segWidth, 16)
 		seg.BackgroundColor3 = PANEL
 		seg.BorderSizePixel = 0
 		round(seg, UDim.new(0, 3))
 		seg.Parent = bar
 		heatSegments[i] = seg
 	end
+	applyMapSize()
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(applyMapSize)
 
 	drawStreets()
 	task.spawn(drawFixedBlips)

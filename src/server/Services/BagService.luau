@@ -145,6 +145,9 @@ function BagService:Drop(player: Player, pos: Vector3)
 		if taken then
 			return
 		end
+		if who:GetAttribute("Downed") == true or who:GetAttribute("Jailed") == true then
+			return
+		end
 		local root = who.Character and who.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if root == nil or (root.Position - pickup.Position).Magnitude > 12 then
 			return

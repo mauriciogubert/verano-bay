@@ -42,6 +42,9 @@ function Weapons.canBuy(def: Config.WeaponDef?, rank: number, owned: boolean, ca
 	if def == nil then
 		return false, "unknown weapon"
 	end
+	if def.policeOnly == true or table.find(Config.order, def.id) == nil then
+		return false, "not sold here"
+	end
 	if owned then
 		return false, "already owned"
 	end

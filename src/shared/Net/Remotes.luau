@@ -62,7 +62,7 @@ local Remotes: { [string]: RemoteDef } = {
 	SpawnCruiser = { dir = "c2s", reliable = true, args = {}, ratePerSec = 0.5, burst = 1 },
 	DeploySpikes = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
 	-- Blips(list): police see wanted players, crews see each other. 1 Hz.
-	Blips = { dir = "s2c", reliable = false },
+	Blips = { dir = "s2c", reliable = true },
 	-- Bank vault hack (Phase 4d): a click while the marker moves; the server times it.
 	BankHack = { dir = "c2s", reliable = true, args = {}, ratePerSec = 4, burst = 6 },
 	-- HackState(active, startServerTime, hits, lockedUntil) for the hacker's panel.

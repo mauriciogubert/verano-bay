@@ -3,9 +3,11 @@
 -- it closes with the X button or when the player walks away. Every button sends a
 -- purchase the server checks again (distance, rank, ownership, cash).
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config.Weapons)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
@@ -18,6 +20,9 @@ local player = Players.LocalPlayer
 local gui: ScreenGui
 local panel: Frame
 local list: ScrollingFrame
+local closeButton: TextButton
+local closeContext: InputContext
+local firstBuy: TextButton? = nil
 local openedAt: Vector3? = nil
 
 local function owned(): { [string]: boolean }
@@ -46,6 +51,9 @@ local function button(parent: Instance, text: string, width: number, enabled: bo
 	b.Parent = parent
 	if enabled then
 		b.Activated:Connect(onClick)
+		if firstBuy == nil then
+			firstBuy = b
+		end
 	end
 	return b
 end
@@ -83,6 +91,7 @@ local function rebuild()
 			child:Destroy()
 		end
 	end
+	firstBuy = nil
 	local have = owned()
 	local rank = (player:GetAttribute("Rank") :: number?) or 1
 	local cash = (player:GetAttribute("Cash") :: number?) or 0
@@ -119,9 +128,29 @@ local function rebuild()
 	)
 end
 
+-- With a gamepad, put the selection on the first thing you can buy (or the X button).
+local function focusPanel()
+	local preferred = UserInputService.PreferredInput
+	if preferred ~= Enum.PreferredInput.Gamepad and preferred ~= Enum.PreferredInput.MicroGamepad then
+		return
+	end
+	task.spawn(function()
+		RunService.PreRender:Wait()
+		local selected = GuiService.SelectedObject
+		if panel.Visible and (selected == nil or not selected:IsDescendantOf(panel)) then
+			GuiService.SelectedObject = firstBuy or closeButton
+		end
+	end)
+end
+
 local function close()
 	panel.Visible = false
+	closeContext.Enabled = false
 	openedAt = nil
+	local selected = GuiService.SelectedObject
+	if selected ~= nil and selected:IsDescendantOf(panel) then
+		GuiService.SelectedObject = nil
+	end
 end
 
 local function open()
@@ -129,6 +158,8 @@ local function open()
 	openedAt = if root then root.Position else nil
 	rebuild()
 	panel.Visible = true
+	closeContext.Enabled = true
+	focusPanel()
 end
 
 local function build()
@@ -144,6 +175,11 @@ local function build()
 	panel.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
 	panel.BackgroundTransparency = 0.1
 	panel.Visible = false
+	panel.SelectionGroup = true
+	panel.SelectionBehaviorUp = Enum.SelectionBehavior.Stop
+	panel.SelectionBehaviorDown = Enum.SelectionBehavior.Stop
+	panel.SelectionBehaviorLeft = Enum.SelectionBehavior.Stop
+	panel.SelectionBehaviorRight = Enum.SelectionBehavior.Stop
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 10)
 	corner.Parent = panel
@@ -173,6 +209,7 @@ local function build()
 	xc.CornerRadius = UDim.new(0, 6)
 	xc.Parent = x
 	x.Parent = panel
+	closeButton = x
 	x.Activated:Connect(close)
 
 	list = Instance.new("ScrollingFrame")
@@ -190,6 +227,22 @@ local function build()
 	list.Parent = panel
 
 	gui.Parent = player:WaitForChild("PlayerGui")
+
+	-- ButtonB closes the panel; the context is only enabled while it is open.
+	closeContext = Instance.new("InputContext")
+	closeContext.Name = "ShopPanel"
+	closeContext.Priority = 900
+	closeContext.Sink = false
+	closeContext.Enabled = false
+	closeContext.Parent = player
+	local action = Instance.new("InputAction")
+	action.Name = "Close"
+	action.Type = Enum.InputActionType.Bool
+	local binding = Instance.new("InputBinding")
+	binding.KeyCode = Enum.KeyCode.ButtonB
+	binding.Parent = action
+	action.Parent = closeContext
+	action.Pressed:Connect(close)
 end
 
 function ShopController:Start()
@@ -201,6 +254,7 @@ function ShopController:Start()
 		player:GetAttributeChangedSignal(attr):Connect(function()
 			if panel.Visible then
 				rebuild()
+				focusPanel()
 			end
 		end)
 	end

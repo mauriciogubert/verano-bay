@@ -73,7 +73,8 @@ end
 
 local function buyAmmo(player: Player, id: string, count: number)
 	local data = DataService:GetData(player)
-	if data == nil or Config.list[id] == nil or not data.ownedWeapons[id] or not atCounter(player) then
+	local def = Config.list[id]
+	if data == nil or def == nil or def.policeOnly == true or not data.ownedWeapons[id] or not atCounter(player) then
 		return
 	end
 	local add, cost = Logic.ammoPurchase(count, data.ammo[id] or 0)
@@ -86,7 +87,7 @@ local function buyAmmo(player: Player, id: string, count: number)
 		return
 	end
 	WeaponService:AddAmmo(player, id, add)
-	Notify.send(player, `+{add} {Config.list[id].name} rounds`, "good")
+	Notify.send(player, `+{add} {def.name} rounds`, "good")
 end
 
 local function buyArmor(player: Player)

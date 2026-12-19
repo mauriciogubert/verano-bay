@@ -35,7 +35,8 @@ local firing = false
 local aiming = false
 local normalFov = 70
 
-local gui: ScreenGui
+local gui: ScreenGui -- crosshair and hit marker; ignores insets so it lines up with the camera ray
+local controlsGui: ScreenGui -- ammo label and touch buttons; default safe insets
 local ammoLabel: TextLabel
 local crosshair: Frame
 local hitMarker: TextLabel
@@ -318,7 +319,7 @@ local function touchButton(name: string, text: string, pos: UDim2, size: number)
 	corner.CornerRadius = UDim.new(0.5, 0)
 	corner.Parent = b
 	b.Visible = false
-	b.Parent = gui
+	b.Parent = controlsGui
 	return b
 end
 
@@ -328,7 +329,11 @@ local function buildGui()
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
 
-	ammoLabel = label("Ammo", gui)
+	controlsGui = Instance.new("ScreenGui")
+	controlsGui.Name = "WeaponControls"
+	controlsGui.ResetOnSpawn = false
+
+	ammoLabel = label("Ammo", controlsGui)
 	ammoLabel.AnchorPoint = Vector2.new(1, 1)
 	ammoLabel.Position = UDim2.new(1, -24, 1, -90)
 	ammoLabel.Size = UDim2.fromOffset(300, 28)
@@ -440,7 +445,9 @@ function WeaponController:Start()
 		end
 	end)
 
-	gui.Parent = player:WaitForChild("PlayerGui")
+	local playerGui = player:WaitForChild("PlayerGui")
+	gui.Parent = playerGui
+	controlsGui.Parent = playerGui
 	player.CharacterAdded:Connect(watchCharacter)
 	if player.Character then
 		watchCharacter(player.Character)

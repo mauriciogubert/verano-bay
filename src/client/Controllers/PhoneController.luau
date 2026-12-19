@@ -8,9 +8,11 @@
 --   Team     Criminals / Police (the server says why in a toast when it refuses)
 --   Passive  passive mode on / off
 
+local GuiService = game:GetService("GuiService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local SocialService = game:GetService("SocialService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
@@ -323,9 +325,31 @@ render = function()
 	end
 end
 
+-- ButtonB closes the open phone: with a tab selected, the D-pad navigates the UI instead.
+local closeContext: InputContext? = nil
+
 local function toggle()
 	phone.Visible = not phone.Visible
 	render()
+	if closeContext then
+		closeContext.Enabled = phone.Visible
+	end
+	if phone.Visible then
+		local preferred = UserInputService.PreferredInput
+		if preferred == Enum.PreferredInput.Gamepad or preferred == Enum.PreferredInput.MicroGamepad then
+			task.spawn(function()
+				RunService.PreRender:Wait()
+				if phone.Visible then
+					GuiService.SelectedObject = tabButtons[current]
+				end
+			end)
+		end
+	else
+		local selected = GuiService.SelectedObject
+		if selected ~= nil and selected:IsDescendantOf(phone) then
+			GuiService.SelectedObject = nil
+		end
+	end
 end
 
 local function build()
@@ -337,7 +361,7 @@ local function build()
 	phone = Instance.new("Frame")
 	phone.AnchorPoint = Vector2.new(1, 1)
 	phone.Position = UDim2.new(1, -16, 1, -16)
-	phone.Size = UDim2.fromOffset(320, 460)
+	phone.Size = UDim2.new(0, 320, 1, -32)
 	phone.BackgroundColor3 = PANEL
 	phone.Visible = false
 	corner(phone, 14)
@@ -424,6 +448,26 @@ function PhoneController:Start()
 	action.Parent = context
 	action.Pressed:Connect(toggle)
 
+	local closer = Instance.new("InputContext")
+	closer.Name = "PhoneOpen"
+	closer.Priority = 900
+	closer.Sink = false
+	closer.Enabled = false
+	closer.Parent = player
+	local close = Instance.new("InputAction")
+	close.Name = "Close"
+	close.Type = Enum.InputActionType.Bool
+	local closeBinding = Instance.new("InputBinding")
+	closeBinding.KeyCode = Enum.KeyCode.ButtonB
+	closeBinding.Parent = close
+	close.Parent = closer
+	close.Pressed:Connect(function()
+		if phone.Visible then
+			toggle()
+		end
+	end)
+	closeContext = closer
+
 	local function syncTouch()
 		touchButton.Visible = UserInputService.PreferredInput == Enum.PreferredInput.Touch
 	end
@@ -439,8 +483,31 @@ function PhoneController:Start()
 	for _, attr in { "Crew", "Police", "Passive", "Garage" } do
 		player:GetAttributeChangedSignal(attr):Connect(render)
 	end
-	Players.PlayerAdded:Connect(render)
-	Players.PlayerRemoving:Connect(function()
+	-- Other players' Crew attribute decides who is listed as crew or free to invite.
+	local crewConns: { [Player]: RBXScriptConnection } = {}
+	local function watchCrew(p: Player)
+		if p == player or crewConns[p] ~= nil then
+			return
+		end
+		crewConns[p] = p:GetAttributeChangedSignal("Crew"):Connect(function()
+			if current == "Crew" then
+				render()
+			end
+		end)
+	end
+	for _, p in Players:GetPlayers() do
+		watchCrew(p)
+	end
+	Players.PlayerAdded:Connect(function(p: Player)
+		watchCrew(p)
+		render()
+	end)
+	Players.PlayerRemoving:Connect(function(p: Player)
+		local conn = crewConns[p]
+		if conn ~= nil then
+			conn:Disconnect()
+			crewConns[p] = nil
+		end
 		task.defer(render)
 	end)
 	task.spawn(function()

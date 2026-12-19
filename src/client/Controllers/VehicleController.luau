@@ -123,7 +123,7 @@ local function holdFires(button: GuiButton, binding: InputBinding, value: any, z
 	end)
 end
 
-local function buildTouchControls(hud: ScreenGui): Frame
+local function buildTouchControls(hud: ScreenGui, conns: { RBXScriptConnection }): Frame
 	local touch = Instance.new("Frame")
 	touch.Name = "Touch"
 	touch.Size = UDim2.fromScale(1, 1)
@@ -179,18 +179,24 @@ local function buildTouchControls(hud: ScreenGui): Frame
 			setSteer(io.Position.X)
 		end
 	end)
-	UserInputService.TouchMoved:Connect(function(io: InputObject)
-		if io == steerTouch then
-			setSteer(io.Position.X)
-		end
-	end)
-	UserInputService.TouchEnded:Connect(function(io: InputObject)
-		if io == steerTouch then
-			steerTouch = nil
-			knob.Position = UDim2.fromScale(0.5, 0.5)
-			steerBinding:Fire(Vector2.zero)
-		end
-	end)
+	table.insert(
+		conns,
+		UserInputService.TouchMoved:Connect(function(io: InputObject)
+			if io == steerTouch then
+				setSteer(io.Position.X)
+			end
+		end)
+	)
+	table.insert(
+		conns,
+		UserInputService.TouchEnded:Connect(function(io: InputObject)
+			if io == steerTouch then
+				steerTouch = nil
+				knob.Position = UDim2.fromScale(0.5, 0.5)
+				steerBinding:Fire(Vector2.zero)
+			end
+		end)
+	)
 
 	-- Pedals (right thumb) and buttons.
 	local gas = touchButton(touch, "Gas", "GAS", UDim2.fromOffset(110, 150), UDim2.new(1, -80, 1, -110))
@@ -222,11 +228,10 @@ local function buildTouchControls(hud: ScreenGui): Frame
 	return touch
 end
 
-local function buildHud(spec: Vehicles.VehicleSpec): ScreenGui
+local function buildHud(spec: Vehicles.VehicleSpec, conns: { RBXScriptConnection }): ScreenGui
 	local hud = Instance.new("ScreenGui")
 	hud.Name = "DrivingHud"
 	hud.ResetOnSpawn = false
-	hud.IgnoreGuiInset = true
 
 	local panel = Instance.new("Frame")
 	panel.Name = "Panel"
@@ -260,12 +265,12 @@ local function buildHud(spec: Vehicles.VehicleSpec): ScreenGui
 	fill.BorderSizePixel = 0
 	fill.Parent = bar
 
-	local touch = buildTouchControls(hud)
+	local touch = buildTouchControls(hud, conns)
 	local function refreshTouch()
 		touch.Visible = UserInputService.PreferredInput == Enum.PreferredInput.Touch
 	end
 	refreshTouch()
-	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshTouch)
+	table.insert(conns, UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshTouch))
 
 	hud.Parent = player:WaitForChild("PlayerGui")
 	return hud
@@ -394,12 +399,13 @@ local function enter(model: Model)
 	if player.Character then
 		Chassis.setIgnore(chassis, { player.Character })
 	end
+	local connections: { RBXScriptConnection } = {}
 	local a: Active = {
 		model = model,
 		spec = spec,
 		chassis = chassis,
-		hud = buildHud(spec),
-		connections = {},
+		hud = buildHud(spec, connections),
+		connections = connections,
 		yaw = headingOf(chassis.root.CFrame),
 		orbitYaw = 0,
 		orbitPitch = 0,

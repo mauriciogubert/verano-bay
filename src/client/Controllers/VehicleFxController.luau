@@ -20,6 +20,9 @@ local VehicleController = require(script.Parent:WaitForChild("VehicleController"
 
 local NEAR = 300 -- studs: cars closer than this get wheels and sound
 local FAR = 350 -- cars further than this lose them
+local WHEEL_NEAR = 120 -- studs: wheels of cars beyond this refresh every WHEEL_FAR_STEP frames
+local WHEEL_FAR_STEP = 3
+local ATTACH_BUDGET = 0.003 -- seconds per frame spent attaching new cars
 local SQUEAL_START = 12 -- degrees of slip (7.1: skid effects above 12 deg)
 
 local SOUNDS = {
@@ -36,8 +39,12 @@ type CarFx = {
 	spec: Vehicles.VehicleSpec,
 	root: BasePart,
 	wheels: { BasePart },
+	hubs: { BasePart },
+	red: BasePart?,
+	blue: BasePart?,
 	offsets: { Vector3 },
 	spin: number,
+	wheelsPlaced: boolean, -- false until the first wheel refresh, so far cars never show unplaced wheels
 	driveState: VehicleMath.DriveState,
 	players: { [string]: AudioPlayer },
 	connections: { RBXScriptConnection },
@@ -74,6 +81,7 @@ local function attach(model: Model): CarFx?
 	end
 
 	local wheels: { BasePart } = {}
+	local hubs: { BasePart } = {}
 	for i = 1, 4 do
 		local wheel = Instance.new("Part")
 		wheel.Name = `{model.Name}_Wheel{i}`
@@ -98,6 +106,7 @@ local function attach(model: Model): CarFx?
 		hub.Parent = wheel
 		wheel.Parent = fxFolder
 		table.insert(wheels, wheel)
+		table.insert(hubs, hub)
 	end
 
 	local emitter = Instance.new("AudioEmitter")
@@ -124,8 +133,12 @@ local function attach(model: Model): CarFx?
 		spec = spec,
 		root = root,
 		wheels = wheels,
+		hubs = hubs,
+		red = model:FindFirstChild("LightbarRed") :: BasePart?,
+		blue = model:FindFirstChild("LightbarBlue") :: BasePart?,
 		offsets = Graybox.mountOffsets(spec),
 		spin = 0,
+		wheelsPlaced = false,
 		driveState = VehicleMath.newDriveState(),
 		players = players,
 		connections = {},
@@ -184,7 +197,7 @@ local function detach(fx: CarFx)
 	end
 end
 
-local function update(fx: CarFx, dt: number)
+local function update(fx: CarFx, dt: number, wheelsDue: boolean)
 	local spec = fx.spec
 	local root = fx.root
 	local cf = root.CFrame
@@ -232,17 +245,19 @@ local function update(fx: CarFx, dt: number)
 	local rayLength = s.restLength + spec.wheelRadius
 	fx.spin = (fx.spin - forwardSpeed / spec.wheelRadius * dt) % (2 * math.pi)
 	local rotation = cf.Rotation
-	for i, wheel in fx.wheels do
-		local origin = cf:PointToWorldSpace(fx.offsets[i])
-		local hit = Workspace:Raycast(origin, up * -rayLength, fx.params)
-		local drop = if hit then hit.Distance - spec.wheelRadius else s.restLength
-		local center = origin - up * drop
-		local side = if fx.offsets[i].X < 0 then -1 else 1
-		local steer = if i <= 2 then CFrame.Angles(0, -math.rad(steerAngle), 0) else CFrame.identity
-		local wheelCf = CFrame.new(center) * rotation * steer * CFrame.Angles(fx.spin, 0, 0)
-		wheel.CFrame = wheelCf
-		local hub = wheel:FindFirstChild("Hub") :: BasePart
-		hub.CFrame = wheelCf * CFrame.new(side * 0.05, 0, 0)
+	if wheelsDue then
+		for i, wheel in fx.wheels do
+			local origin = cf:PointToWorldSpace(fx.offsets[i])
+			local hit = Workspace:Raycast(origin, up * -rayLength, fx.params)
+			local drop = if hit then hit.Distance - spec.wheelRadius else s.restLength
+			local center = origin - up * drop
+			local side = if fx.offsets[i].X < 0 then -1 else 1
+			local steer = if i <= 2 then CFrame.Angles(0, -math.rad(steerAngle), 0) else CFrame.identity
+			local wheelCf = CFrame.new(center) * rotation * steer * CFrame.Angles(fx.spin, 0, 0)
+			wheel.CFrame = wheelCf
+			fx.hubs[i].CFrame = wheelCf * CFrame.new(side * 0.05, 0, 0)
+		end
+		fx.wheelsPlaced = true
 	end
 
 	-- Engine: two loops crossfaded by rpm, louder under load; silent when dead.
@@ -260,8 +275,7 @@ local function update(fx: CarFx, dt: number)
 	players.tire.Volume = math.clamp((slip - SQUEAL_START) / 15, 0, 1) * speedFactor * 1.2
 
 	-- Police lightbar flashes while the siren is on.
-	local red = fx.model:FindFirstChild("LightbarRed") :: BasePart?
-	local blue = fx.model:FindFirstChild("LightbarBlue") :: BasePart?
+	local red, blue = fx.red, fx.blue
 	if red and blue then
 		if fx.model:GetAttribute("Siren") == true then
 			fx.flash = (fx.flash + dt * 4) % 2
@@ -285,10 +299,12 @@ function VehicleFxController:Init()
 end
 
 function VehicleFxController:Start()
+	local frame = 0
 	RunService.RenderStepped:Connect(function(dt: number)
 		local camera = Workspace.CurrentCamera
 		local eye = camera.CFrame.Position
 		local vehicles = Workspace:FindFirstChild("Vehicles")
+		frame += 1
 
 		-- Drop cars that left, lost their root, or drove out of range.
 		for model, fx in tracked do
@@ -301,7 +317,11 @@ function VehicleFxController:Start()
 		if vehicles == nil then
 			return
 		end
+		local budget = os.clock() + ATTACH_BUDGET
 		for _, model in vehicles:GetChildren() do
+			if os.clock() > budget then
+				break -- the rest attach on the next frames
+			end
 			if model:IsA("Model") and tracked[model] == nil then
 				local root = model.PrimaryPart
 				if root and (root.Position - eye).Magnitude < NEAR then
@@ -313,7 +333,8 @@ function VehicleFxController:Start()
 			end
 		end
 		for _, fx in tracked do
-			update(fx, dt)
+			local near = (fx.root.Position - eye).Magnitude <= WHEEL_NEAR
+			update(fx, dt, near or not fx.wheelsPlaced or frame % WHEEL_FAR_STEP == 0)
 		end
 	end)
 end

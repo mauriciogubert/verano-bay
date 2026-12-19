@@ -39,6 +39,7 @@ local PoliceEvents = require(script.Parent.Parent.Util.PoliceEvents)
 type PlayerState = {
 	mags: { [string]: number },
 	lastShot: { [string]: number },
+	lastAny: number, -- the last shot with any weapon: one fire-rate clock per player
 	reloadingUntil: number,
 	lastPublic: number,
 	lastNearPolice: number,
@@ -57,6 +58,7 @@ local function stateOf(player: Player): PlayerState
 		s = {
 			mags = {},
 			lastShot = {},
+			lastAny = -math.huge,
 			reloadingUntil = 0,
 			lastPublic = -math.huge,
 			lastNearPolice = -math.huge,
@@ -334,12 +336,23 @@ local function onFire(player: Player, id: string, origin: Vector3, direction: Ve
 		warn(`[Weapon] bad shot from {player.Name}`)
 		return
 	end
+	-- The claimed origin may drift from the Head for lag, but never through a wall.
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	local gap = origin - head.Position
+	if gap.Magnitude > 0.05 and Workspace:Raycast(head.Position, gap, params) ~= nil then
+		return
+	end
 	local s = stateOf(player)
 	local now = os.clock()
 	if now < s.reloadingUntil then
 		return
 	end
 	if now - (s.lastShot[id] or -math.huge) < Logic.interval(def) * Config.rateTolerance then
+		return
+	end
+	if now - s.lastAny < Logic.interval(def) * Config.rateTolerance then
 		return
 	end
 	if def.cooldown and now - (s.lastShot[id] or -math.huge) < def.cooldown - 0.3 then
@@ -357,11 +370,9 @@ local function onFire(player: Player, id: string, origin: Vector3, direction: Ve
 		data.ammo[id] -= 1
 	end
 	s.lastShot[id] = now
+	s.lastAny = now
 	HealthService:EndProtection(player)
 
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { character }
 	local dirs = if def.pellets > 1 then Logic.spread(direction, def.pellets, def.spreadDeg, rng) else { direction }
 	local confirmed: string? = nil
 	local anyHead = false

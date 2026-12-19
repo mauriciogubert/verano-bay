@@ -93,6 +93,7 @@ local nextId = 0
 local physicalCap = Traffic.physicalCap
 local castParams = RaycastParams.new()
 castParams.FilterType = Enum.RaycastFilterType.Include
+local castFilterDirty = false -- set by events; the Heartbeat rebuilds the Include list
 local rng = Random.new()
 local stats = { promotions = 0, demotions = 0, stuckDespawns = 0, spawned = 0, despawned = 0, carjacks = 0, fled = 0 }
 
@@ -630,6 +631,7 @@ end
 local function releaseCar(a: Agent, model: Model)
 	removeAgent(a, false)
 	model:SetAttribute("TrafficId", nil)
+	castFilterDirty = true -- no longer traffic: the look-ahead must see this car
 	VehicleService:SetAI(model, nil)
 	VehicleService:SetPrompt(model, nil)
 	VehicleService:MarkStolen(model)
@@ -1171,6 +1173,37 @@ function TrafficService:Start()
 	local snapshotEvery = 1 / Traffic.snapshotHz
 	local tickClock, snapshotClock, tierClock, spawnClock, filterClock = 0, 0, 0, 0, 0
 	windowStart = os.clock()
+	-- Event-driven filter refresh; the 2 s timer below stays as a fallback. Events only
+	-- raise a flag, so a burst of joins or spawns costs one rebuild on the next Heartbeat,
+	-- when the new character or car is parented. One CharacterAdded connection per player,
+	-- disconnected when the player leaves.
+	local characterConns: { [Player]: RBXScriptConnection } = {}
+	local function watchPlayer(player: Player)
+		if characterConns[player] then
+			return
+		end
+		characterConns[player] = player.CharacterAdded:Connect(function()
+			castFilterDirty = true
+		end)
+		castFilterDirty = true
+	end
+	Players.PlayerAdded:Connect(watchPlayer)
+	Players.PlayerRemoving:Connect(function(player: Player)
+		local conn = characterConns[player]
+		if conn then
+			conn:Disconnect()
+			characterConns[player] = nil
+		end
+	end)
+	for _, player in Players:GetPlayers() do
+		watchPlayer(player)
+	end
+	local vehiclesFolder = Workspace:FindFirstChild("Vehicles")
+	if vehiclesFolder then
+		vehiclesFolder.ChildAdded:Connect(function()
+			castFilterDirty = true
+		end)
+	end
 	RunService.Heartbeat:Connect(function(dt: number)
 		local now = os.clock()
 		adaptCap(dt, now)
@@ -1179,8 +1212,9 @@ function TrafficService:Start()
 		tierClock += dt
 		spawnClock += dt
 		filterClock += dt
-		if filterClock >= 2 then
+		if filterClock >= 2 or castFilterDirty then
 			filterClock = 0
+			castFilterDirty = false
 			refreshCastFilter()
 		end
 		if tickClock >= tickEvery then

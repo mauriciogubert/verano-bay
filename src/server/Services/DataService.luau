@@ -67,7 +67,8 @@ local function kick(player: Player, message: string)
 	end
 end
 
--- Ends a session we chose to end, so OnSessionEnd doesn't treat it as stolen.
+-- Ends a live session we chose to end, so OnSessionEnd (connected, and it clears the flag) doesn't
+-- treat it as stolen. Early exits before OnSessionEnd is connected call profile:EndSession() directly.
 local function endExpected(player: Player, profile: any)
 	expectedEnd[player] = true
 	profile:EndSession()
@@ -101,7 +102,7 @@ local function loadPlayer(player: Player)
 
 	if not isInGame(player) then
 		-- Left while the session was starting: end it without firing Loaded.
-		endExpected(player, profile)
+		profile:EndSession()
 		return
 	end
 
@@ -110,13 +111,13 @@ local function loadPlayer(player: Player)
 	local okRun, migrated, reason = pcall(Migrations.migrate, copy, MigrationSteps, DataConfig.schemaVersion)
 	if not okRun then
 		warn(`[Data] migration error for {player.Name}: {migrated}`)
-		endExpected(player, profile)
+		profile:EndSession()
 		kick(player, KICK_LOAD_FAILED)
 		return
 	end
 	if not migrated then
 		warn(`[Data] cannot migrate {player.Name}: {reason}`)
-		endExpected(player, profile)
+		profile:EndSession()
 		kick(player, KICK_OUT_OF_DATE)
 		return
 	end
@@ -129,7 +130,7 @@ local function loadPlayer(player: Player)
 	end)
 	if not okSetup then
 		warn(`[Data] setup error for {player.Name}: {setupErr}`)
-		endExpected(player, profile)
+		profile:EndSession()
 		kick(player, KICK_LOAD_FAILED)
 		return
 	end

@@ -37,11 +37,13 @@ local HeatService = require(script.Parent.HeatService)
 local PoliceAIService = require(script.Parent.PoliceAIService)
 local Analytics = require(script.Parent.Parent.Util.Analytics)
 local Notify = require(script.Parent.Parent.Util.Notify)
+local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
 local Zones = require(script.Parent.Parent.Util.Zones)
 
 local CAUGHT_PENALTY = 20
 local VENT_HOLD = 6
 local WALL_HOLD = 3
+local BOUNTY_WINDOW = 600 -- seconds a cop:suspect pair is paid the full bounty only once
 
 local ArrestService = {}
 
@@ -50,6 +52,7 @@ local carTimer: { [Player]: number } = {}
 local jailedUntil: { [Player]: number } = {}
 local nextCell = 0
 local cuffPrompts: { [Player]: ProximityPrompt } = {}
+local lastBounty: { [string]: number } = {} -- "copUserId:suspectUserId" -> os.clock() of the last bounty
 
 local CUFF_SPEED = 3
 local CUFF_RANGE = 10
@@ -123,14 +126,34 @@ function ArrestService:Bust(player: Player, how: string, cop: Player?)
 	if cop and cop ~= player and cop.Parent == Players and cop:GetAttribute("Police") == true then
 		local pay
 		pay, confiscated = PoliceLogic.bounty(bag, heat, escaped)
+		-- The same cop arresting the same suspect again within the window only gets
+		-- the bag share: no per-Heat bounty, no escapee bonus, no XP (alt-account farm).
+		local now = os.clock()
+		for pair, at in lastBounty do
+			if now - at >= BOUNTY_WINDOW then
+				lastBounty[pair] = nil
+			end
+		end
+		local pairKey = `{cop.UserId}:{player.UserId}`
+		local repeatArrest = lastBounty[pairKey] ~= nil
+		lastBounty[pairKey] = now
+		if repeatArrest then
+			pay = math.floor(bag * Economy.police.bountyShare)
+		end
 		EconomyService:Grant(cop, pay, "bounty")
-		ProgressionService:AddXP(cop, Economy.police.arrestXpPerHeat * heat, "arrest")
+		if not repeatArrest then
+			ProgressionService:AddXP(cop, Economy.police.arrestXpPerHeat * heat, "arrest")
+		end
 		local copData = DataService:GetData(cop)
 		if copData then
 			copData.stats.arrestsMade += 1
 		end
 		Analytics.count(cop, "Arrest", if escaped then "escapee" else "wanted")
-		Notify.send(cop, `Arrested {player.Name}: +${pay}` .. (if escaped then " (escapee, double)" else ""), "good")
+		Notify.send(
+			cop,
+			`Arrested {player.Name}: +${pay}` .. (if escaped and not repeatArrest then " (escapee, double)" else ""),
+			"good"
+		)
 		print(`[Arrest] {cop.Name} arrested {player.Name}: bounty ${pay} (bag ${bag}, Heat {heat}, escaped {escaped})`)
 	end
 	player:SetAttribute("Escaped", false)
@@ -435,12 +458,10 @@ local function escapeTick()
 				and math.acos(math.clamp(rel.Unit:Dot(beamDir), -1, 1)) <= half
 			then
 				-- The light can't see through the laundry room or walls.
-				local params = RaycastParams.new()
-				params.FilterType = Enum.RaycastFilterType.Exclude
-				params.FilterDescendantsInstances = { player.Character :: Model, light }
-				local from = pivotPos + Vector3.new(0, 18, 0)
-				local hit = Workspace:Raycast(from, root.Position - from, params)
-				if hit == nil then
+				-- hasSight lifts its start by 5 and its end by 3: the offsets cancel so the
+				-- ray still runs from 18 studs above the pivot to the player's root.
+				local from = pivotPos + Vector3.new(0, 13, 0)
+				if PlayerPositions.hasSight(from, root.Position - Vector3.new(0, 3, 0)) then
 					backToCell(player, "Caught in the searchlight!")
 				end
 			end

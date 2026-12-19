@@ -46,6 +46,7 @@ type Unit = {
 	reverseUntil: number,
 	lastShot: number,
 	officer: Model?,
+	dropping: boolean?, -- an officer build is in flight (it yields)
 	leaving: boolean,
 	leaveAt: number,
 	expires: number, -- roadblocks only
@@ -499,12 +500,19 @@ local function buildOfficer(): Model?
 end
 
 local function dropOfficer(unit: Unit)
-	local root = rootOf(unit)
-	if root == nil or unit.officer then
+	if unit.dropping or unit.officer or rootOf(unit) == nil then
 		return
 	end
+	-- buildOfficer yields (web call), so brain() can re-enter or the unit can despawn meanwhile.
+	unit.dropping = true
 	local officer = buildOfficer()
+	unit.dropping = nil
 	if officer == nil then
+		return
+	end
+	local root = rootOf(unit)
+	if units[unit.id] ~= unit or unit.officer or unit.leaving or root == nil then
+		officer:Destroy()
 		return
 	end
 	local door = root.CFrame:PointToWorldSpace(Vector3.new(-(unit.spec.size.X / 2 + 2.5), 0, 0))
@@ -512,6 +520,13 @@ local function dropOfficer(unit: Unit)
 	officer:SetAttribute("PoliceUnitId", unit.id)
 	officer.Parent = folder
 	unit.officer = officer
+	-- Server-own the officer so a suspect's client cannot freeze or fling it (ArrestService reads its position).
+	local oroot = officer:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if oroot then
+		pcall(function()
+			oroot:SetNetworkOwner(nil)
+		end)
+	end
 	local humanoid = officer:FindFirstChildOfClass("Humanoid") :: Humanoid
 	humanoid.Died:Connect(function()
 		if unit.officer == officer then

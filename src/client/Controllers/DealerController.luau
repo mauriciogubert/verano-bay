@@ -3,10 +3,12 @@
 -- (DealerOpen) from the dealer counter's prompt; Buy sends BuyCar(id) and the server
 -- checks rank, cash, garage slots and distance. Closes on the X or 40 studs away.
 
+local GuiService = game:GetService("GuiService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Vehicles = require(ReplicatedStorage.Shared.Config.Vehicles)
@@ -21,6 +23,9 @@ local DealerController = {}
 local player = Players.LocalPlayer
 local panel: Frame
 local list: ScrollingFrame
+local closeButton: TextButton
+local closeContext: InputContext
+local firstBuy: TextButton? = nil
 local openedAt: Vector3? = nil
 
 local function corner(parent: Instance, r: number)
@@ -58,6 +63,7 @@ local function fill()
 		return a.price < b.price
 	end)
 	local have = owned()
+	firstBuy = nil
 	for i, spec in specs do
 		local row = Instance.new("Frame")
 		row.LayoutOrder = i
@@ -98,6 +104,9 @@ local function fill()
 			buy.TextColor3 = Color3.fromRGB(170, 175, 185)
 			buy.AutoButtonColor = false
 		else
+			if firstBuy == nil then
+				firstBuy = buy
+			end
 			buy.Text = "$" .. tostring(spec.price)
 			buy.BackgroundColor3 = ACCENT
 			buy.TextColor3 = PANEL
@@ -111,9 +120,29 @@ local function fill()
 	end
 end
 
+-- With a gamepad, put the selection on the first car you can buy (or the X button).
+local function focusPanel()
+	local preferred = UserInputService.PreferredInput
+	if preferred ~= Enum.PreferredInput.Gamepad and preferred ~= Enum.PreferredInput.MicroGamepad then
+		return
+	end
+	task.spawn(function()
+		RunService.PreRender:Wait()
+		local selected = GuiService.SelectedObject
+		if panel.Visible and (selected == nil or not selected:IsDescendantOf(panel)) then
+			GuiService.SelectedObject = firstBuy or closeButton
+		end
+	end)
+end
+
 local function close()
 	panel.Visible = false
+	closeContext.Enabled = false
 	openedAt = nil
+	local selected = GuiService.SelectedObject
+	if selected ~= nil and selected:IsDescendantOf(panel) then
+		GuiService.SelectedObject = nil
+	end
 end
 
 local function build()
@@ -127,6 +156,11 @@ local function build()
 	panel.Size = UDim2.fromOffset(420, 380)
 	panel.BackgroundColor3 = PANEL
 	panel.Visible = false
+	panel.SelectionGroup = true
+	panel.SelectionBehaviorUp = Enum.SelectionBehavior.Stop
+	panel.SelectionBehaviorDown = Enum.SelectionBehavior.Stop
+	panel.SelectionBehaviorLeft = Enum.SelectionBehavior.Stop
+	panel.SelectionBehaviorRight = Enum.SelectionBehavior.Stop
 	corner(panel, 12)
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = ACCENT
@@ -154,6 +188,7 @@ local function build()
 	corner(x, 6)
 	x.Activated:Connect(close)
 	x.Parent = panel
+	closeButton = x
 	list = Instance.new("ScrollingFrame")
 	list.BackgroundTransparency = 1
 	list.BorderSizePixel = 0
@@ -173,6 +208,22 @@ local function build()
 	panel.Size = UDim2.fromScale(0.9, 0.8)
 	panel.Parent = gui
 	gui.Parent = player:WaitForChild("PlayerGui")
+
+	-- ButtonB closes the panel; the context is only enabled while it is open.
+	closeContext = Instance.new("InputContext")
+	closeContext.Name = "DealerPanel"
+	closeContext.Priority = 900
+	closeContext.Sink = false
+	closeContext.Enabled = false
+	closeContext.Parent = player
+	local action = Instance.new("InputAction")
+	action.Name = "Close"
+	action.Type = Enum.InputActionType.Bool
+	local binding = Instance.new("InputBinding")
+	binding.KeyCode = Enum.KeyCode.ButtonB
+	binding.Parent = action
+	action.Parent = closeContext
+	action.Pressed:Connect(close)
 end
 
 function DealerController:Start()
@@ -182,10 +233,13 @@ function DealerController:Start()
 		openedAt = if root then root.Position else nil
 		fill()
 		panel.Visible = true
+		closeContext.Enabled = true
+		focusPanel()
 	end)
 	player:GetAttributeChangedSignal("Garage"):Connect(function()
 		if panel.Visible then
 			fill()
+			focusPanel()
 		end
 	end)
 	RunService.Heartbeat:Connect(function()
