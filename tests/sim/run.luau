@@ -33,6 +33,6 @@ end
 
 print(`{passed} passed, {failed} failed`)
 
-if failed > 0 then
-	require("@lune/process").exit(1)
-end
+-- Exit explicitly: engine code leaves background threads running (Analytics flushes
+-- every 30 s), which would keep Lune alive forever.
+require("@lune/process").exit(if failed > 0 then 1 else 0)

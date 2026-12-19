@@ -1,72 +1,78 @@
 --!strict
 local expect = require("./expect")
-local Signal = require("../../src/shared/Util/Signal")
+local loadShared = require("./loadShared")
 
-return {
-	["calls handlers in connect order with args"] = function()
-		local log = {}
-		local signal = Signal.new()
-		signal:Connect(function(n, s)
-			table.insert(log, `A:{n}:{s}`)
-		end)
-		signal:Connect(function(n, s)
-			table.insert(log, `B:{n}:{s}`)
-		end)
-		signal:Fire(1, "x")
-		expect.deepEq(log, { "A:1:x", "B:1:x" })
-	end,
-	["disconnected handler is not called"] = function()
-		local log = {}
-		local signal = Signal.new()
-		local connection = signal:Connect(function()
-			table.insert(log, "A")
-		end)
-		connection:Disconnect()
-		signal:Fire()
-		expect.deepEq(log, {})
-	end,
-	["disconnect during fire skips that handler"] = function()
-		local log = {}
-		local signal = Signal.new()
-		local b
-		signal:Connect(function()
-			table.insert(log, "A")
-			b:Disconnect()
-		end)
-		b = signal:Connect(function()
-			table.insert(log, "B")
-		end)
-		signal:Connect(function()
-			table.insert(log, "C")
-		end)
-		signal:Fire()
-		expect.deepEq(log, { "A", "C" })
-	end,
-	["all handlers run, then first error raises"] = function()
-		local log = {}
-		local signal = Signal.new()
-		signal:Connect(function()
-			error("boom")
-		end)
-		signal:Connect(function()
-			table.insert(log, "B")
-		end)
-		expect.errors(function()
-			signal:Fire()
-		end, "boom")
-		expect.deepEq(log, { "B" })
-	end,
-	["DisconnectAll removes every handler"] = function()
-		local log = {}
-		local signal = Signal.new()
-		signal:Connect(function()
-			table.insert(log, "A")
-		end)
-		signal:Connect(function()
-			table.insert(log, "B")
-		end)
-		signal:DisconnectAll()
-		signal:Fire()
-		expect.deepEq(log, {})
-	end,
-}
+local function spec(): { [string]: () -> () }
+	local Signal = loadShared("Util/Signal")
+
+	return {
+		["calls handlers in connect order with args"] = function()
+			local log = {}
+			local s = Signal.new()
+			s:Connect(function(n, x)
+				table.insert(log, `A:{n}:{x}`)
+			end)
+			s:Connect(function(n, x)
+				table.insert(log, `B:{n}:{x}`)
+			end)
+			s:Fire(1, "x")
+			expect.deepEq(log, { "A:1:x", "B:1:x" })
+		end,
+		["disconnected handler is not called"] = function()
+			local log = {}
+			local s = Signal.new()
+			local c = s:Connect(function()
+				table.insert(log, "A")
+			end)
+			c:Disconnect()
+			s:Fire()
+			expect.eq(#log, 0)
+		end,
+		["disconnect during fire skips that handler"] = function()
+			local log = {}
+			local s = Signal.new()
+			local b: any
+			s:Connect(function()
+				table.insert(log, "A")
+				b:Disconnect()
+			end)
+			b = s:Connect(function()
+				table.insert(log, "B")
+			end)
+			s:Connect(function()
+				table.insert(log, "C")
+			end)
+			s:Fire()
+			expect.deepEq(log, { "A", "C" })
+		end,
+		["all handlers run, then first error raises"] = function()
+			local log = {}
+			local s = Signal.new()
+			s:Connect(function()
+				error("boom")
+			end)
+			s:Connect(function()
+				table.insert(log, "B")
+			end)
+			expect.errors(function()
+				s:Fire()
+			end, "boom")
+			expect.deepEq(log, { "B" })
+		end,
+		["DisconnectAll removes every handler"] = function()
+			local log = {}
+			local s = Signal.new()
+			s:Connect(function()
+				table.insert(log, "A")
+			end)
+			s:Connect(function()
+				table.insert(log, "B")
+			end)
+			s:DisconnectAll()
+			s:Fire()
+			expect.eq(#log, 0)
+		end,
+	}
+end
+
+return spec()

@@ -10,6 +10,9 @@ local task = require("@lune/task")
 
 local World = {}
 
+-- The engine services the simulations boot (bootServer's default).
+World.PHASE0_SERVICES = { "DataService", "DebugService", "EconomyService", "PingService" }
+
 -- A minimal signal with Connect/Fire/Wait. Handlers run synchronously, like Signal.luau.
 local function newSignal()
 	local signal = { _handlers = {} }
@@ -246,7 +249,7 @@ export type Options = {
 function World.new(options: Options?)
 	local opts = options or {}
 	local side = opts.side or "server"
-	local world = { logs = {}, kicks = {}, order = {}, analytics = {} }
+	local world = { logs = {}, kicks = {}, order = {}, analytics = {}, funnels = {} }
 
 	local function log(line)
 		table.insert(world.logs, line)
@@ -312,7 +315,17 @@ function World.new(options: Options?)
 				end
 				table.insert(world.analytics, { ... })
 			end,
+			LogOnboardingFunnelStepEvent = function(_self, ...)
+				table.insert(world.funnels, { "onboarding", ... })
+			end,
+			LogFunnelStepEvent = function(_self, ...)
+				table.insert(world.funnels, { "funnel", ... })
+			end,
+			LogCustomEvent = function(_self, ...)
+				table.insert(world.funnels, { "custom", ... })
+			end,
 		},
+		ServerStorage = newInstance("ServerStorage", "ServerStorage"),
 	}
 	world.services = services
 	world.Players = Players
@@ -331,10 +344,16 @@ function World.new(options: Options?)
 	end
 	world.game = game
 
-	local Enum = {
-		AnalyticsEconomyFlowType = { Source = "Source" },
-		AnalyticsEconomyTransactionType = { Gameplay = { Name = "Gameplay" } },
-	}
+	-- Enum items the engine code reads: Enum.X.Y is a table with Name = "Y" for any X and Y.
+	local Enum = setmetatable({}, {
+		__index = function(_, enumName)
+			return setmetatable({}, {
+				__index = function(_, itemName)
+					return { Name = itemName, EnumType = enumName }
+				end,
+			})
+		end,
+	})
 
 	-- Module loader: one cache per world, like one Roblox server's module cache.
 	local cache = {}
@@ -461,14 +480,22 @@ function World.new(options: Options?)
 		player.Parent = nil
 	end
 
-	-- Boots the server like Main.server.luau: Net.serverInit, then Init/Start of every service.
-	function world.bootServer()
+	-- Boots the server like Main.server.luau: Net.serverInit, then Init/Start of the services.
+	-- The fake world only covers what the Phase 0 engine services need, so by default only
+	-- those boot (the Phase 1-4 services need Workspace, physics and the map: Studio checks).
+	function world.bootServer(only: { string }?)
+		local wanted = {}
+		for _, name in only or World.PHASE0_SERVICES do
+			wanted[name] = true
+		end
 		local Net = world.require("src/shared/Net/Net.luau")
 		local Loader = world.require("src/shared/Util/Loader.luau")
 		local entries = {}
 		local names = {}
 		for name in server.Services._children do
-			table.insert(names, name)
+			if wanted[name] then
+				table.insert(names, name)
+			end
 		end
 		table.sort(names)
 		for _, name in names do

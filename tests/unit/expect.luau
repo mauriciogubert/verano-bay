@@ -1,59 +1,58 @@
 --!strict
--- Tiny assertion library for the Lune test runner.
+-- Assertion helpers for the unit tests. tests/studio/expect.luau is the same file for the Studio runner.
 
 local expect = {}
 
-local function prefix(label: string?): string
-	return if label then `{label}: ` else ""
-end
-
-local function show(v: any): string
-	return tostring(v)
+local function fail(label: string?, message: string): never
+	if label then
+		error(`{label}: {message}`, 3)
+	end
+	error(message, 3)
 end
 
 function expect.eq(actual: any, expected: any, label: string?)
 	if actual ~= expected then
-		error(`{prefix(label)}expected {show(expected)}, got {show(actual)}`, 2)
+		fail(label, `expected {tostring(expected)}, got {tostring(actual)}`)
 	end
 end
 
 local function deepEqual(a: any, b: any, path: string): (boolean, string?)
 	if type(a) ~= "table" or type(b) ~= "table" then
-		if a == b then
+		if a == b or (a ~= a and b ~= b) then
 			return true, nil
 		end
-		return false, `{path}: expected {show(b)}, got {show(a)}`
+		return false, `{path}: expected {tostring(b)}, got {tostring(a)}`
 	end
-	for k, bv in b do
-		local ok, why = deepEqual(a[k], bv, `{path}.{tostring(k)}`)
+	for k, v in b do
+		local ok, msg = deepEqual(a[k], v, `{path}.{tostring(k)}`)
 		if not ok then
-			return false, why
+			return false, msg
 		end
 	end
-	for k, av in a do
+	for k in a do
 		if b[k] == nil then
-			return false, `{path}.{tostring(k)}: unexpected key with value {show(av)}`
+			return false, `{path}.{tostring(k)}: unexpected key`
 		end
 	end
 	return true, nil
 end
 
 function expect.deepEq(actual: any, expected: any, label: string?)
-	local ok, why = deepEqual(actual, expected, "value")
+	local ok, msg = deepEqual(actual, expected, "value")
 	if not ok then
-		error(`{prefix(label)}{why}`, 2)
+		fail(label, msg :: string)
 	end
 end
 
 function expect.truthy(v: any, label: string?)
 	if not v then
-		error(`{prefix(label)}expected a truthy value, got {show(v)}`, 2)
+		fail(label, `expected truthy, got {tostring(v)}`)
 	end
 end
 
 function expect.falsy(v: any, label: string?)
 	if v then
-		error(`{prefix(label)}expected a falsy value, got {show(v)}`, 2)
+		fail(label, `expected falsy, got {tostring(v)}`)
 	end
 end
 
@@ -62,10 +61,10 @@ function expect.errors(fn: () -> (), pattern: string?)
 	if ok then
 		error("expected an error", 2)
 	end
-	if pattern then
+	if pattern ~= nil then
 		local msg = tostring(err)
-		if not string.find(msg, pattern, 1, true) then
-			error(`expected error containing {show(pattern)}, got {show(msg)}`, 2)
+		if string.find(msg, pattern, 1, true) == nil then
+			error(`expected error containing "{pattern}", got "{msg}"`, 2)
 		end
 	end
 end

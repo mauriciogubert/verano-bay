@@ -1,30 +1,28 @@
 --!strict
--- Token bucket per key (usually a player's UserId as a string).
--- A new key starts full. Tokens refill at ratePerSec, capped at burst.
--- Pure module: the caller passes the clock, so it runs in Roblox and in Lune.
+-- Per-key token bucket. A new key starts full (burst tokens); tokens refill at
+-- ratePerSec, capped at burst; allow() spends one token when one is available.
+-- Callers pass `now` (the server uses os.clock()).
 
 type Bucket = { tokens: number, last: number }
 
+export type RateLimiter = {
+	ratePerSec: number,
+	burst: number,
+	buckets: { [string]: Bucket },
+	allow: (self: RateLimiter, key: string, now: number) -> boolean,
+	forget: (self: RateLimiter, key: string) -> (),
+}
+
 local RateLimiter = {}
-RateLimiter.__index = RateLimiter
 
-export type RateLimiter = typeof(setmetatable(
-	{} :: { _rate: number, _burst: number, _buckets: { [string]: Bucket } },
-	RateLimiter
-))
-
-function RateLimiter.new(ratePerSec: number, burst: number): RateLimiter
-	return setmetatable({ _rate = ratePerSec, _burst = burst, _buckets = {} }, RateLimiter)
-end
-
-function RateLimiter.allow(self: RateLimiter, key: string, now: number): boolean
-	local bucket = self._buckets[key]
+local function allow(self: RateLimiter, key: string, now: number): boolean
+	local bucket = self.buckets[key]
 	if bucket == nil then
-		bucket = { tokens = self._burst, last = now }
-		self._buckets[key] = bucket
+		bucket = { tokens = self.burst, last = now }
+		self.buckets[key] = bucket
 	else
 		local elapsed = math.max(0, now - bucket.last)
-		bucket.tokens = math.min(self._burst, bucket.tokens + elapsed * self._rate)
+		bucket.tokens = math.min(self.burst, bucket.tokens + elapsed * self.ratePerSec)
 		bucket.last = now
 	end
 
@@ -35,8 +33,18 @@ function RateLimiter.allow(self: RateLimiter, key: string, now: number): boolean
 	return false
 end
 
-function RateLimiter.forget(self: RateLimiter, key: string)
-	self._buckets[key] = nil
+local function forget(self: RateLimiter, key: string)
+	self.buckets[key] = nil
+end
+
+function RateLimiter.new(ratePerSec: number, burst: number): RateLimiter
+	return {
+		ratePerSec = ratePerSec,
+		burst = burst,
+		buckets = {},
+		allow = allow,
+		forget = forget,
+	}
 end
 
 return RateLimiter

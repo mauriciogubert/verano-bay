@@ -1,5 +1,5 @@
 --!strict
--- Idempotent purchase receipts: the PurchaseIds already granted, oldest first.
+-- Purchase receipt history: no duplicates, oldest dropped past max.
 
 local Receipts = {}
 
@@ -7,7 +7,6 @@ function Receipts.has(list: { string }, id: string): boolean
 	return table.find(list, id) ~= nil
 end
 
--- Adds id once; drops the oldest entries past max.
 function Receipts.add(list: { string }, id: string, max: number)
 	if Receipts.has(list, id) then
 		return

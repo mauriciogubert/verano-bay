@@ -1,17 +1,20 @@
 --!strict
 --[[
-	Loads, migrates and saves each player's SaveData with ProfileStore (session-locked, autosaving).
+	DataService: loads and saves player profiles with ProfileStore.
 
-	ProfileStore 1.0.3 API used here — names checked against the package's docs/api.md:
-	  ProfileStore.New(storeName, template)                  create the store
-	  store:StartSessionAsync(key, { Cancel = fn })          start a session with a cancel condition
-	  profile:AddUserId(userId)                              associate the UserId (GDPR erasure)
-	  profile:Reconcile()                                    fill missing keys from the template
-	  profile.OnSessionEnd                                   session-end event
-	  profile:EndSession()                                   end the session (final save)
-	  profile.Data                                           the saved table
-	  ProfileStore.IsClosing                                 true while the server shuts down
-	Only these names are used.
+	ProfileStore API used (read from the header of ServerScriptService.ServerPackages.ProfileStore,
+	loleris's official module, Creator Store asset 109379033046155). Only these names are used:
+		ProfileStore.New(store_name, template)                       -- create the store
+		store:StartSessionAsync(profile_key, { Cancel = fn -> bool }) -- start a session with a cancel condition; Profile or nil
+		profile:AddUserId(user_id)                                    -- add a user ID (GDPR)
+		profile:Reconcile()                                           -- fill missing keys from the template
+		profile.OnSessionEnd:Connect(fn)                              -- session-end event
+		profile:EndSession()                                          -- end a session
+		profile.Data                                                  -- the saved table
+		ProfileStore.IsClosing                                        -- true once the server is shutting down
+
+	In an unpublished place, or with Studio API access off, ProfileStore prints
+	"Roblox API services unavailable - data will not be saved" and uses its mock store.
 ]]
 
 local HttpService = game:GetService("HttpService")
@@ -20,132 +23,172 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 
-local ProfileStore = require(ServerScriptService.ServerPackages.ProfileStore)
-local Data = require(ReplicatedStorage.Shared.Config.Data)
-local DefaultData = require(ReplicatedStorage.Shared.Logic.DefaultData)
-local MigrationSteps = require(ReplicatedStorage.Shared.Logic.MigrationSteps)
-local Migrations = require(ReplicatedStorage.Shared.Logic.Migrations)
-local Signal = require(ReplicatedStorage.Shared.Util.Signal)
-local Types = require(ReplicatedStorage.Shared.Types)
+local ProfileStore: any = require(ServerScriptService.ServerPackages.ProfileStore)
+
+local Shared = ReplicatedStorage.Shared
+local DataConfig = require(Shared.Config.Data)
+local DefaultData = require(Shared.Logic.DefaultData)
+local MigrationSteps = require(Shared.Logic.MigrationSteps)
+local Migrations = require(Shared.Logic.Migrations)
+local Signal = require(Shared.Util.Signal)
+local Types = require(Shared.Types)
 
 local KICK_OUT_OF_DATE = "This server is out of date. Please rejoin."
-local KICK_SESSION_ENDED = "Your save was opened somewhere else. Please rejoin."
+local KICK_STOLEN = "Your save was opened somewhere else. Please rejoin."
 local KICK_LOAD_FAILED = "We couldn't load your save. Please rejoin."
 
 local DataService = {}
 
--- Fires (player: Player, data: Types.SaveData) once the player's save is loaded and ready.
+-- Fires (player: Player, data: Types.SaveData) once a player's save is ready.
 DataService.Loaded = Signal.new()
 
 local store: any = nil
--- Active profiles only. An entry is removed before we end a session ourselves, so
--- OnSessionEnd can tell an expected end (player left) from an unexpected one.
 local profiles: { [Player]: any } = {}
-
-local function isInGame(player: Player): boolean
-	return player.Parent == Players
-end
+local expectedEnd: { [Player]: boolean } = {}
 
 local function deepCopy(value: any): any
 	if type(value) ~= "table" then
 		return value
 	end
-	local out = {}
+	local copy = {}
 	for k, v in value do
-		out[k] = deepCopy(v)
+		copy[k] = deepCopy(v)
 	end
-	return out
+	return copy
 end
 
--- Kicks the player and releases the session. Nothing is changed in profile.Data beforehand.
-local function abandon(player: Player, profile: any, message: string)
+local function isInGame(player: Player): boolean
+	return player.Parent == Players
+end
+
+local function kick(player: Player, message: string)
 	if isInGame(player) then
 		player:Kick(message)
 	end
+end
+
+-- Ends a session we chose to end, so OnSessionEnd doesn't treat it as stolen.
+local function endExpected(player: Player, profile: any)
+	expectedEnd[player] = true
 	profile:EndSession()
 end
 
 local function loadPlayer(player: Player)
-	-- A Cancel function turns off ProfileStore's own start timeout, so it carries ours.
-	local deadline = os.clock() + Data.loadTimeoutSeconds
-	local profile = store:StartSessionAsync(tostring(player.UserId), {
-		Cancel = function()
-			return not isInGame(player) or os.clock() > deadline
-		end,
-	})
+	local started = os.clock()
 
+	local okStart, profileOrErr = pcall(function()
+		return store:StartSessionAsync(tostring(player.UserId), {
+			Cancel = function(): boolean
+				return not isInGame(player) or os.clock() - started > DataConfig.loadTimeoutSeconds
+			end,
+		})
+	end)
+	if not okStart then
+		warn(`[Data] session start failed for {player.Name}: {profileOrErr}`)
+		kick(player, KICK_LOAD_FAILED)
+		return
+	end
+
+	local profile = profileOrErr
 	if profile == nil then
-		if isInGame(player) then
-			player:Kick(KICK_LOAD_FAILED)
+		-- Cancelled because the player left, timed out, or the server is closing.
+		if isInGame(player) and not ProfileStore.IsClosing then
+			warn(`[Data] no session for {player.Name} after {math.round(os.clock() - started)} s`)
+			kick(player, KICK_LOAD_FAILED)
 		end
 		return
 	end
 
-	-- Left while the session was starting: release it, never fire Loaded.
 	if not isInGame(player) then
-		profile:EndSession()
+		-- Left while the session was starting: end it without firing Loaded.
+		endExpected(player, profile)
 		return
 	end
 
-	-- Migrate a copy, so a failing or half-finished migration never reaches the saved data.
-	local migrated = deepCopy(profile.Data)
-	local ran, ok, err = pcall(Migrations.migrate, migrated, MigrationSteps, Data.schemaVersion)
-	if not ran then
-		warn(`[Data] migration error for {player.Name}: {ok}`)
-		abandon(player, profile, KICK_LOAD_FAILED)
+	-- Migrate a copy, so a failed or refused migration leaves the save untouched.
+	local copy = deepCopy(profile.Data)
+	local okRun, migrated, reason = pcall(Migrations.migrate, copy, MigrationSteps, DataConfig.schemaVersion)
+	if not okRun then
+		warn(`[Data] migration error for {player.Name}: {migrated}`)
+		endExpected(player, profile)
+		kick(player, KICK_LOAD_FAILED)
 		return
 	end
-	if not ok then
-		warn(`[Data] could not migrate {player.Name}: {err}`)
-		abandon(player, profile, KICK_OUT_OF_DATE)
+	if not migrated then
+		warn(`[Data] cannot migrate {player.Name}: {reason}`)
+		endExpected(player, profile)
+		kick(player, KICK_OUT_OF_DATE)
 		return
 	end
-	profile.Data = migrated
 
-	local setUp, setupError = pcall(function()
+	local okSetup, setupErr = pcall(function()
+		profile.Data = copy
 		profile:AddUserId(player.UserId)
 		profile:Reconcile()
 		DefaultData.initNew(profile.Data, os.time(), HttpService:GenerateGUID(false))
 	end)
-	if not setUp then
-		warn(`[Data] could not prepare the save for {player.Name}: {setupError}`)
-		abandon(player, profile, KICK_LOAD_FAILED)
+	if not okSetup then
+		warn(`[Data] setup error for {player.Name}: {setupErr}`)
+		endExpected(player, profile)
+		kick(player, KICK_LOAD_FAILED)
 		return
 	end
 
 	profile.OnSessionEnd:Connect(function()
-		local unexpected = profiles[player] == profile
 		profiles[player] = nil
-		if unexpected and isInGame(player) and not ProfileStore.IsClosing then
-			player:Kick(KICK_SESSION_ENDED)
+		local wasExpected = expectedEnd[player] == true
+		expectedEnd[player] = nil
+		if not wasExpected and not ProfileStore.IsClosing then
+			kick(player, KICK_STOLEN)
 		end
 	end)
 
 	profiles[player] = profile
 	local data: Types.SaveData = profile.Data
 	print(`[Data] loaded {player.Name} v{data.version} cash={data.cash}`)
-	DataService.Loaded:Fire(player, data)
+
+	local okFire, fireErr = pcall(DataService.Loaded.Fire, DataService.Loaded, player, data)
+	if not okFire then
+		warn(`[Data] Loaded listener failed for {player.Name}: {fireErr}`)
+	end
+end
+
+function DataService:GetData(player: Player): Types.SaveData?
+	local profile = profiles[player]
+	return if profile then profile.Data else nil
+end
+
+-- Studio-only: ends the session as if another server took it (the session-stolen check).
+function DataService:_endSessionForTest(player: Player)
+	if not RunService:IsStudio() then
+		error("[Data] _endSessionForTest is Studio-only")
+	end
+	local profile = profiles[player]
+	if profile == nil then
+		error(`[Data] no session for {player.Name}`)
+	end
+	profile:EndSession()
 end
 
 function DataService:Init()
-	-- Cast: ProfileStore's generic wants a JSON-shaped type; SaveData is plain data but the checker can't prove it.
-	store = ProfileStore.New(Data.storeName, DefaultData.template() :: any)
+	store = ProfileStore.New(DataConfig.storeName, DefaultData.template())
 
-	-- Studio-only test hook. It's an instance, not a module function, because Studio's command bar
-	-- gets its own copy of every module: run
-	--   game.ServerScriptService.Server.DebugEndSession:Fire(game.Players:GetPlayers()[1])
+	-- Studio's command bar gets its own copy of every module, so the live session is
+	-- reached through this instance: ServerScriptService.Server.DebugEndSession:Fire(player)
 	if RunService:IsStudio() then
-		local event = Instance.new("BindableEvent")
-		event.Name = "DebugEndSession"
-		event.Event:Connect(function(player: Player)
+		local hook = Instance.new("BindableEvent")
+		hook.Name = "DebugEndSession"
+		hook.Event:Connect(function(player: Player)
 			DataService:_endSessionForTest(player)
 		end)
-		event.Parent = script.Parent.Parent
+		hook.Parent = ServerScriptService:WaitForChild("Server")
 	end
 end
 
 function DataService:Start()
-	Players.PlayerAdded:Connect(loadPlayer)
+	Players.PlayerAdded:Connect(function(player: Player)
+		task.spawn(loadPlayer, player)
+	end)
 	for _, player in Players:GetPlayers() do
 		task.spawn(loadPlayer, player)
 	end
@@ -154,25 +197,9 @@ function DataService:Start()
 		local profile = profiles[player]
 		profiles[player] = nil
 		if profile ~= nil then
-			profile:EndSession()
+			endExpected(player, profile)
 		end
 	end)
-end
-
--- nil until the player's save has loaded.
-function DataService:GetData(player: Player): Types.SaveData?
-	local profile = profiles[player]
-	return if profile ~= nil then profile.Data else nil
-end
-
--- Studio only: ends a session as if another server had taken it (Task 9 session-stolen check).
--- From the command bar use the DebugEndSession event (see Init); requiring this module there gets a fresh copy.
-function DataService:_endSessionForTest(player: Player)
-	assert(RunService:IsStudio(), "[Data] _endSessionForTest is Studio-only")
-	local profile = profiles[player]
-	if profile ~= nil then
-		profile:EndSession()
-	end
 end
 
 return DataService

@@ -1,0 +1,468 @@
+--!strict
+-- VehicleController (GAME_PROMPT 7.1, classic networking): when the local player sits
+-- in a car's DriverSeat it enables the Driving input context, steps the car every
+-- physics frame, runs the chase camera, and shows the driving HUD (mph, gear, damage)
+-- and, on touch devices, the on-screen controls.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Vehicles = require(Shared:WaitForChild("Config"):WaitForChild("Vehicles") :: ModuleScript)
+local VehicleMath = require(Shared:WaitForChild("Logic"):WaitForChild("VehicleMath") :: ModuleScript)
+local Chassis = require(Shared:WaitForChild("Vehicles"):WaitForChild("Chassis") :: ModuleScript)
+local Net = require(Shared:WaitForChild("Net"):WaitForChild("Net") :: ModuleScript)
+
+local FOV_MIN, FOV_MAX, FOV_SPEED = 70, 85, 160 -- studs/s for full FOV
+local ORBIT_RATE = 2.5 -- rad/s at full thumbstick
+local ORBIT_RECENTER_DELAY = 1.5
+local BASE_PITCH = math.rad(12)
+local SHAKE_PER_DAMAGE = 1 / 40
+local CAMERA_RENDER = "VeranoVehicleCamera"
+
+local player = Players.LocalPlayer
+local inputs = ReplicatedStorage:WaitForChild("Inputs")
+local driving = inputs:WaitForChild("Driving") :: InputContext
+local onFoot = inputs:WaitForChild("OnFoot") :: InputContext
+
+local function action(name: string): InputAction
+	return driving:WaitForChild(name) :: InputAction
+end
+
+local actions = {
+	throttle = action("Throttle"),
+	brake = action("Brake"),
+	steer = action("Steer"),
+	handbrake = action("Handbrake"),
+	exit = action("Exit"),
+	lookBack = action("LookBack"),
+	horn = action("Horn"),
+	orbit = action("CameraOrbit"),
+	drag = action("CameraDrag"),
+}
+
+type Active = {
+	model: Model,
+	spec: Vehicles.VehicleSpec,
+	chassis: Chassis.Chassis,
+	hud: ScreenGui,
+	connections: { RBXScriptConnection },
+	yaw: number, -- smoothed camera heading
+	orbitYaw: number,
+	orbitPitch: number,
+	lastOrbitAt: number,
+	shake: number,
+	lastHealth: number,
+}
+
+local VehicleController = {}
+local active: Active? = nil
+
+function VehicleController:GetActive(): (Model?, Chassis.Chassis?)
+	if active then
+		return active.model, active.chassis
+	end
+	return nil, nil
+end
+
+-- HUD ------------------------------------------------------------------------
+
+local function label(parent: Instance, name: string, text: string, size: UDim2, pos: UDim2, textSize: number): TextLabel
+	local l = Instance.new("TextLabel")
+	l.Name = name
+	l.Text = text
+	l.Size = size
+	l.Position = pos
+	l.BackgroundTransparency = 1
+	l.TextColor3 = Color3.new(1, 1, 1)
+	l.TextStrokeTransparency = 0.5
+	l.Font = Enum.Font.GothamBold
+	l.TextSize = textSize
+	l.Parent = parent
+	return l
+end
+
+local function touchButton(parent: Instance, name: string, text: string, size: UDim2, pos: UDim2): TextButton
+	local b = Instance.new("TextButton")
+	b.Name = name
+	b.Text = text
+	b.Size = size
+	b.Position = pos
+	b.AnchorPoint = Vector2.new(0.5, 0.5)
+	b.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+	b.BackgroundTransparency = 0.35
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = Enum.Font.GothamBold
+	b.TextScaled = true
+	b.AutoButtonColor = true
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.2, 0)
+	corner.Parent = b
+	b.Parent = parent
+	return b
+end
+
+local function scriptableBinding(a: InputAction): InputBinding
+	return a:FindFirstChild("Touch") :: InputBinding
+end
+
+-- Holding a touch button fires value; releasing fires zero.
+local function holdFires(button: GuiButton, binding: InputBinding, value: any, zero: any)
+	button.InputBegan:Connect(function(io: InputObject)
+		if io.UserInputType == Enum.UserInputType.Touch or io.UserInputType == Enum.UserInputType.MouseButton1 then
+			binding:Fire(value)
+		end
+	end)
+	button.InputEnded:Connect(function(io: InputObject)
+		if io.UserInputType == Enum.UserInputType.Touch or io.UserInputType == Enum.UserInputType.MouseButton1 then
+			binding:Fire(zero)
+		end
+	end)
+end
+
+local function buildTouchControls(hud: ScreenGui): Frame
+	local touch = Instance.new("Frame")
+	touch.Name = "Touch"
+	touch.Size = UDim2.fromScale(1, 1)
+	touch.BackgroundTransparency = 1
+	touch.Parent = hud
+
+	-- Camera drag area: the right half above the pedals.
+	local dragArea = Instance.new("TextButton")
+	dragArea.Name = "CameraDragArea"
+	dragArea.Text = ""
+	dragArea.BackgroundTransparency = 1
+	dragArea.Size = UDim2.fromScale(0.5, 0.55)
+	dragArea.Position = UDim2.fromScale(0.5, 0)
+	dragArea.Parent = touch
+	local dragBinding = actions.drag:FindFirstChild("Touch") :: InputBinding
+	dragBinding.UIModifier = dragArea
+
+	-- Steering slider (left thumb): drag left/right from where the thumb lands.
+	local slider = Instance.new("Frame")
+	slider.Name = "SteerSlider"
+	slider.Size = UDim2.new(0.34, 0, 0, 110)
+	slider.Position = UDim2.new(0.03, 0, 1, -140)
+	slider.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+	slider.BackgroundTransparency = 0.5
+	slider.Active = true
+	slider.Parent = touch
+	local sliderCorner = Instance.new("UICorner")
+	sliderCorner.CornerRadius = UDim.new(0.5, 0)
+	sliderCorner.Parent = slider
+	local knob = Instance.new("Frame")
+	knob.Name = "Knob"
+	knob.Size = UDim2.fromOffset(80, 80)
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	knob.Position = UDim2.fromScale(0.5, 0.5)
+	knob.BackgroundColor3 = Color3.fromRGB(240, 240, 240)
+	knob.BackgroundTransparency = 0.2
+	knob.Parent = slider
+	local knobCorner = Instance.new("UICorner")
+	knobCorner.CornerRadius = UDim.new(0.5, 0)
+	knobCorner.Parent = knob
+
+	local steerBinding = scriptableBinding(actions.steer)
+	local steerTouch: InputObject? = nil
+	local function setSteer(x: number)
+		local halfWidth = slider.AbsoluteSize.X / 2
+		local value = math.clamp((x - (slider.AbsolutePosition.X + halfWidth)) / (halfWidth * 0.8), -1, 1)
+		knob.Position = UDim2.fromScale(0.5 + value * 0.4, 0.5)
+		steerBinding:Fire(Vector2.new(value, 0))
+	end
+	slider.InputBegan:Connect(function(io: InputObject)
+		if io.UserInputType == Enum.UserInputType.Touch and steerTouch == nil then
+			steerTouch = io
+			setSteer(io.Position.X)
+		end
+	end)
+	UserInputService.TouchMoved:Connect(function(io: InputObject)
+		if io == steerTouch then
+			setSteer(io.Position.X)
+		end
+	end)
+	UserInputService.TouchEnded:Connect(function(io: InputObject)
+		if io == steerTouch then
+			steerTouch = nil
+			knob.Position = UDim2.fromScale(0.5, 0.5)
+			steerBinding:Fire(Vector2.zero)
+		end
+	end)
+
+	-- Pedals (right thumb) and buttons.
+	local gas = touchButton(touch, "Gas", "GAS", UDim2.fromOffset(110, 150), UDim2.new(1, -80, 1, -110))
+	local brake = touchButton(touch, "Brake", "BRAKE", UDim2.fromOffset(100, 110), UDim2.new(1, -205, 1, -90))
+	holdFires(gas, scriptableBinding(actions.throttle), 1, 0)
+	holdFires(brake, scriptableBinding(actions.brake), 1, 0)
+	local buttons: { [InputAction]: TextButton } = {
+		[actions.handbrake] = touchButton(touch, "Handbrake", "HAND", UDim2.fromOffset(90, 60), UDim2.new(1, -150, 1, -230)),
+		[actions.exit] = touchButton(touch, "Exit", "EXIT", UDim2.fromOffset(80, 50), UDim2.new(1, -60, 0.45, 0)),
+		[actions.lookBack] = touchButton(touch, "LookBack", "BACK", UDim2.fromOffset(80, 50), UDim2.new(1, -150, 0.45, 0)),
+		[actions.horn] = touchButton(touch, "Horn", "HORN", UDim2.fromOffset(80, 50), UDim2.new(1, -240, 0.45, 0)),
+	}
+	for a, button in buttons do
+		local binding = a:FindFirstChild("Touch") :: InputBinding
+		binding.UIButton = button
+	end
+	return touch
+end
+
+local function buildHud(spec: Vehicles.VehicleSpec): ScreenGui
+	local hud = Instance.new("ScreenGui")
+	hud.Name = "DrivingHud"
+	hud.ResetOnSpawn = false
+	hud.IgnoreGuiInset = true
+
+	local panel = Instance.new("Frame")
+	panel.Name = "Panel"
+	panel.AnchorPoint = Vector2.new(0.5, 1)
+	panel.Position = UDim2.new(0.5, 0, 1, -16)
+	panel.Size = UDim2.fromOffset(240, 92)
+	panel.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+	panel.BackgroundTransparency = 0.4
+	panel.Parent = hud
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = panel
+
+	label(panel, "Speed", "0", UDim2.fromOffset(150, 52), UDim2.fromOffset(10, 4), 44).TextXAlignment = Enum.TextXAlignment.Right
+	label(panel, "Unit", "mph", UDim2.fromOffset(50, 20), UDim2.fromOffset(164, 32), 16).TextXAlignment = Enum.TextXAlignment.Left
+	label(panel, "Gear", "1", UDim2.fromOffset(40, 40), UDim2.fromOffset(192, 6), 30)
+	label(panel, "Name", spec.displayName, UDim2.fromOffset(220, 14), UDim2.fromOffset(10, 56), 12)
+	local bar = Instance.new("Frame")
+	bar.Name = "DamageBar"
+	bar.Position = UDim2.fromOffset(12, 76)
+	bar.Size = UDim2.fromOffset(216, 8)
+	bar.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+	bar.BorderSizePixel = 0
+	bar.Parent = panel
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = Color3.fromRGB(80, 210, 90)
+	fill.BorderSizePixel = 0
+	fill.Parent = bar
+
+	local touch = buildTouchControls(hud)
+	local function refreshTouch()
+		touch.Visible = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	end
+	refreshTouch()
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshTouch)
+
+	hud.Parent = player:WaitForChild("PlayerGui")
+	return hud
+end
+
+local function updateHud(a: Active)
+	local panel = a.hud:FindFirstChild("Panel") :: Frame
+	local root = a.chassis.root
+	-- True speed over the ground, the same number a timed straight measures.
+	local v = root.AssemblyLinearVelocity
+	local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+	local speedLabel = panel:FindFirstChild("Speed") :: TextLabel
+	speedLabel.Text = tostring(math.round(VehicleMath.toMph(speed)))
+	local state = a.chassis.driveState
+	local gearLabel = panel:FindFirstChild("Gear") :: TextLabel
+	gearLabel.Text = if state.reverse then "R" else tostring(state.gear)
+	local health = (a.model:GetAttribute("Health") :: number?) or a.spec.health
+	local fraction = math.clamp(health / a.spec.health, 0, 1)
+	local fill = (panel:FindFirstChild("DamageBar") :: Frame):FindFirstChild("Fill") :: Frame
+	fill.Size = UDim2.fromScale(fraction, 1)
+	fill.BackgroundColor3 = Color3.fromRGB(230, 60, 50):Lerp(Color3.fromRGB(80, 210, 90), fraction)
+end
+
+-- Camera ---------------------------------------------------------------------
+
+local function headingOf(cf: CFrame): number
+	local look = cf.LookVector
+	return math.atan2(-look.X, -look.Z)
+end
+
+local function wrapAngle(a: number): number
+	return (a + math.pi) % (2 * math.pi) - math.pi
+end
+
+local function updateCamera(a: Active, dt: number)
+	local camera = Workspace.CurrentCamera
+	local root = a.chassis.root
+	local now = os.clock()
+
+	-- Smoothly follow the car's heading.
+	local target = headingOf(root.CFrame)
+	a.yaw += wrapAngle(target - a.yaw) * (1 - math.exp(-5 * dt))
+
+	-- Player orbit: thumbstick rate, mouse/touch drag deltas; recenters when idle.
+	local stick = actions.orbit:GetState() :: Vector2
+	local drag = actions.drag:GetState() :: Vector2
+	local dYaw = -stick.X * ORBIT_RATE * dt - drag.X
+	local dPitch = stick.Y * ORBIT_RATE * dt * 0.5 + drag.Y
+	if math.abs(dYaw) + math.abs(dPitch) > 1e-4 then
+		a.orbitYaw = wrapAngle(a.orbitYaw + dYaw)
+		a.orbitPitch = math.clamp(a.orbitPitch + dPitch, -0.15, 0.9)
+		a.lastOrbitAt = now
+	elseif now - a.lastOrbitAt > ORBIT_RECENTER_DELAY then
+		local k = 1 - math.exp(-3 * dt)
+		a.orbitYaw -= a.orbitYaw * k
+		a.orbitPitch -= a.orbitPitch * k
+	end
+
+	local yaw = a.yaw + a.orbitYaw + (if actions.lookBack:GetState() then math.pi else 0)
+	local pitch = BASE_PITCH + a.orbitPitch
+	local distance = a.spec.size.Z * 0.6 + 10
+	local focus = root.Position + Vector3.new(0, a.spec.size.Y * 0.6, 0)
+	local offset = CFrame.fromEulerAnglesYXZ(-pitch, yaw, 0):VectorToWorldSpace(Vector3.new(0, 0, distance))
+
+	-- Keep the camera out of walls.
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore: { Instance } = { a.model }
+	if player.Character then
+		table.insert(ignore, player.Character)
+	end
+	local fx = Workspace:FindFirstChild("ClientVehicleFx")
+	if fx then
+		table.insert(ignore, fx)
+	end
+	params.FilterDescendantsInstances = ignore
+	local hit = Workspace:Raycast(focus, offset, params)
+	local position = if hit then hit.Position - offset.Unit * 0.6 else focus + offset
+
+	-- Impact shake, decaying.
+	if a.shake > 0.01 then
+		position += Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * a.shake
+		a.shake *= math.exp(-6 * dt)
+	end
+
+	camera.CameraType = Enum.CameraType.Scriptable
+	camera.CFrame = CFrame.lookAt(position, focus)
+	local speed = root.AssemblyLinearVelocity.Magnitude
+	local targetFov = FOV_MIN + (FOV_MAX - FOV_MIN) * math.clamp(speed / FOV_SPEED, 0, 1)
+	camera.FieldOfView += (targetFov - camera.FieldOfView) * (1 - math.exp(-3 * dt))
+end
+
+-- Enter / leave ------------------------------------------------------------------
+
+local function leave()
+	local a = active
+	if a == nil then
+		return
+	end
+	active = nil
+	for _, c in a.connections do
+		c:Disconnect()
+	end
+	RunService:UnbindFromRenderStep(CAMERA_RENDER)
+	a.hud:Destroy()
+	driving.Enabled = false
+	onFoot.Enabled = true
+	local camera = Workspace.CurrentCamera
+	camera.CameraType = Enum.CameraType.Custom
+	camera.FieldOfView = FOV_MIN
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		camera.CameraSubject = humanoid
+	end
+end
+
+local function enter(model: Model)
+	leave()
+	local id = model:GetAttribute("VehicleId")
+	local spec = if type(id) == "string" then Vehicles[id] else nil
+	if spec == nil or model.PrimaryPart == nil then
+		return
+	end
+	local chassis = Chassis.new(model, spec)
+	if player.Character then
+		Chassis.setIgnore(chassis, { player.Character })
+	end
+	local a: Active = {
+		model = model,
+		spec = spec,
+		chassis = chassis,
+		hud = buildHud(spec),
+		connections = {},
+		yaw = headingOf(chassis.root.CFrame),
+		orbitYaw = 0,
+		orbitPitch = 0,
+		lastOrbitAt = 0,
+		shake = 0,
+		lastHealth = (model:GetAttribute("Health") :: number?) or spec.health,
+	}
+	active = a
+	onFoot.Enabled = false
+	driving.Enabled = true
+
+	table.insert(a.connections, RunService.PreSimulation:Connect(function(dt: number)
+		local pedals = (actions.throttle:GetState() :: number) - (actions.brake:GetState() :: number)
+		local steer = (actions.steer:GetState() :: Vector2).X
+		Chassis.step(chassis, { throttle = pedals, steer = steer, handbrake = actions.handbrake:GetState() :: boolean }, dt)
+	end))
+	table.insert(a.connections, model:GetAttributeChangedSignal("Health"):Connect(function()
+		local health = (model:GetAttribute("Health") :: number?) or spec.health
+		if health < a.lastHealth then
+			a.shake = math.min(a.shake + (a.lastHealth - health) * SHAKE_PER_DAMAGE, 1.5)
+		end
+		a.lastHealth = health
+	end))
+	RunService:BindToRenderStep(CAMERA_RENDER, Enum.RenderPriority.Camera.Value + 1, function(dt: number)
+		if active == a then
+			updateCamera(a, dt)
+			updateHud(a)
+		end
+	end)
+end
+
+local function watchCharacter(character: Model)
+	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+	local function check()
+		local seatPart = humanoid.SeatPart
+		local model = seatPart and seatPart.Parent
+		if seatPart and seatPart.Name == "DriverSeat" and model and model:IsA("Model") and model:GetAttribute("VehicleId") then
+			if active == nil or active.model ~= model then
+				enter(model)
+			end
+		else
+			leave()
+		end
+	end
+	humanoid:GetPropertyChangedSignal("SeatPart"):Connect(check)
+	humanoid.Died:Connect(leave)
+	check()
+end
+
+function VehicleController:Init()
+	driving.Enabled = false
+	onFoot.Enabled = true
+	actions.exit.Pressed:Connect(function()
+		if active then
+			Net.fireServer("ExitVehicle")
+		end
+	end)
+	actions.horn.Pressed:Connect(function()
+		if active then
+			Net.fireServer("Horn", true)
+		end
+	end)
+	actions.horn.Released:Connect(function()
+		if active then
+			Net.fireServer("Horn", false)
+		end
+	end)
+end
+
+function VehicleController:Start()
+	if player.Character then
+		task.spawn(watchCharacter, player.Character)
+	end
+	player.CharacterAdded:Connect(function(character)
+		leave()
+		watchCharacter(character)
+	end)
+end
+
+return VehicleController

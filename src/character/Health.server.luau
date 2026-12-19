@@ -1,0 +1,3 @@
+--!strict
+-- Empty on purpose: replaces Roblox's default health regen. HealthService regenerates
+-- health on the server (to 50 after 8 s without damage).

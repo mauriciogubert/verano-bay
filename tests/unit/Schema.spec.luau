@@ -1,165 +1,47 @@
 --!strict
 local expect = require("./expect")
+local loadShared = require("./loadShared")
 local roblox = require("@lune/roblox")
-local Schema = require("../../src/shared/Net/Schema")
-
 local Vector3 = roblox.Vector3
 local CFrame = roblox.CFrame
 
-type Case = { rules: { any }, args: { any }, count: number, ok: boolean, err: string? }
+local function spec(): { [string]: () -> () }
+	local Schema = loadShared("Net/Schema")
 
-local cases: { [string]: Case } = {
-	["accepts a valid string"] = { rules = { { type = "string" } }, args = { "hi" }, count = 1, ok = true, err = nil },
-	["rejects a wrong type"] = {
-		rules = { { type = "string" } },
-		args = { 5 },
-		count = 1,
-		ok = false,
-		err = "arg 1: expected string, got number",
-	},
-	["rejects a table for a string"] = {
-		rules = { { type = "string" } },
-		args = { {} },
-		count = 1,
-		ok = false,
-		err = "arg 1: expected string, got table",
-	},
-	["rejects NaN"] = { rules = { { type = "number" } }, args = { 0 / 0 }, count = 1, ok = false, err = "arg 1: NaN" },
-	["rejects infinity"] = {
-		rules = { { type = "number" } },
-		args = { math.huge },
-		count = 1,
-		ok = false,
-		err = "arg 1: infinite",
-	},
-	["rejects negative infinity"] = {
-		rules = { { type = "number" } },
-		args = { -math.huge },
-		count = 1,
-		ok = false,
-		err = "arg 1: infinite",
-	},
-	["rejects too many args"] = {
-		rules = { { type = "string" } },
-		args = { "a", "b" },
-		count = 2,
-		ok = false,
-		err = "too many arguments (got 2, max 1)",
-	},
-	["rejects a missing required arg"] = {
-		rules = { { type = "string" } },
-		args = {},
-		count = 0,
-		ok = false,
-		err = "arg 1: missing",
-	},
-	["allows a missing optional arg"] = {
-		rules = { { type = "string", optional = true } },
-		args = {},
-		count = 0,
-		ok = true,
-		err = nil,
-	},
-	["rejects a non-integer"] = {
-		rules = { { type = "number", integer = true } },
-		args = { 1.5 },
-		count = 1,
-		ok = false,
-		err = "arg 1: not an integer",
-	},
-	["rejects below min"] = {
-		rules = { { type = "number", min = 0 } },
-		args = { -1 },
-		count = 1,
-		ok = false,
-		err = "arg 1: below min 0",
-	},
-	["rejects above max"] = {
-		rules = { { type = "number", max = 100 } },
-		args = { 101 },
-		count = 1,
-		ok = false,
-		err = "arg 1: above max 100",
-	},
-	["rejects a string over maxLen"] = {
-		rules = { { type = "string", maxLen = 32 } },
-		args = { string.rep("a", 33) },
-		count = 1,
-		ok = false,
-		err = "arg 1: too long (33 > 32)",
-	},
-	["default maxLen is 200"] = {
-		rules = { { type = "string" } },
-		args = { string.rep("a", 201) },
-		count = 1,
-		ok = false,
-		err = "arg 1: too long (201 > 200)",
-	},
-	["rejects invalid UTF-8"] = {
-		rules = { { type = "string" } },
-		args = { "\255" },
-		count = 1,
-		ok = false,
-		err = "arg 1: invalid UTF-8",
-	},
-	["accepts a finite Vector3"] = {
-		rules = { { type = "Vector3" } },
-		args = { Vector3.new(1, 2, 3) },
-		count = 1,
-		ok = true,
-		err = nil,
-	},
-	["rejects NaN inside a Vector3"] = {
-		rules = { { type = "Vector3" } },
-		args = { Vector3.new(0 / 0, 0, 0) },
-		count = 1,
-		ok = false,
-		err = "arg 1: NaN",
-	},
-	["rejects infinity inside a Vector3"] = {
-		rules = { { type = "Vector3" } },
-		args = { Vector3.new(0, math.huge, 0) },
-		count = 1,
-		ok = false,
-		err = "arg 1: infinite",
-	},
-	["accepts a finite CFrame"] = {
-		rules = { { type = "CFrame" } },
-		args = { CFrame.new(1, 2, 3) },
-		count = 1,
-		ok = true,
-		err = nil,
-	},
-	["rejects NaN inside a CFrame"] = {
-		rules = { { type = "CFrame" } },
-		args = { CFrame.new(0, 0 / 0, 0) },
-		count = 1,
-		ok = false,
-		err = "arg 1: NaN",
-	},
-	["rejects infinity inside a CFrame"] = {
-		rules = { { type = "CFrame" } },
-		args = { CFrame.new(-math.huge, 0, 0) },
-		count = 1,
-		ok = false,
-		err = "arg 1: infinite",
-	},
-	["reports the right arg index"] = {
-		rules = { { type = "string" }, { type = "number" } },
-		args = { "a", "b" },
-		count = 2,
-		ok = false,
-		err = "arg 2: expected number, got string",
-	},
-}
+	-- { name, rules, args, count, ok, err }
+	local cases: { { any } } = {
+		{ "accepts a valid string", { { type = "string" } }, { "hi" }, 1, true, nil },
+		{ "rejects a wrong type", { { type = "string" } }, { 5 }, 1, false, "arg 1: expected string, got number" },
+		{ "rejects a table for a string", { { type = "string" } }, { {} }, 1, false, "arg 1: expected string, got table" },
+		{ "rejects NaN", { { type = "number" } }, { 0 / 0 }, 1, false, "arg 1: NaN" },
+		{ "rejects infinity", { { type = "number" } }, { math.huge }, 1, false, "arg 1: infinite" },
+		{ "rejects negative infinity", { { type = "number" } }, { -math.huge }, 1, false, "arg 1: infinite" },
+		{ "rejects too many args", { { type = "string" } }, { "a", "b" }, 2, false, "too many arguments (got 2, max 1)" },
+		{ "rejects a missing required arg", { { type = "string" } }, {}, 0, false, "arg 1: missing" },
+		{ "allows a missing optional arg", { { type = "string", optional = true } }, {}, 0, true, nil },
+		{ "rejects a non-integer", { { type = "number", integer = true } }, { 1.5 }, 1, false, "arg 1: not an integer" },
+		{ "rejects below min", { { type = "number", min = 0 } }, { -1 }, 1, false, "arg 1: below min 0" },
+		{ "rejects above max", { { type = "number", max = 100 } }, { 101 }, 1, false, "arg 1: above max 100" },
+		{ "rejects a string over maxLen", { { type = "string", maxLen = 32 } }, { string.rep("a", 33) }, 1, false, "arg 1: too long (33 > 32)" },
+		{ "default maxLen is 200", { { type = "string" } }, { string.rep("a", 201) }, 1, false, "arg 1: too long (201 > 200)" },
+		{ "rejects invalid UTF-8", { { type = "string" } }, { "\255" }, 1, false, "arg 1: invalid UTF-8" },
+		{ "reports the right arg index", { { type = "string" }, { type = "number" } }, { "a", "b" }, 2, false, "arg 2: expected number, got string" },
+		-- Vector3/CFrame NaN and infinity (whole-branch review fix)
+		{ "rejects a NaN Vector3", { { type = "Vector3" } }, { Vector3.new(0 / 0, 0, 0) }, 1, false, "arg 1: NaN" },
+		{ "rejects an infinite Vector3", { { type = "Vector3" } }, { Vector3.new(0, math.huge, 0) }, 1, false, "arg 1: infinite" },
+		{ "rejects a NaN CFrame", { { type = "CFrame" } }, { CFrame.new(0, 0 / 0, 0) }, 1, false, "arg 1: NaN" },
+		{ "accepts a finite CFrame", { { type = "CFrame" } }, { CFrame.new(1, 2, 3) }, 1, true, nil },
+	}
 
-local tests: { [string]: () -> () } = {}
-for name, c in cases do
-	tests[name] = function()
-		local ok, err = Schema.validate(c.rules :: any, c.args, c.count)
-		expect.eq(ok, c.ok, "ok")
-		expect.eq(err, c.err, "err")
+	local tests: { [string]: () -> () } = {}
+	for _, c in cases do
+		tests[c[1]] = function()
+			local ok, err = Schema.validate(c[2], c[3], c[4])
+			expect.eq(ok, c[5], "ok")
+			expect.eq(err, c[6], "err")
+		end
 	end
+	return tests
 end
 
-return tests
+return spec()

@@ -1,5 +1,5 @@
 --!strict
--- Sends Ping("hello") on start and prints the server's reply.
+-- Prints the server's Pong replies and sends one Ping on start.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 

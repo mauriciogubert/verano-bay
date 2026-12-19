@@ -1,29 +1,35 @@
 --!strict
 local expect = require("./expect")
-local Receipts = require("../../src/shared/Logic/Receipts")
+local loadShared = require("./loadShared")
 
-return {
-	["empty list has nothing"] = function()
-		expect.eq(Receipts.has({}, "x"), false)
-	end,
-	["add then has"] = function()
-		local l = {}
-		Receipts.add(l, "p1", 50)
-		expect.eq(Receipts.has(l, "p1"), true)
-	end,
-	["no duplicates"] = function()
-		local l = {}
-		Receipts.add(l, "p1", 50)
-		Receipts.add(l, "p1", 50)
-		expect.eq(#l, 1)
-	end,
-	["drops the oldest past max"] = function()
-		local l = {}
-		for i = 1, 51 do
-			Receipts.add(l, tostring(i), 50)
-		end
-		expect.eq(#l, 50, "length")
-		expect.eq(Receipts.has(l, "1"), false, "oldest dropped")
-		expect.eq(Receipts.has(l, "51"), true, "newest kept")
-	end,
-}
+local function spec(): { [string]: () -> () }
+	local Receipts = loadShared("Logic/Receipts")
+
+	return {
+		["empty list has nothing"] = function()
+			expect.eq(Receipts.has({}, "x"), false)
+		end,
+		["add then has"] = function()
+			local l = {}
+			Receipts.add(l, "p1", 50)
+			expect.eq(Receipts.has(l, "p1"), true)
+		end,
+		["no duplicates"] = function()
+			local l = {}
+			Receipts.add(l, "p1", 50)
+			Receipts.add(l, "p1", 50)
+			expect.eq(#l, 1)
+		end,
+		["drops the oldest past max"] = function()
+			local l = {}
+			for i = 1, 51 do
+				Receipts.add(l, tostring(i), 50)
+			end
+			expect.eq(#l, 50, "length")
+			expect.eq(Receipts.has(l, "1"), false, "has 1")
+			expect.eq(Receipts.has(l, "51"), true, "has 51")
+		end,
+	}
+end
+
+return spec()

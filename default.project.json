@@ -10,9 +10,16 @@
 			"Server": { "$path": "src/server" },
 			"ServerPackages": { "$path": "ServerPackages" }
 		},
+		"ServerStorage": {
+			"Tools": { "$path": "tools/studio" },
+			"Tests": { "$path": "tests/studio" }
+		},
 		"StarterPlayer": {
 			"StarterPlayerScripts": {
 				"Client": { "$path": "src/client" }
+			},
+			"StarterCharacterScripts": {
+				"Health": { "$path": "src/character/Health.server.luau" }
 			}
 		}
 	}

@@ -1,6 +1,8 @@
 --!strict
 -- Lune test runner. Run from the repo root: lune run tests/unit/run
 -- Each spec file returns { [testName]: () -> () } and is listed here by hand.
+-- The specs other than Harness are ports of tests/studio/<Name>_spec.luau (the Studio
+-- runner): keep the two in step when a test changes.
 
 type Spec = { name: string, tests: { [string]: () -> () } }
 
@@ -15,6 +17,14 @@ local specs: { Spec } = {
 	{ name = "Migrations", tests = require("./Migrations.spec") },
 	{ name = "Receipts", tests = require("./Receipts.spec") },
 	{ name = "Money", tests = require("./Money.spec") },
+	{ name = "VehicleMath", tests = require("./VehicleMath.spec") },
+	{ name = "TrafficLogic", tests = require("./TrafficLogic.spec") },
+	{ name = "RoadGraph", tests = require("./RoadGraph.spec") },
+	{ name = "Progression", tests = require("./Progression.spec") },
+	{ name = "Heat", tests = require("./Heat.spec") },
+	{ name = "Weapons", tests = require("./Weapons.spec") },
+	{ name = "Police", tests = require("./Police.spec") },
+	{ name = "Robberies", tests = require("./Robberies.spec") },
 }
 
 local passed, failed = 0, 0

@@ -1,6 +1,5 @@
 --!strict
--- Save-data schema (GAME_PROMPT section 6.6). Every change bumps Config/Data.schemaVersion
--- and adds a step to Logic/MigrationSteps with a Lune test.
+-- Save-data schema, verbatim from GAME_PROMPT section 6.6.
 
 export type OwnedCar = {
 	modelId: string, -- key into Config/Vehicles
@@ -17,6 +16,7 @@ export type SaveData = {
 	ownedCars: { [string]: OwnedCar }, -- key = GUID from HttpService:GenerateGUID(false)
 	garageSlots: number,
 	ownedWeapons: { [string]: boolean },
+	ammo: { [string]: number }, -- rounds per weapon, magazine included (schema v2)
 	bagTier: number, -- 1..3
 	cosmetics: { [string]: boolean },
 	settings: {
@@ -25,7 +25,13 @@ export type SaveData = {
 		musicVolume: number,
 		sfxVolume: number,
 	},
-	stats: { robberies: number, arrestsMade: number, timesBusted: number, studsDriven: number, secondsPlayed: number },
+	stats: {
+		robberies: number,
+		arrestsMade: number,
+		timesBusted: number,
+		studsDriven: number,
+		secondsPlayed: number,
+	},
 	copBanUntil: number, -- os.time() seconds; 0 = not banned from police
 	tutorialDone: boolean,
 	receipts: { string }, -- last 50 PurchaseIds already granted

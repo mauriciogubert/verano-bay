@@ -1,8 +1,9 @@
 --!strict
--- The only way game code talks across the network.
--- Server: every client-to-server call is rate limited per player, then schema-checked,
--- before its handler runs. Rejections fire Net.rejected and warn.
--- Remote names, directions and rules live in ./Remotes.
+-- Net: the only way game code touches remotes.
+-- Server: listens on every remote. A c2s message is rate-limited (key = UserId),
+-- then schema-checked, before its handler runs; with no handler it is dropped.
+-- A client firing an s2c remote is rejected as "wrong direction".
+-- Misuse errors read "[Net] <reason>: <name>".
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,97 +14,90 @@ local Remotes = require("./Remotes")
 local Schema = require("./Schema")
 local Signal = require("../Util/Signal")
 
-local FOLDER_NAME = "Remotes"
+local REMOTES_FOLDER = "Remotes"
 local CLIENT_WAIT_SECONDS = 10
 
 local Net = {}
 
--- Fires (player: Player, name: string, reason: string) on the server when a call is rejected.
+-- Fires (player: Player, name: string, reason: string) on every rejection.
 Net.rejected = Signal.new()
 
--- RemoteEvent or UnreliableRemoteEvent, by name. Typed any because the two classes share these methods.
-local instances: { [string]: any } = {}
-local limiters: { [string]: RateLimiter.RateLimiter } = {}
-local serverHandlers: { [string]: (player: Player, ...any) -> () } = {}
-local clientHandled: { [string]: boolean } = {}
+local remotes: { [string]: any } = {} -- RemoteEvent | UnreliableRemoteEvent
+local serverHandlers: { [string]: (Player, ...any) -> () } = {}
+local clientHandlerSet: { [string]: boolean } = {}
+local initialized = false
 
-local function fail(reason: string, name: string): never
+local function misuse(reason: string, name: string): never
 	error(`[Net] {reason}: {name}`, 3)
 end
 
 local function getDef(name: string, dir: "c2s" | "s2c"): Remotes.RemoteDef
 	local def = Remotes[name]
 	if def == nil then
-		fail("unknown remote", name)
+		misuse("unknown remote", name)
 	end
 	if def.dir ~= dir then
-		fail("wrong direction", name)
+		misuse("wrong direction", name)
+	end
+	if not initialized then
+		misuse("not initialized", name)
 	end
 	return def
 end
 
-local function getInstance(name: string): any
-	local remote = instances[name]
-	if remote == nil then
-		fail("not initialized", name)
-	end
-	return remote
-end
-
 local function reject(player: Player, name: string, reason: string)
 	warn(`[Net] rejected {name} from {player.Name}: {reason}`)
-	Net.rejected:Fire(player, name, reason)
-end
-
-local function dispatch(name: string, def: Remotes.RemoteDef, player: Player, ...: any)
-	local limiter = limiters[name]
-	if not limiter:allow(tostring(player.UserId), os.clock()) then
-		reject(player, name, "rate limit")
-		return
-	end
-
-	local ok, reason = Schema.validate(def.args or {}, { ... }, select("#", ...))
+	local ok, err = pcall(Net.rejected.Fire, Net.rejected, player, name, reason)
 	if not ok then
-		reject(player, name, reason or "invalid arguments")
-		return
-	end
-
-	local handler = serverHandlers[name]
-	if handler then
-		handler(player, ...)
+		warn(`[Net] rejected listener failed: {err}`)
 	end
 end
 
--- Server: creates ReplicatedStorage.Remotes with one remote per def. Call once, before Loader.run.
+-- Server ----------------------------------------------------------------------
+
 function Net.serverInit()
 	assert(RunService:IsServer(), "[Net] serverInit must run on the server")
-	assert(ReplicatedStorage:FindFirstChild(FOLDER_NAME) == nil, "[Net] serverInit called twice")
+	if initialized then
+		return
+	end
 
 	local folder = Instance.new("Folder")
-	folder.Name = FOLDER_NAME
+	folder.Name = REMOTES_FOLDER
+
+	local limiters: { RateLimiter.RateLimiter } = {}
 
 	for name, def in Remotes do
-		local remote: any = Instance.new(if def.reliable then "RemoteEvent" else "UnreliableRemoteEvent")
+		local remote: any = if def.reliable then Instance.new("RemoteEvent") else Instance.new("UnreliableRemoteEvent")
 		remote.Name = name
 		remote.Parent = folder
-		instances[name] = remote
+		remotes[name] = remote
 
 		if def.dir == "c2s" then
-			limiters[name] = RateLimiter.new(def.ratePerSec or 1, def.burst or 1)
+			local limiter = RateLimiter.new(def.ratePerSec :: number, def.burst :: number)
+			table.insert(limiters, limiter)
+			local rules = def.args or {}
+
 			remote.OnServerEvent:Connect(function(player: Player, ...: any)
-				dispatch(name, def, player, ...)
+				if not limiter:allow(tostring(player.UserId), os.clock()) then
+					reject(player, name, "rate limit")
+					return
+				end
+				local ok, reason = Schema.validate(rules, { ... }, select("#", ...))
+				if not ok then
+					reject(player, name, reason :: string)
+					return
+				end
+				local handler = serverHandlers[name]
+				if handler then
+					handler(player, ...)
+				end
 			end)
 		else
-			-- Clients must never fire server-to-client remotes. Listening also stops Roblox
-			-- queueing those calls until its queue overflows.
 			remote.OnServerEvent:Connect(function(player: Player)
 				reject(player, name, "wrong direction")
 			end)
 		end
 	end
-
-	-- Parent last so clients see the complete set at once.
-	folder.Parent = ReplicatedStorage
 
 	Players.PlayerRemoving:Connect(function(player: Player)
 		local key = tostring(player.UserId)
@@ -111,58 +105,65 @@ function Net.serverInit()
 			limiter:forget(key)
 		end
 	end)
+
+	folder.Parent = ReplicatedStorage
+	initialized = true
 end
 
--- Client: finds ReplicatedStorage.Remotes. Call once, before Loader.run.
-function Net.clientInit()
-	local folder = ReplicatedStorage:WaitForChild(FOLDER_NAME, CLIENT_WAIT_SECONDS)
-	if folder == nil then
-		error("[Net] Remotes folder missing", 2)
-	end
-	for name in Remotes do
-		local remote = folder:WaitForChild(name, CLIENT_WAIT_SECONDS)
-		if remote == nil then
-			error(`[Net] remote missing: {name}`, 2)
-		end
-		instances[name] = remote
-	end
-end
-
--- Server: sets the one handler for a client-to-server remote. Runs only after the rate limit and schema pass.
 function Net.onServerEvent(name: string, handler: (player: Player, ...any) -> ())
 	getDef(name, "c2s")
-	if serverHandlers[name] then
-		fail("handler already set", name)
+	if serverHandlers[name] ~= nil then
+		misuse("handler already set", name)
 	end
 	serverHandlers[name] = handler
 end
 
--- Server: sends a server-to-client remote to one player.
 function Net.fireClient(name: string, player: Player, ...: any)
 	getDef(name, "s2c")
-	getInstance(name):FireClient(player, ...)
+	remotes[name]:FireClient(player, ...)
 end
 
--- Server: sends a server-to-client remote to every player.
 function Net.fireAllClients(name: string, ...: any)
 	getDef(name, "s2c")
-	getInstance(name):FireAllClients(...)
+	remotes[name]:FireAllClients(...)
 end
 
--- Client: sends a client-to-server remote.
+-- Client ----------------------------------------------------------------------
+
+function Net.clientInit()
+	assert(RunService:IsClient(), "[Net] clientInit must run on the client")
+	if initialized then
+		return
+	end
+
+	local folder = ReplicatedStorage:WaitForChild(REMOTES_FOLDER, CLIENT_WAIT_SECONDS)
+	if folder == nil then
+		error("[Net] Remotes folder missing")
+	end
+
+	for name in Remotes do
+		local remote = (folder :: Instance):WaitForChild(name, CLIENT_WAIT_SECONDS)
+		if remote == nil then
+			error(`[Net] remote missing: {name}`)
+		end
+		remotes[name] = remote
+	end
+
+	initialized = true
+end
+
 function Net.fireServer(name: string, ...: any)
 	getDef(name, "c2s")
-	getInstance(name):FireServer(...)
+	remotes[name]:FireServer(...)
 end
 
--- Client: sets the one handler for a server-to-client remote.
 function Net.onClientEvent(name: string, handler: (...any) -> ())
 	getDef(name, "s2c")
-	if clientHandled[name] then
-		fail("handler already set", name)
+	if clientHandlerSet[name] then
+		misuse("handler already set", name)
 	end
-	clientHandled[name] = true
-	getInstance(name).OnClientEvent:Connect(handler)
+	clientHandlerSet[name] = true
+	remotes[name].OnClientEvent:Connect(handler)
 end
 
 return Net

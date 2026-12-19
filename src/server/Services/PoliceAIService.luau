@@ -1,0 +1,1089 @@
+--!strict
+-- PoliceAIService (GAME_PROMPT 7.4): AI police cars chase players with Heat.
+--   * Cars per suspect come from Config.Heat.response; the global cap is 12, and the
+--     highest Heat is served first.
+--   * Units spawn on the road graph 300-500 studs from the suspect, out of every
+--     player's sight, and drive in with the Phase 1 chassis (VehicleService AI input).
+--   * Far away they follow an A* route on the road graph; inside 150 studs they steer
+--     straight at where the suspect will be in 1 s. Heat 3+: PIT at the rear corner,
+--     shooting (on foot: 10 damage at 30%; driving: tire hits), a roadblock ahead
+--     every 60 s. Heat 4+: the helicopter. Heat 5: the armored van and spike strips.
+--   * A stopped unit near an on-foot suspect drops an officer who runs at them.
+--   * Police sight feeds HeatService through its sight provider.
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage.Shared
+local HeatConfig = require(Shared.Config.Heat)
+local HeatLogic = require(Shared.Logic.Heat)
+local Police = require(Shared.Config.Police)
+local Vehicles = require(Shared.Config.Vehicles)
+local VehicleMath = require(Shared.Logic.VehicleMath)
+local RoadGraph = require(Shared.Traffic.RoadGraph)
+local Chassis = require(Shared.Vehicles.Chassis)
+local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
+local Notify = require(script.Parent.Parent.Util.Notify)
+local Zones = require(script.Parent.Parent.Util.Zones)
+local HeatService = require(script.Parent.HeatService)
+local TrafficService = require(script.Parent.TrafficService)
+local VehicleService = require(script.Parent.VehicleService)
+
+type Edge = RoadGraph.Edge
+
+type Unit = {
+	id: number,
+	model: Model,
+	spec: Vehicles.VehicleSpec,
+	kind: string, -- "car" | "swat" | "roadblock"
+	target: Player?,
+	path: { Edge }?,
+	pathIndex: number,
+	nextPath: number,
+	stuckSince: number?,
+	reverseUntil: number,
+	lastShot: number,
+	officer: Model?,
+	leaving: boolean,
+	leaveAt: number,
+	expires: number, -- roadblocks only
+	lastSpeed: number,
+	goalPos: Vector3?, -- where the suspect was when the route was planned
+	pathAt: number,
+}
+
+type Prop = { part: BasePart, kind: string, expires: number, units: { Unit } }
+type Heli = { model: Model, pos: Vector3, lastReveal: number }
+
+local PoliceAIService = {}
+
+local HOLD: Chassis.Input = { throttle = 0, steer = 0, handbrake = true }
+local OFFICER_SKIN = Color3.fromRGB(234, 192, 150)
+local OFFICER_UNIFORM = Color3.fromRGB(30, 40, 75)
+
+local units: { [number]: Unit } = {}
+local nextId = 0
+local graph: RoadGraph.Graph? = nil
+local helis: { [Player]: Heli } = {}
+local props: { Prop } = {}
+local lastRoadblock: { [Player]: number } = {}
+local lastSpikes: { [Player]: number } = {}
+local folder: Folder
+local rng = Random.new()
+local HealthServiceModule: any = nil
+
+local function flat(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+-- Damage goes through HealthService once it exists (Phase 3d), so downs work.
+local function damagePlayer(player: Player, amount: number, source: string)
+	if HealthServiceModule == nil then
+		local module = script.Parent:FindFirstChild("HealthService")
+		HealthServiceModule = if module then (require :: any)(module) else false
+	end
+	if HealthServiceModule then
+		HealthServiceModule:Damage(player, amount, source, nil)
+		return
+	end
+	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid:TakeDamage(amount)
+	end
+end
+
+type Suspect = { pos: Vector3, vel: Vector3, car: Model?, carRoot: BasePart?, heat: number }
+
+local function suspectOf(player: Player?): Suspect?
+	if player == nil or player.Parent ~= Players or player:GetAttribute("Jailed") == true or player:GetAttribute("Downed") == true then
+		return nil
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if humanoid == nil or root == nil or humanoid.Health <= 0 then
+		return nil
+	end
+	local seat = humanoid.SeatPart
+	local car = if seat and seat.Parent and seat.Parent:IsA("Model") then seat.Parent :: Model else nil
+	local body = if car and car.PrimaryPart then car.PrimaryPart else root
+	return {
+		pos = body.Position,
+		vel = body.AssemblyLinearVelocity,
+		car = car,
+		carRoot = if car then car.PrimaryPart else nil,
+		heat = HeatService:GetHeat(player),
+	}
+end
+
+local function rootOf(unit: Unit): BasePart?
+	local root = unit.model.PrimaryPart
+	if root == nil or not root:IsDescendantOf(Workspace) then
+		return nil
+	end
+	return root
+end
+
+-- Node at the end of the lane nearest to pos, heading roughly along `heading`.
+local function nodeNear(pos: Vector3, heading: Vector3?): number?
+	local g = graph
+	if g == nil then
+		return nil
+	end
+	local h = if heading and flat(heading).Magnitude > 1 then flat(heading).Unit else nil
+	local edge = RoadGraph.nearestEdge(g, pos, function(e: Edge): boolean
+		return h == nil or flat(e.dir).Unit:Dot(h) > 0.3
+	end)
+	if edge == nil and h then
+		edge = RoadGraph.nearestEdge(g, pos, nil)
+	end
+	return if edge then edge.to else nil
+end
+
+-- Walks the road graph forward from the suspect for `distance` studs, always taking
+-- the straightest exit. Returns the point and the lane direction there.
+local function pointAhead(s: Suspect, distance: number): (Vector3?, Vector3?)
+	local g = graph
+	if g == nil or flat(s.vel).Magnitude < 10 then
+		return nil, nil
+	end
+	local h = flat(s.vel).Unit
+	local edge, progress = RoadGraph.nearestEdge(g, s.pos, function(e: Edge): boolean
+		return flat(e.dir).Unit:Dot(h) > 0.7
+	end)
+	if edge == nil then
+		return nil, nil
+	end
+	local left = distance + (progress or 0)
+	local e: Edge = edge
+	for _ = 1, 40 do
+		if left <= e.length then
+			return RoadGraph.pointOnEdge(e, left), e.dir
+		end
+		left -= e.length
+		local best: Edge? = nil
+		local bestDot = -2
+		for _, nxt in g.out[e.to] or {} do
+			local d = nxt.dir:Dot(e.dir)
+			if d > bestDot then
+				best, bestDot = nxt, d
+			end
+		end
+		if best == nil then
+			return e.b, e.dir
+		end
+		e = best
+	end
+	return nil, nil
+end
+
+-- AI driving -------------------------------------------------------------------------
+
+local function steerToward(unit: Unit, chassis: Chassis.Chassis, target: Vector3): (number, number)
+	local root = chassis.root
+	local cf = root.CFrame
+	local v = chassis.forwardSpeed
+	local localTarget = cf:PointToObjectSpace(Vector3.new(target.X, root.Position.Y, target.Z))
+	local distance = math.max(flat(localTarget).Magnitude, 1)
+	local alpha = math.atan2(localTarget.X, -localTarget.Z)
+	local wheelAngle = math.deg(math.atan(2 * unit.spec.wheelbase * math.sin(alpha) / distance))
+	local fullLock = VehicleMath.steerAngle(1, math.abs(v), unit.spec.maxSteer, unit.spec.topSpeed)
+	return math.clamp(wheelAngle / math.max(fullLock, 1), -1, 1), alpha
+end
+
+-- The point `lookahead` studs along the unit's route from where the car is now.
+local function routePoint(unit: Unit, pos: Vector3, lookahead: number): Vector3?
+	local path = unit.path
+	if path == nil or #path == 0 then
+		return nil
+	end
+	local i = unit.pathIndex
+	local t = 0
+	while i <= #path do
+		local e = path[i]
+		t = (flat(pos) - flat(e.a)):Dot(flat(e.dir).Unit)
+		if t < e.length then
+			break
+		end
+		i += 1
+	end
+	if i > #path then
+		return nil
+	end
+	unit.pathIndex = i
+	local left = math.max(t, 0) + lookahead
+	-- A point behind the car (just after a re-plan) is no use: look further along.
+	local root = unit.model.PrimaryPart
+	if root then
+		local look = flat(root.CFrame.LookVector).Unit
+		local probe = RoadGraph.pointOnEdge(path[i], math.min(left, path[i].length))
+		if flat(probe - pos).Magnitude > 1 and flat(probe - pos).Unit:Dot(look) < 0 and i < #path then
+			i += 1
+			unit.pathIndex = i
+			left = lookahead
+		end
+	end
+	while i <= #path do
+		local e = path[i]
+		if left <= e.length then
+			return RoadGraph.pointOnEdge(e, left)
+		end
+		left -= e.length
+		i += 1
+	end
+	return path[#path].b
+end
+
+-- Fastest safe speed for the route ahead: the road's limit x limitFactor, and slow
+-- enough to brake down to turnSpeed for every turn within 250 studs.
+local function routeSpeed(unit: Unit, pos: Vector3): number
+	local g = graph
+	local path = unit.path
+	if g == nil or path == nil or path[unit.pathIndex] == nil then
+		return Police.maxSpeed
+	end
+	local e0 = path[unit.pathIndex]
+	local t = math.clamp((flat(pos) - flat(e0.a)):Dot(flat(e0.dir).Unit), 0, e0.length)
+	local dist = e0.length - t
+	local cap = math.min(Police.maxSpeed, g.nodes[e0.to].speedLimit * Police.limitFactor)
+	local prev = flat(e0.dir).Unit
+	for k = unit.pathIndex + 1, math.min(#path, unit.pathIndex + 14) do
+		local e = path[k]
+		local d = flat(e.dir).Unit
+		if prev:Dot(d) < math.cos(math.rad(25)) then
+			cap = math.min(cap, math.sqrt(Police.turnSpeed ^ 2 + 2 * Police.brakePlan * dist))
+		end
+		prev = d
+		dist += e.length
+		if dist > 250 then
+			break
+		end
+	end
+	return cap
+end
+
+local function aiFor(unit: Unit): VehicleService.AIInput
+	return function(_car: Model, chassis: Chassis.Chassis): Chassis.Input
+		if unit.kind == "roadblock" or unit.officer ~= nil then
+			return HOLD
+		end
+		local now = os.clock()
+		local root = chassis.root
+		local pos = root.Position
+		local v = chassis.forwardSpeed
+		local s = if unit.leaving then nil else suspectOf(unit.target)
+
+		local aim: Vector3
+		local want: number
+		if s == nil then
+			-- Leaving: follow the route away, or just roll forward.
+			aim = routePoint(unit, pos, math.max(12, v * 0.8)) or (pos + root.CFrame.LookVector * 30)
+			want = 45
+		else
+			local predicted = s.pos + flat(s.vel) * Police.predictSeconds
+			local d = flat(s.pos - pos).Magnitude
+			local suspectSpeed = flat(s.vel).Magnitude
+			local response = HeatLogic.response(s.heat)
+			local direct = d <= Police.directRadius and PlayerPositions.hasSight(pos, s.pos)
+			local onRoute = if direct then nil else routePoint(unit, pos, math.max(12, v * 0.45))
+			if onRoute then
+				aim = onRoute
+				want = routeSpeed(unit, pos)
+			elseif not direct then
+				aim = predicted
+				want = 30
+			else
+				aim = predicted
+				if response and response.pit and d < Police.pitRadius and s.carRoot then
+					local scf = (s.carRoot :: BasePart).CFrame
+					local side = if scf:PointToObjectSpace(pos).X >= 0 then 1 else -1
+					local size = (s.car :: Model):GetAttribute("Length")
+					local length = if type(size) == "number" then size else 16
+					aim = scf:PointToWorldSpace(Vector3.new(side * 3, 0, length / 2))
+				end
+				if s.car then
+					want = suspectSpeed + Police.closeSpeedBonus
+				else
+					want = math.clamp(d - 14, 0, 45) -- pull up next to someone on foot
+				end
+			end
+		end
+		local steer, alpha = steerToward(unit, chassis, aim)
+		-- Slow for sharp turns.
+		local corner = 25 + (Police.maxSpeed - 25) * math.clamp(1 - math.abs(alpha) / (math.pi / 2), 0, 1)
+		want = math.min(want, corner, unit.spec.topSpeed)
+
+		-- Unstick: reverse with the wheels turned the other way.
+		if now < unit.reverseUntil then
+			return { throttle = -1, steer = -steer, handbrake = false }
+		end
+		if want > 5 and math.abs(v) < 2 then
+			unit.stuckSince = unit.stuckSince or now
+			if now - (unit.stuckSince :: number) > Police.stuckSeconds then
+				unit.reverseUntil = now + Police.reverseSeconds
+				unit.stuckSince = nil
+			end
+		else
+			unit.stuckSince = nil
+		end
+
+		local throttle = math.clamp((want - v) * 0.3, -1, 1)
+		if throttle < 0 and v < 1.5 then
+			throttle = 0
+		end
+		return { throttle = throttle, steer = steer, handbrake = false }
+	end
+end
+
+-- Units -----------------------------------------------------------------------------
+
+local function newUnit(kind: string, specId: string, cf: CFrame, target: Player?): Unit
+	nextId += 1
+	local spec = Vehicles[specId]
+	local unit: Unit = {
+		id = nextId,
+		model = nil :: any,
+		spec = spec,
+		kind = kind,
+		target = target,
+		path = nil,
+		pathIndex = 1,
+		nextPath = 0,
+		stuckSince = nil,
+		reverseUntil = 0,
+		lastShot = 0,
+		officer = nil,
+		leaving = false,
+		leaveAt = 0,
+		expires = 0,
+		lastSpeed = 0,
+		goalPos = nil,
+		pathAt = 0,
+	}
+	local model = VehicleService:Spawn(specId, cf, aiFor(unit), { attributes = { PoliceUnit = true, PoliceUnitId = nextId } })
+	model:SetAttribute("Siren", true)
+	CollectionService:AddTag(model, "PoliceUnit")
+	unit.model = model
+	units[unit.id] = unit
+	return unit
+end
+
+local function removeOfficer(unit: Unit)
+	if unit.officer then
+		unit.officer:Destroy()
+		unit.officer = nil
+	end
+end
+
+local function despawn(unit: Unit)
+	units[unit.id] = nil
+	removeOfficer(unit)
+	if unit.model.Parent then
+		VehicleService:Despawn(unit.model)
+	end
+end
+
+-- A road node 300-500 studs from the suspect that no player can see.
+local function spawnPoint(s: Suspect): CFrame?
+	local g = graph
+	if g == nil then
+		return nil
+	end
+	local viewers = PlayerPositions.all()
+	local best: CFrame? = nil
+	local bestScore = -math.huge
+	local heading = if flat(s.vel).Magnitude > 5 then flat(s.vel).Unit else nil
+	for _ = 1, 120 do
+		local id = g.ids[rng:NextInteger(1, #g.ids)]
+		local node = g.nodes[id]
+		local outs = g.out[id]
+		if outs == nil or #outs == 0 or node.intersection ~= "" then
+			continue
+		end
+		local rel = flat(node.pos - s.pos)
+		local d = rel.Magnitude
+		if d < Police.spawnMin or d > Police.spawnMax then
+			continue
+		end
+		if PlayerPositions.canAnyoneSee(node.pos, Police.spawnMax + 150, viewers) then
+			continue
+		end
+		local score = rng:NextNumber()
+		if heading then
+			score += rel.Unit:Dot(heading) -- prefer ahead of a moving suspect
+		end
+		if score > bestScore then
+			bestScore = score
+			best = CFrame.lookAt(node.pos, node.pos + flat(outs[1].dir))
+		end
+	end
+	return best
+end
+
+local function repath(unit: Unit, s: Suspect?)
+	local g = graph
+	local root = rootOf(unit)
+	if g == nil or root == nil then
+		return
+	end
+	local start = nodeNear(root.Position + root.CFrame.LookVector * 10, root.CFrame.LookVector)
+	local goal: number? = nil
+	if s then
+		goal = nodeNear(s.pos, if flat(s.vel).Magnitude > 5 then s.vel else nil)
+	else
+		-- Leaving: any node 600+ studs from every player.
+		for _ = 1, 40 do
+			local id = g.ids[rng:NextInteger(1, #g.ids)]
+			if PlayerPositions.nearestDistance(g.nodes[id].pos) > 600 then
+				goal = id
+				break
+			end
+		end
+	end
+	if start == nil or goal == nil then
+		return
+	end
+	local route = RoadGraph.path(g, start, goal, 4000)
+	if route then
+		unit.path = route
+		unit.pathIndex = 1
+		unit.goalPos = if s then s.pos else nil
+		unit.pathAt = os.clock()
+	end
+end
+
+local function leave(unit: Unit, now: number)
+	if unit.leaving then
+		return
+	end
+	unit.leaving = true
+	unit.leaveAt = now + Police.leaveSeconds
+	unit.target = nil
+	unit.model:SetAttribute("Siren", false)
+	removeOfficer(unit)
+	repath(unit, nil)
+end
+
+-- Officers on foot ----------------------------------------------------------------------
+
+local function buildOfficer(): Model?
+	local desc = Instance.new("HumanoidDescription")
+	desc.HeadColor = OFFICER_SKIN
+	desc.LeftArmColor = OFFICER_SKIN
+	desc.RightArmColor = OFFICER_SKIN
+	desc.TorsoColor = OFFICER_UNIFORM
+	desc.LeftLegColor = OFFICER_UNIFORM
+	desc.RightLegColor = OFFICER_UNIFORM
+	local ok, model = pcall(function()
+		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R6)
+	end)
+	if not ok or model == nil then
+		warn(`[Police] officer build failed: {model}`)
+		return nil
+	end
+	model.Name = "Officer"
+	local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
+	humanoid.WalkSpeed = Police.officerRunSpeed
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	humanoid.BreakJointsOnDeath = false -- collapses whole: no flying limbs (7.6 content rules)
+	CollectionService:AddTag(model, "PoliceOfficer")
+	return model
+end
+
+local function dropOfficer(unit: Unit)
+	local root = rootOf(unit)
+	if root == nil or unit.officer then
+		return
+	end
+	local officer = buildOfficer()
+	if officer == nil then
+		return
+	end
+	local door = root.CFrame:PointToWorldSpace(Vector3.new(-(unit.spec.size.X / 2 + 2.5), 0, 0))
+	officer:PivotTo(CFrame.new(door + Vector3.new(0, 3, 0)))
+	officer:SetAttribute("PoliceUnitId", unit.id)
+	officer.Parent = folder
+	unit.officer = officer
+	local humanoid = officer:FindFirstChildOfClass("Humanoid") :: Humanoid
+	humanoid.Died:Connect(function()
+		if unit.officer == officer then
+			unit.officer = nil
+		end
+		task.delay(5, function()
+			officer:Destroy()
+		end)
+	end)
+end
+
+local function updateOfficers()
+	for _, unit in units do
+		local officer = unit.officer
+		if officer == nil then
+			continue
+		end
+		local humanoid = officer:FindFirstChildOfClass("Humanoid")
+		local oroot = officer:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local s = suspectOf(unit.target)
+		local root = rootOf(unit)
+		if humanoid == nil or oroot == nil or root == nil then
+			continue
+		end
+		if s == nil or unit.leaving or (s.car and flat(s.pos - oroot.Position).Magnitude > Police.officerRecallRadius) then
+			removeOfficer(unit) -- back in the car
+			continue
+		end
+		if s.car and flat(s.pos - oroot.Position).Magnitude > 30 then
+			removeOfficer(unit)
+			continue
+		end
+		humanoid:MoveTo(s.pos)
+	end
+end
+
+-- Roadblocks and spikes ---------------------------------------------------------------
+
+local function placeRoadblock(player: Player, s: Suspect, now: number)
+	local point, dir = pointAhead(s, Police.roadblockAhead)
+	if point == nil or dir == nil then
+		return
+	end
+	if PlayerPositions.canAnyoneSee(point, 120) then
+		return -- never conjured in front of someone
+	end
+	local d = flat(dir).Unit
+	local right = Vector3.new(-d.Z, 0, d.X)
+	local barrier = Instance.new("Part")
+	barrier.Name = "Roadblock"
+	barrier.Size = Vector3.new(22, 3, 1.5)
+	barrier.Anchored = true
+	barrier.Color = Color3.fromRGB(230, 120, 30)
+	barrier.Material = Enum.Material.SmoothPlastic
+	barrier.CFrame = CFrame.lookAt(point + Vector3.new(0, 1.5, 0), point + Vector3.new(0, 1.5, 0) + d)
+	barrier.Parent = folder
+	local prop: Prop = { part = barrier, kind = "roadblock", expires = now + Police.roadblockSeconds, units = {} }
+	for _, side in { -1, 1 } do
+		local at = point + right * (side * 14) + d * 6
+		local look = (d * -0.5 + right * (-side)).Unit
+		local unit = newUnit("roadblock", Police.carId, CFrame.lookAt(at, at + look), player)
+		unit.expires = prop.expires
+		table.insert(prop.units, unit)
+	end
+	table.insert(props, prop)
+	print(`[Police] roadblock for {player.Name} at ({math.round(point.X)}, {math.round(point.Z)})`)
+end
+
+local function placeSpikes(player: Player, s: Suspect, now: number)
+	local point, dir = pointAhead(s, Police.spikeAhead)
+	if point == nil or dir == nil then
+		return
+	end
+	local d = flat(dir).Unit
+	local strip = Instance.new("Part")
+	strip.Name = "SpikeStrip"
+	strip.Size = Vector3.new(24, 0.3, 3)
+	strip.Anchored = true
+	strip.CanCollide = false
+	strip.CanQuery = false
+	strip.Color = Color3.fromRGB(30, 30, 30)
+	strip.Material = Enum.Material.DiamondPlate
+	strip.CFrame = CFrame.lookAt(point + Vector3.new(0, 0.2, 0), point + Vector3.new(0, 0.2, 0) + d)
+	CollectionService:AddTag(strip, "SpikeStrip")
+	strip.Parent = folder
+	table.insert(props, { part = strip, kind = "spikes", expires = now + Police.spikeSeconds, units = {} })
+	print(`[Police] spike strip for {player.Name} at ({math.round(point.X)}, {math.round(point.Z)})`)
+end
+
+local function checkSpikes()
+	for _, prop in props do
+		if prop.kind ~= "spikes" then
+			continue
+		end
+		local strip = prop.part
+		for _, model in VehicleService:GetCars() do
+			local root = model.PrimaryPart
+			if root == nil or model:GetAttribute("PoliceUnit") then
+				continue
+			end
+			local p = strip.CFrame:PointToObjectSpace(root.Position)
+			if math.abs(p.X) < strip.Size.X / 2 + 2 and math.abs(p.Z) < 6 and math.abs(p.Y) < 8 then
+				local grip = model:GetAttribute("TireGrip")
+				if grip == nil or (type(grip) == "number" and grip > Police.spikeGrip) then
+					model:SetAttribute("TireGrip", Police.spikeGrip)
+					local driverId = model:GetAttribute("DriverUserId")
+					local driver = if type(driverId) == "number" then Players:GetPlayerByUserId(driverId) else nil
+					if driver then
+						Notify.send(driver, "Your tires are shredded!", "bad")
+					end
+					print(`[Police] {model.Name} hit a spike strip`)
+				end
+			end
+		end
+	end
+end
+
+-- The helicopter --------------------------------------------------------------------
+
+local function buildHeli(at: Vector3): Model
+	local model = Instance.new("Model")
+	model.Name = "PoliceHelicopter"
+	local body = Instance.new("Part")
+	body.Name = "Body"
+	body.Size = Vector3.new(8, 6, 18)
+	body.Color = Color3.fromRGB(30, 40, 75)
+	body.Anchored = true
+	body.CanCollide = false
+	body.CanQuery = false
+	body.CFrame = CFrame.new(at)
+	body.Parent = model
+	local rotor = Instance.new("Part")
+	rotor.Name = "Rotor"
+	rotor.Size = Vector3.new(34, 0.4, 2)
+	rotor.Color = Color3.fromRGB(40, 40, 40)
+	rotor.Anchored = true
+	rotor.CanCollide = false
+	rotor.CanQuery = false
+	rotor.CFrame = body.CFrame * CFrame.new(0, 3.5, 0)
+	rotor.Parent = model
+	local light = Instance.new("SpotLight")
+	light.Face = Enum.NormalId.Bottom
+	light.Angle = 50
+	light.Range = 160
+	light.Brightness = 6
+	light.Parent = body
+	model.PrimaryPart = body
+	model.Parent = folder
+	return model
+end
+
+local function updateHelis(dt: number)
+	for player, heli in helis do
+		local s = suspectOf(player)
+		local response = if s then HeatLogic.response(s.heat) else nil
+		if s == nil or response == nil or not response.heli then
+			heli.model:Destroy()
+			helis[player] = nil
+			continue
+		end
+		local goal = s.pos + Vector3.new(0, Police.heliHeight, 0)
+		local delta = goal - heli.pos
+		local step = math.min(delta.Magnitude, Police.heliSpeed * dt)
+		if delta.Magnitude > 0.1 then
+			heli.pos += delta.Unit * step
+		end
+		local look = if flat(delta).Magnitude > 1 then flat(delta).Unit else Vector3.new(0, 0, -1)
+		local cf = CFrame.lookAt(heli.pos, heli.pos + look)
+		local body = heli.model.PrimaryPart :: BasePart
+		body.CFrame = cf
+		local rotor = heli.model:FindFirstChild("Rotor") :: BasePart
+		rotor.CFrame = cf * CFrame.new(0, 3.5, 0) * CFrame.Angles(0, os.clock() * 25, 0)
+	end
+end
+
+-- Sight -------------------------------------------------------------------------------
+
+local function canSee(player: Player, pos: Vector3): boolean
+	local now = os.clock()
+	local heli = helis[player]
+	if heli and flat(heli.pos - pos).Magnitude <= Police.heliSightRadius then
+		if now - heli.lastReveal >= HeatConfig.heliRevealSeconds then
+			heli.lastReveal = now
+			return true
+		end
+	end
+	for _, unit in units do
+		local root = rootOf(unit)
+		if root and (root.Position - pos).Magnitude <= HeatConfig.policeSight and PlayerPositions.hasSight(root.Position, pos) then
+			return true
+		end
+		local officer = unit.officer
+		local oroot = officer and officer:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if oroot and (oroot.Position - pos).Magnitude <= HeatConfig.policeSight and PlayerPositions.hasSight(oroot.Position, pos) then
+			return true
+		end
+	end
+	return false
+end
+
+-- The 1 Hz brain ---------------------------------------------------------------------
+
+local function shoot(unit: Unit, s: Suspect, player: Player, now: number)
+	if now - unit.lastShot < Police.shootInterval then
+		return
+	end
+	local root = rootOf(unit)
+	local from = if unit.officer and unit.officer:FindFirstChild("HumanoidRootPart")
+		then (unit.officer:FindFirstChild("HumanoidRootPart") :: BasePart).Position
+		else if root then root.Position else nil
+	if from == nil or (s.pos - from).Magnitude > Police.shootRange or not PlayerPositions.hasSight(from, s.pos) then
+		return
+	end
+	unit.lastShot = now
+	if rng:NextNumber() >= Police.hitChance then
+		return
+	end
+	if s.car then
+		local grip = s.car:GetAttribute("TireGrip")
+		local current = if type(grip) == "number" then grip else 1
+		s.car:SetAttribute("TireGrip", math.max(Police.tireFloor, current - Police.tireHit))
+	else
+		damagePlayer(player, Police.footDamage, "police")
+	end
+end
+
+-- Player cops within 500 studs of a suspect each replace one AI car (GAME_PROMPT 7.4).
+local function copsNear(suspect: Player): number
+	local root = suspect.Character and suspect.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root == nil then
+		return 0
+	end
+	local n = 0
+	for _, p in Players:GetPlayers() do
+		local r = if p:GetAttribute("Police") == true and p.Character then p.Character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if r and (r.Position - root.Position).Magnitude <= Police.playerCopRadius then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- Load tests only (PoliceAIService:DebugResponseScale): multiplies every suspect's car
+-- response, still under the global cap.
+local debugScale = 1
+
+local function brain(now: number)
+	local wanted = HeatService:GetWanted()
+	local isWanted: { [Player]: boolean } = {}
+	local budget = Police.globalCap
+	local desired: { [Player]: { cars: number, swat: number } } = {}
+	for _, w in wanted do
+		isWanted[w.player] = true
+		local response = HeatLogic.response(w.level)
+		if response then
+			local floor = if w.level >= 2 then 1 else 0
+			local cars = math.min(math.max(floor, response.cars * debugScale - copsNear(w.player)), budget)
+			budget -= cars
+			local swat = if response.swat and budget > 0 then 1 else 0
+			budget -= swat
+			desired[w.player] = { cars = cars, swat = swat }
+		end
+	end
+
+	-- Count, retire and clean up.
+	local have: { [Player]: { cars: number, swat: number } } = {}
+	for _, unit in units do
+		local root = rootOf(unit)
+		if root == nil or (unit.model:GetAttribute("Health") :: number? or 1) <= 0 then
+			if root == nil or now - unit.leaveAt > 20 then
+				if not unit.leaving then
+					leave(unit, now)
+				elseif root == nil or now > unit.leaveAt then
+					despawn(unit)
+				end
+			end
+			continue
+		end
+		if unit.kind == "roadblock" then
+			continue
+		end
+		local target = unit.target
+		if not unit.leaving and (target == nil or not isWanted[target]) then
+			leave(unit, now)
+		end
+		if unit.leaving then
+			if now > unit.leaveAt and not PlayerPositions.canAnyoneSee(root.Position, 400) then
+				despawn(unit)
+			elseif PlayerPositions.nearestDistance(root.Position) > Police.despawnRadius then
+				despawn(unit)
+			end
+			continue
+		end
+		local t = target :: Player
+		have[t] = have[t] or { cars = 0, swat = 0 }
+		local counts = have[t]
+		local want = desired[t] or { cars = 0, swat = 0 }
+		if unit.kind == "swat" then
+			if counts.swat >= want.swat then
+				leave(unit, now)
+				continue
+			end
+			counts.swat += 1
+		else
+			if counts.cars >= want.cars then
+				leave(unit, now)
+				continue
+			end
+			counts.cars += 1
+		end
+	end
+
+	-- Spawn, shoot, drop officers, roadblocks, spikes, helicopters.
+	for player, want in desired do
+		local s = suspectOf(player)
+		if s == nil then
+			continue
+		end
+		local counts = have[player] or { cars = 0, swat = 0 }
+		if counts.cars < want.cars then
+			local cf = spawnPoint(s)
+			if cf then
+				newUnit("car", Police.carId, cf, player)
+				print(`[Police] unit dispatched for {player.Name} (Heat {s.heat})`)
+			end
+		elseif counts.swat < want.swat then
+			local cf = spawnPoint(s)
+			if cf then
+				newUnit("swat", Police.swatId, cf, player)
+				print(`[Police] armored van dispatched for {player.Name}`)
+			end
+		end
+		local response = HeatLogic.response(s.heat)
+		if response == nil then
+			continue
+		end
+		for _, unit in units do
+			if unit.target ~= player or unit.leaving then
+				continue
+			end
+			local root = rootOf(unit)
+			if root == nil then
+				continue
+			end
+			if response.shoot then
+				shoot(unit, s, player, now)
+			end
+			if s.car == nil and unit.kind ~= "roadblock" and unit.officer == nil then
+				local speed = root.AssemblyLinearVelocity.Magnitude
+				if speed < 5 and flat(root.Position - s.pos).Magnitude < Police.officerDropRadius then
+					dropOfficer(unit)
+				end
+			end
+		end
+		if response.roadblock and s.car and now - (lastRoadblock[player] or 0) > Police.roadblockEvery then
+			lastRoadblock[player] = now
+			placeRoadblock(player, s, now)
+		end
+		if response.spikes and s.car and now - (lastSpikes[player] or 0) > Police.spikeEvery then
+			lastSpikes[player] = now
+			placeSpikes(player, s, now)
+		end
+		if response.heli and helis[player] == nil then
+			local start = s.pos + Vector3.new(400, Police.heliHeight + 60, 0)
+			helis[player] = { model = buildHeli(start), pos = start, lastReveal = 0 }
+			print(`[Police] helicopter up over {player.Name}`)
+		end
+	end
+
+	-- Expire roadblocks and spikes.
+	for i = #props, 1, -1 do
+		local prop = props[i]
+		local target = if #prop.units > 0 then prop.units[1].target else nil
+		local stillNeeded = target ~= nil and (HeatLogic.response(HeatService:GetHeat(target :: Player)) or {} :: any).roadblock == true
+		if now > prop.expires or (prop.kind == "roadblock" and not stillNeeded) then
+			prop.part:Destroy()
+			for _, unit in prop.units do
+				despawn(unit)
+			end
+			table.remove(props, i)
+		end
+	end
+end
+
+local function repathAll(now: number)
+	for _, unit in units do
+		if unit.kind == "roadblock" or now < unit.nextPath then
+			continue
+		end
+		unit.nextPath = now + Police.repathSeconds + rng:NextNumber() * 0.5
+		if unit.leaving then
+			continue
+		end
+		local s = suspectOf(unit.target)
+		local root = rootOf(unit)
+		if s == nil or root == nil then
+			continue
+		end
+		local far = flat(s.pos - root.Position).Magnitude > Police.directRadius * 0.8 or not PlayerPositions.hasSight(root.Position, s.pos)
+		if not far then
+			continue
+		end
+		local path = unit.path
+		local need = path == nil or unit.pathIndex >= #path or unit.goalPos == nil
+		if not need then
+			local p = path :: { Edge }
+			local e = p[unit.pathIndex]
+			local along = math.clamp((flat(root.Position) - flat(e.a)):Dot(flat(e.dir).Unit), 0, e.length)
+			local offRoute = flat(RoadGraph.pointOnEdge(e, along) - root.Position).Magnitude > 25
+			local moved = flat(s.pos - (unit.goalPos :: Vector3)).Magnitude > 80
+			need = offRoute or moved or now - unit.pathAt > 10
+		end
+		if need then
+			repath(unit, s)
+		end
+	end
+end
+
+-- Public API -------------------------------------------------------------------------
+
+function PoliceAIService:GetUnits(): { { model: Model, kind: string, target: Player?, leaving: boolean } }
+	local list = {}
+	for _, unit in units do
+		table.insert(list, { model = unit.model, kind = unit.kind, target = unit.target, leaving = unit.leaving })
+	end
+	return list
+end
+
+function PoliceAIService:GetOfficers(): { Model }
+	local list = {}
+	for _, unit in units do
+		if unit.officer then
+			table.insert(list, unit.officer)
+		end
+	end
+	return list
+end
+
+-- Debug and tests: unit counts by kind, props and helicopters.
+function PoliceAIService:GetStats(): { [string]: number }
+	local stats: { [string]: number } = { car = 0, swat = 0, roadblock = 0, leaving = 0, officers = 0, props = #props, helis = 0, spikes = 0 }
+	for _, unit in units do
+		if unit.leaving then
+			stats.leaving += 1
+		else
+			stats[unit.kind] += 1
+		end
+		if unit.officer then
+			stats.officers += 1
+		end
+	end
+	for _, prop in props do
+		if prop.kind == "spikes" then
+			stats.spikes += 1
+		end
+	end
+	for _ in helis do
+		stats.helis += 1
+	end
+	return stats
+end
+
+function PoliceAIService:DebugUnits(): { { [string]: any } }
+	local list = {}
+	for _, unit in units do
+		local root = rootOf(unit)
+		table.insert(list, {
+			id = unit.id,
+			kind = unit.kind,
+			pos = if root then root.Position else nil,
+			speed = if root then root.AssemblyLinearVelocity.Magnitude else 0,
+			pathLen = if unit.path then #unit.path else 0,
+			pathIndex = unit.pathIndex,
+			leaving = unit.leaving,
+			look = if root then root.CFrame.LookVector else nil,
+			pathA = if unit.path and #unit.path > 0 then unit.path[1].a else nil,
+			pathB = if unit.path and #unit.path > 0 then unit.path[#unit.path].b else nil,
+			aim = if root then routePoint(unit, root.Position, 20) else nil,
+		})
+	end
+	return list
+end
+
+-- Debug and tests: place a roadblock or spike strip ahead of a pretend suspect
+-- at pos moving with vel. Returns how many props exist afterwards.
+function PoliceAIService:DebugProp(player: Player, kind: string, pos: Vector3, vel: Vector3): number
+	local s: Suspect = { pos = pos, vel = vel, car = nil, carRoot = nil, heat = 5 }
+	if kind == "roadblock" then
+		placeRoadblock(player, s, os.clock())
+	else
+		placeSpikes(player, s, os.clock())
+	end
+	return #props
+end
+
+-- A player cop's spike strip (TeamService): centered on point, lying across `across`.
+function PoliceAIService:PlaceSpikes(point: Vector3, across: Vector3)
+	local a = flat(across)
+	a = if a.Magnitude > 0.01 then a.Unit else Vector3.new(1, 0, 0)
+	local strip = Instance.new("Part")
+	strip.Name = "SpikeStrip"
+	strip.Size = Vector3.new(24, 0.3, 3)
+	strip.Anchored = true
+	strip.CanCollide = false
+	strip.CanQuery = false
+	strip.Color = Color3.fromRGB(30, 30, 30)
+	strip.Material = Enum.Material.DiamondPlate
+	local forward = Vector3.new(-a.Z, 0, a.X) -- the strip's long side runs along `across`
+	strip.CFrame = CFrame.lookAt(point, point + forward)
+	CollectionService:AddTag(strip, "SpikeStrip")
+	strip.Parent = folder
+	table.insert(props, { part = strip, kind = "spikes", expires = os.clock() + Police.spikeSeconds, units = {} })
+end
+
+-- Remove every unit and prop for this player (busted, left the server).
+function PoliceAIService:Release(player: Player)
+	local now = os.clock()
+	for _, unit in units do
+		if unit.target == player and unit.kind ~= "roadblock" then
+			leave(unit, now)
+		end
+	end
+	local heli = helis[player]
+	if heli then
+		heli.model:Destroy()
+		helis[player] = nil
+	end
+end
+
+function PoliceAIService:Init()
+	local old = Workspace:FindFirstChild("Police")
+	if old then
+		old:Destroy()
+	end
+	folder = Instance.new("Folder")
+	folder.Name = "Police"
+	folder.Parent = Workspace
+	HeatService:SetSightProvider(canSee)
+	Players.PlayerRemoving:Connect(function(player)
+		PoliceAIService:Release(player)
+		lastRoadblock[player] = nil
+		lastSpikes[player] = nil
+	end)
+end
+
+function PoliceAIService:Start()
+	graph = TrafficService:GetGraph()
+	if graph == nil then
+		warn("[Police] no road graph: AI police are off")
+		return
+	end
+	local fast, slow, pathClock = 0, 0, 0
+	RunService.Heartbeat:Connect(function(dt)
+		updateHelis(dt)
+		fast += dt
+		slow += dt
+		pathClock += dt
+		local now = os.clock()
+		if fast >= 0.1 then
+			fast = 0
+			checkSpikes()
+			updateOfficers()
+		end
+		if pathClock >= 0.5 then
+			pathClock = 0
+			repathAll(now)
+		end
+		if slow >= 1 then
+			slow = 0
+			brain(now)
+		end
+	end)
+end
+
+-- Debug (load test): scale every suspect's car response (1 = normal).
+function PoliceAIService:DebugResponseScale(scale: number)
+	debugScale = math.clamp(math.floor(scale), 1, 6)
+end
+
+return PoliceAIService

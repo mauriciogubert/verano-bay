@@ -1,8 +1,8 @@
 --!strict
--- Persistence settings. Bump schemaVersion with every SaveData change (see Logic/MigrationSteps).
 return {
-	schemaVersion = 1,
-	receiptHistory = 50, -- PurchaseIds kept for idempotent receipts
+	schemaVersion = 2, -- v2 adds ammo (Phase 3)
+	receiptHistory = 50,
 	storeName = "PlayerData",
-	loadTimeoutSeconds = 120, -- give up starting a session after this (ProfileStore's own default, which Cancel turns off)
+	-- Starting a session gives up after this many seconds (ProfileStore's own default).
+	loadTimeoutSeconds = 120,
 }

@@ -1,7 +1,6 @@
 --!strict
--- The single list of every remote in the game. Net creates one instance per entry.
--- c2s = client to server (needs args + rate limit); s2c = server to client.
--- Pure data: runs in Roblox and in Lune.
+-- Every remote, declared once. c2s remotes must declare args and a rate limit;
+-- s2c remotes declare neither.
 
 local Schema = require("./Schema")
 
@@ -17,6 +16,62 @@ local Remotes: { [string]: RemoteDef } = {
 	Ping = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 32 } }, ratePerSec = 2, burst = 4 },
 	Pong = { dir = "s2c", reliable = true },
 	DebugAddCash = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
+	-- Vehicles (Phase 1). Entering uses the car's ProximityPrompt, so it needs no remote.
+	ExitVehicle = { dir = "c2s", reliable = true, args = {}, ratePerSec = 2, burst = 4 },
+	Horn = { dir = "c2s", reliable = true, args = { { type = "boolean" } }, ratePerSec = 6, burst = 10 },
+	-- Traffic (Phase 2). Logical-tier cars near each player at 10 Hz, 7 bytes each (6.4).
+	-- Carjacking uses the car's ProximityPrompt, so it needs no remote.
+	TrafficSnapshot = { dir = "s2c", reliable = false },
+	-- Studio-only: a fake gunshot at the player's position (no handler on live servers).
+	DebugGunshot = { dir = "c2s", reliable = true, args = {}, ratePerSec = 2, burst = 3 },
+	-- Phase 3. Notify(text, kind) shows a toast; kind is "info" | "good" | "bad" | "heat".
+	Notify = { dir = "s2c", reliable = true },
+	-- Studio-only: set your own Heat level (no handler on live servers).
+	-- Weapons (Phase 3d). FireWeapon(weaponId, origin, direction); the server re-casts.
+	FireWeapon = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "string", maxLen = 8 }, { type = "Vector3" }, { type = "Vector3" } },
+		ratePerSec = 14,
+		burst = 20,
+	},
+	Reload = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 8 } }, ratePerSec = 2, burst = 4 },
+	-- HitConfirm(kind, headshot): kind is "player" | "npc" | "vehicle".
+	HitConfirm = { dir = "s2c", reliable = false },
+	-- Gun shop. ShopOpen(shopKind) opens the panel; the server re-checks the counter.
+	ShopOpen = { dir = "s2c", reliable = true },
+	BuyWeapon = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 8 } }, ratePerSec = 2, burst = 4 },
+	BuyAmmo = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "string", maxLen = 8 }, { type = "number", integer = true, min = 1, max = 100 } },
+		ratePerSec = 3,
+		burst = 6,
+	},
+	BuyArmor = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
+	DebugSetHeat = { dir = "c2s", reliable = true, args = { { type = "number", integer = true, min = 0, max = 5 } }, ratePerSec = 2, burst = 4 },
+	-- Player police (Phase 4b). SetTeam("Police" | "Criminals"); the rest act on the
+	-- caller's own cruiser and kit.
+	SetTeam = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 10 } }, ratePerSec = 1, burst = 2 },
+	SpawnCruiser = { dir = "c2s", reliable = true, args = {}, ratePerSec = 0.5, burst = 1 },
+	DeploySpikes = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
+	-- Blips(list): police see wanted players, crews see each other. 1 Hz.
+	Blips = { dir = "s2c", reliable = false },
+	-- Bank vault hack (Phase 4d): a click while the marker moves; the server times it.
+	BankHack = { dir = "c2s", reliable = true, args = {}, ratePerSec = 4, burst = 6 },
+	-- HackState(active, startServerTime, hits, lockedUntil) for the hacker's panel.
+	HackState = { dir = "s2c", reliable = true },
+	-- Crews and passive mode (Phase 4e). Players are named by UserId.
+	CrewInvite = { dir = "c2s", reliable = true, args = { { type = "number", integer = true, min = 1 } }, ratePerSec = 1, burst = 3 },
+	CrewAnswer = { dir = "c2s", reliable = true, args = { { type = "number", integer = true, min = 1 }, { type = "boolean" } }, ratePerSec = 2, burst = 4 },
+	CrewLeave = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
+	CrewInvited = { dir = "s2c", reliable = true },
+	SetPassive = { dir = "c2s", reliable = true, args = { { type = "boolean" } }, ratePerSec = 1, burst = 2 },
+	-- Dealership, garage and bag tiers (Phase 4f).
+	DealerOpen = { dir = "s2c", reliable = true },
+	BuyCar = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 20 } }, ratePerSec = 1, burst = 2 },
+	SpawnCar = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 40 } }, ratePerSec = 1, burst = 2 },
+	BuyBagTier = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
 }
 
 return Remotes

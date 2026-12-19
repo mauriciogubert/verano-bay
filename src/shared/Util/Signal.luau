@@ -1,66 +1,72 @@
 --!strict
--- Minimal synchronous signal.
--- Handlers run in connect order over a snapshot taken when Fire starts.
--- A connection disconnected before its turn is skipped. Every handler runs even if
--- an earlier one errors; after all have run, Fire raises the first error.
--- Pure module: runs in Roblox and in Lune.
+-- Small synchronous signal. Handlers run in connect order over a snapshot taken
+-- when Fire starts; a connection disconnected before its turn is skipped. Every
+-- handler runs even if an earlier one errors; then Fire raises the first error.
 
-local Connection = {}
-Connection.__index = Connection
+export type Connection = {
+	connected: boolean,
+	Disconnect: (self: Connection) -> (),
+}
 
-export type Connection = typeof(setmetatable(
-	{} :: { Connected: boolean, _signal: any, _fn: (...any) -> () },
-	Connection
-))
+export type Signal = {
+	Connect: (self: Signal, fn: (...any) -> ()) -> Connection,
+	Fire: (self: Signal, ...any) -> (),
+	DisconnectAll: (self: Signal) -> (),
+}
+
+type Entry = { connection: Connection, fn: (...any) -> () }
 
 local Signal = {}
-Signal.__index = Signal
-
-export type Signal = typeof(setmetatable({} :: { _handlers: { Connection } }, Signal))
 
 function Signal.new(): Signal
-	return setmetatable({ _handlers = {} }, Signal)
-end
+	local entries: { Entry } = {}
+	local self = {} :: Signal
 
-function Signal.Connect(self: Signal, fn: (...any) -> ()): Connection
-	local connection = setmetatable({ Connected = true, _signal = self, _fn = fn }, Connection)
-	table.insert(self._handlers, connection)
-	return connection
-end
+	function self:Connect(fn: (...any) -> ()): Connection
+		local connection = { connected = true } :: Connection
+		local entry: Entry = { connection = connection, fn = fn }
 
-function Connection.Disconnect(self: Connection)
-	if not self.Connected then
-		return
-	end
-	self.Connected = false
-	local handlers = (self._signal :: Signal)._handlers
-	local index = table.find(handlers, self)
-	if index then
-		table.remove(handlers, index)
-	end
-end
-
-function Signal.Fire(self: Signal, ...: any)
-	local snapshot = table.clone(self._handlers)
-	local firstError: any = nil
-	for _, connection in snapshot do
-		if connection.Connected then
-			local ok, err = pcall(connection._fn, ...)
-			if not ok and firstError == nil then
-				firstError = err
+		function connection:Disconnect()
+			if not connection.connected then
+				return
+			end
+			connection.connected = false
+			local index = table.find(entries, entry)
+			if index then
+				table.remove(entries, index)
 			end
 		end
-	end
-	if firstError ~= nil then
-		error(firstError, 0)
-	end
-end
 
-function Signal.DisconnectAll(self: Signal)
-	for _, connection in self._handlers do
-		connection.Connected = false
+		table.insert(entries, entry)
+		return connection
 	end
-	table.clear(self._handlers)
+
+	function self:Fire(...: any)
+		local snapshot = table.clone(entries)
+		local firstError: any = nil
+		local hasError = false
+		for _, entry in snapshot do
+			if entry.connection.connected then
+				local ok, err = pcall(entry.fn, ...)
+				if not ok and not hasError then
+					hasError = true
+					firstError = err
+				end
+			end
+		end
+		if hasError then
+			error(firstError, 0)
+		end
+	end
+
+	function self:DisconnectAll()
+		for _, entry in entries do
+			entry.connection.connected = false
+		end
+		table.clear(entries)
+	end
+
+	return self
 end
 
 return Signal

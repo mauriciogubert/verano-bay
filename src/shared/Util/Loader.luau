@@ -1,7 +1,7 @@
 --!strict
--- Runs the Init/Start lifecycle for services (server) or controllers (client).
--- Every Init runs in order, then every Start in order. Start must not yield;
--- modules spawn their own threads. Pure module: runs in Roblox and in Lune.
+-- Service/controller lifecycle. Calls every Init in order, then every Start in
+-- order, as module:Init() / module:Start(). Start must not yield; services spawn
+-- their own threads. Reads clock() once before and once after each call.
 
 export type Lifecycle = { Init: ((self: any) -> ())?, Start: ((self: any) -> ())? }
 export type Entry = { name: string, module: Lifecycle }
@@ -10,7 +10,7 @@ export type Timing = { name: string, initSeconds: number, startSeconds: number }
 local Loader = {}
 
 local function call(entry: Entry, phase: "Init" | "Start", clock: () -> number): number
-	local fn = (entry.module :: any)[phase]
+	local fn = entry.module[phase]
 	if fn == nil then
 		return 0
 	end
@@ -18,7 +18,7 @@ local function call(entry: Entry, phase: "Init" | "Start", clock: () -> number):
 	local ok, err = pcall(fn, entry.module)
 	local after = clock()
 	if not ok then
-		error(`{entry.name}.{phase} failed: {tostring(err)}`, 0)
+		error(`{entry.name}.{phase} failed: {err}`, 0)
 	end
 	return after - before
 end

@@ -14,7 +14,7 @@ Verano Bay is a solo project. The experience and all assets are owned by the dev
 
 Modules under `src/shared/` load each other with relative string requires (`require("./X")`, `require("../Util/Signal")`) so the same files run in Roblox and in Lune, where the unit tests live. Server and client code keeps instance-path requires (`ReplicatedStorage.Shared...`). No `init.luau` and no `@self` aliases under `src/shared/`, because Lune and Roblox resolve those differently.
 
-## 2026-12-18 — Server Authority vs classic physics (DRAFT: measurements pending)
+## 2026-12-18 — Server Authority vs classic physics
 
 **API names, from create.roblox.com/docs/projects/server-authority, its techniques page and the engine reference (read 2026-12-18). The spike uses only these:**
 
@@ -35,7 +35,7 @@ Modules under `src/shared/` load each other with relative string requires (`requ
 
 **Rule (GAME_PROMPT 6.5):** pick Server Authority if feel ≥ 4, snaps ≤ 2 per 2 minutes, and maxJump ≤ 4 studs for *either* car in the hit. Otherwise pick classic.
 
-**Decision:** pending.
+**Decision (2026-12-18): classic physics.** The measured runs never happened: the user skipped them and asked for the game to be built. Rule 6.5 picks classic when Server Authority is not proven. The driver's client owns its car (`SetNetworkOwner`) and steps it in `RunService.PreSimulation`, and the server steps unoccupied and NPC cars. The table above stays empty. Reopen it once two-client numbers exist; the spike in `spikes/server-authority/` still runs.
 
 ## 2026-12-18 — Save store and keys
 
@@ -44,3 +44,49 @@ Player saves use ProfileStore (session-locked) in the DataStore `PlayerData`, ke
 ## 2026-12-18 — Engine code gets simulation tests
 
 `tests/sim/` runs the real `Net`, services and bootstraps in Lune against fake Roblox services and a fake ProfileStore that mirrors 1.0.3's documented behavior (`EndSession` fires `OnSessionEnd` straight away). CI runs them next to the unit tests. They catch logic regressions in engine code between Studio sessions. They don't replace the Studio checks, which stay the authority for real engine behavior.
+
+## 2026-12-18 — R6 avatars
+
+The user asked for R6. Pedestrians and police officers are built as R6 rigs, and the place's avatar setting is R6 (Game Settings → Avatar; scripts can't set it). Game code still handles R15 rigs with the Avatar Joint Upgrade, because playtests have kept showing R15 characters: the ragdoll switches off AnimationConstraints on those rigs and uses ball sockets for each Motor6D on R6.
+
+## 2026-12-18 — Phases 1–4 built in Studio, synced to the repo once
+
+The user chose to build Phases 1–4 directly in the Studio place through the Studio MCP tools and to sync this repo once Phase 4 was done. During those phases the place was the only copy of the scripts.
+
+Phase 0's engine modules (Net, Schema, RateLimiter, Signal, Loader, the data logic, DataService, EconomyService, DebugService and the bootstraps) were written again in Studio from the spec, apart from this repo's Phase 0 code. Phases 1–4 are built on the Studio versions, so the sync on 2026-12-19 replaced the repo's versions with them. A review compared the two before the overwrite. It found no lost guarantee: schema NaN and infinity checks, wrong-direction rejection, rate limits and schema checks with no handler, migration on a copy, load timeouts, the Studio-only `DebugEndSession` hook, the client waiting for `game.Loaded`, and `pcall` around analytics all hold. The Studio versions also `pcall` the `Net.rejected` listeners, `StartSessionAsync` and the `Loaded` listeners. The API differences, such as Signal connections using `connected` (lowercase), are what the later phases use.
+
+## 2026-12-19 — Rojo manages scripts; the place holds the rest
+
+`default.project.json` maps the scripts in `src/`, the Studio tools in `tools/studio` (ServerStorage.Tools) and the Studio test runner in `tests/studio` (ServerStorage.Tests). These stay in the place file only:
+
+- `Workspace.Map`, made by `Tools.GenerateGraybox`. Hand edits to the map also go into the generator.
+- `Workspace.TestTrack`, made by `Tools.BuildTestTrack`.
+- `ReplicatedStorage.Inputs`, the edit-time InputContexts.
+- The game settings.
+
+So `rojo build` makes a place with every script but no map. CI builds it only to check that the project is valid.
+
+## 2026-12-19 — Unit specs live twice: Studio runner and Lune
+
+The specs are written for the Studio runner (`tests/studio`, each module returns `function(Shared)`, run with `require(ServerStorage.Tests.Run)(Shared)` on a fresh clone) because Phases 1–4 were tested in Studio. `tests/unit` holds Lune ports, converted mechanically. `(require :: any)((Shared :: any).A.B)` becomes `loadShared("A/B")`, and Roblox datatypes come from `@lune/roblox`. `tests/unit/loadShared.luau` loads `src/shared` modules with Color3, Vector3, CFrame, Vector2 and Enum as globals, the way Roblox sees them. When a spec changes, change both copies.
+
+`tests/sim` boots only the Phase 0 engine services by default (`World.PHASE0_SERVICES`). The Phase 1–4 services need Workspace, physics and the map, and those are Studio checks. The sim runner exits explicitly, because engine code leaves background threads running (the Analytics flush loop).
+
+## 2026-12-19 — Saves in Studio use the ProfileStore mock until API access is on
+
+The place isn't published yet and Studio API access is off, so ProfileStore falls back to its mock ("Roblox API services unavailable - data will not be saved"). The store name, keys and schema rules in "Save store and keys" stand. The schema is v2 (`ammo`, migration step 1 → 2). Studio checks of real persistence wait for the partner task.
+
+## 2026-12-19 — Analytics through one module
+
+Every AnalyticsService call goes through `src/server/Util/Analytics.luau`, which wraps each call in `pcall`:
+
+- economy events, from EconomyService only
+- the onboarding funnel: Joined, First robbery step, First deposit, Reached rank 2
+- a recurring Robbery funnel: Started, Alarm, Paid, Banked
+- custom counters, batched and flushed every 30 s and on leave: Arrest, JailEscape, PoliceJoin, CarBought, CrewJoined
+
+Events record only on a published server.
+
+## 2026-12-19 — The repository is public
+
+The Phase 0 plan called for a private repo. The repo is public on GitHub. Keep secrets, Open Cloud keys and personal data out of it.

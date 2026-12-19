@@ -1,6 +1,7 @@
 --!strict
--- Upgrades a save to the current schema version, one step at a time, in place.
--- steps[v] upgrades a version-v save to v + 1.
+-- Schema migration runner. Runs steps[v] for each version v below target, setting
+-- data.version = v + 1 after each. Mutates in place (DataService passes a copy).
+-- A save newer than the code is refused and left untouched.
 
 local Migrations = {}
 
@@ -16,14 +17,14 @@ function Migrations.migrate(
 	if version > target then
 		return false, `save version {version} is newer than code version {target}`
 	end
-	while data.version < target do
-		local v = data.version
-		local step = steps[v]
+	while version < target do
+		local step = steps[version]
 		if step == nil then
-			return false, `no migration from version {v}`
+			return false, `no migration from version {version}`
 		end
 		step(data)
-		data.version = v + 1
+		version += 1
+		data.version = version
 	end
 	return true, nil
 end

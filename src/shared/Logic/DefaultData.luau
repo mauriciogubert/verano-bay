@@ -1,13 +1,13 @@
 --!strict
--- The save a brand-new player starts with (GAME_PROMPT sections 6.6 and 7.8).
+-- Fresh save data (section 7.8 values plus Config) and first-session setup.
 
 local Data = require("../Config/Data")
 local Economy = require("../Config/Economy")
 local Types = require("../Types")
+local Weapons = require("../Config/Weapons")
 
 local DefaultData = {}
 
--- A fresh table each call, so profiles never share nested tables.
 function DefaultData.template(): Types.SaveData
 	return {
 		version = Data.schemaVersion,
@@ -17,6 +17,7 @@ function DefaultData.template(): Types.SaveData
 		ownedCars = {},
 		garageSlots = Economy.startingGarageSlots,
 		ownedWeapons = { [Economy.starterWeapon] = true },
+		ammo = { [Economy.starterWeapon] = Weapons.starterAmmo },
 		bagTier = 1,
 		cosmetics = {},
 		settings = { steering = "stick", cameraShake = true, musicVolume = 0.5, sfxVolume = 0.8 },
@@ -28,7 +29,8 @@ function DefaultData.template(): Types.SaveData
 	}
 end
 
--- First load only (createdAt == 0): stamps createdAt and gives the starter car. Returns whether it did.
+-- Only when data.createdAt == 0: sets createdAt = now and adds the starter car.
+-- Returns whether it did.
 function DefaultData.initNew(data: Types.SaveData, now: number, starterCarGuid: string): boolean
 	if data.createdAt ~= 0 then
 		return false

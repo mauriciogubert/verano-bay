@@ -1,0 +1,236 @@
+--!strict
+-- Builds a graybox car model from its spec (GAME_PROMPT 7.1 "Chassis").
+-- One invisible root part ("Chassis") carries all the mass; every other part is welded
+-- to it with Massless = true. "Hull" is the one simplified collision part besides the
+-- root. Wheels are not part of the model: VehicleFxController draws them on each client.
+-- Model space: the car faces -Z, the root is at the origin.
+
+local Vehicles = require("../Config/Vehicles")
+
+local Graybox = {}
+
+Graybox.CHASSIS_HEIGHT = 1.6
+Graybox.MOUNT_Y = -0.5 -- wheel mount height relative to the root's center
+Graybox.GRAVITY = 196.2
+Graybox.MOUNT_NAMES = { "Mount_FL", "Mount_FR", "Mount_RL", "Mount_RR" }
+
+-- Height of the root's center above flat ground when the car is at rest.
+function Graybox.rideHeight(spec: Vehicles.VehicleSpec): number
+	local s = spec.suspension
+	local sag = spec.mass * Graybox.GRAVITY / 4 / s.stiffness
+	return -Graybox.MOUNT_Y + (s.restLength - sag) + spec.wheelRadius
+end
+
+-- Mount offsets in model space, in MOUNT_NAMES order.
+function Graybox.mountOffsets(spec: Vehicles.VehicleSpec): { Vector3 }
+	local x = spec.size.X / 2 - spec.wheelInset
+	local z = spec.wheelbase / 2
+	local y = Graybox.MOUNT_Y
+	return {
+		Vector3.new(-x, y, -z),
+		Vector3.new(x, y, -z),
+		Vector3.new(-x, y, z),
+		Vector3.new(x, y, z),
+	}
+end
+
+local function makePart(name: string, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Size = size
+	part.CFrame = offset
+	part.Color = color
+	part.Material = material
+	part.Massless = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	return part
+end
+
+function Graybox.build(spec: Vehicles.VehicleSpec, paint: Color3?): Model
+	local W, H, L = spec.size.X, spec.size.Y, spec.size.Z
+	local model = Instance.new("Model")
+	model.Name = spec.id
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	model:SetAttribute("VehicleId", spec.id)
+	model:SetAttribute("MaxHealth", spec.health)
+	model:SetAttribute("Health", spec.health)
+
+	-- Root: carries all the mass.
+	local root = Instance.new("Part")
+	root.Name = "Chassis"
+	root.Size = Vector3.new(W - 0.4, Graybox.CHASSIS_HEIGHT, L - 1)
+	root.CFrame = CFrame.identity
+	root.Transparency = 1
+	root.CanTouch = false
+	root.TopSurface = Enum.SurfaceType.Smooth
+	root.BottomSurface = Enum.SurfaceType.Smooth
+	local volume = root.Size.X * root.Size.Y * root.Size.Z
+	root.CustomPhysicalProperties = PhysicalProperties.new(math.clamp(spec.mass / volume, 0.01, 100), 0.3, 0, 1, 1)
+	root.Parent = model
+	model.PrimaryPart = root
+
+	for i, offset in Graybox.mountOffsets(spec) do
+		local mount = Instance.new("Attachment")
+		mount.Name = Graybox.MOUNT_NAMES[i]
+		mount.Position = offset
+		mount.Parent = root
+	end
+
+	-- Body: a lower hull (collides) and a cabin (visual only). The hull starts at wheel-
+	-- center height so the lower half of each wheel shows; hull + cabin = the car's
+	-- real height H above the ground.
+	local groundY = -Graybox.rideHeight(spec)
+	local hullBottom = groundY + spec.wheelRadius
+	local hullHeight = (H - spec.wheelRadius) * 0.5
+	local hullTop = hullBottom + hullHeight
+	local parts: { BasePart } = {}
+
+	local hull = makePart("Hull", Vector3.new(W, hullHeight, L), CFrame.new(0, hullBottom + hullHeight / 2, 0), paint or spec.color, Enum.Material.SmoothPlastic)
+	hull.CanCollide = true
+	hull.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.3, 0, 1, 1)
+	table.insert(parts, hull)
+
+	local cabinHeight = H - spec.wheelRadius - hullHeight
+	table.insert(parts, makePart("Cabin", Vector3.new(W * 0.86, cabinHeight, L * 0.48), CFrame.new(0, hullTop + cabinHeight / 2, L * 0.04), Color3.fromRGB(45, 55, 65), Enum.Material.Glass))
+
+	for _, side in { -1, 1 } do
+		table.insert(parts, makePart("Headlight", Vector3.new(1.2, 0.5, 0.2), CFrame.new(side * (W / 2 - 1), hullTop - 0.5, -L / 2 - 0.05), Color3.fromRGB(255, 250, 225), Enum.Material.Neon))
+		table.insert(parts, makePart("Taillight", Vector3.new(1.2, 0.4, 0.2), CFrame.new(side * (W / 2 - 1), hullTop - 0.5, L / 2 + 0.05), Color3.fromRGB(140, 20, 20), Enum.Material.Neon))
+	end
+
+	if spec.class == "Police" then
+		local barY = hullTop + cabinHeight + 0.2
+		table.insert(parts, makePart("LightbarRed", Vector3.new(W * 0.3, 0.4, 0.8), CFrame.new(-W * 0.16, barY, L * 0.02), Color3.fromRGB(220, 30, 30), Enum.Material.Neon))
+		table.insert(parts, makePart("LightbarBlue", Vector3.new(W * 0.3, 0.4, 0.8), CFrame.new(W * 0.16, barY, L * 0.02), Color3.fromRGB(30, 60, 230), Enum.Material.Neon))
+		for _, side in { -1, 1 } do
+			table.insert(parts, makePart("DoorPanel", Vector3.new(0.1, hullHeight * 0.8, L * 0.35), CFrame.new(side * (W / 2 + 0.05), hullBottom + hullHeight / 2, 0), Color3.fromRGB(20, 20, 25), Enum.Material.SmoothPlastic))
+		end
+	end
+
+	-- Driver seat (left-hand drive). CanTouch is off, so only Seat:Sit can seat someone.
+	local seat = Instance.new("Seat")
+	seat.Name = "DriverSeat"
+	seat.Size = Vector3.new(2, 0.4, 2)
+	seat.CFrame = CFrame.new(-W * 0.2, hullTop - 2.0, -L * 0.04)
+	seat.Transparency = 1
+	seat.Massless = true
+	seat.CanCollide = false
+	seat.CanTouch = false
+	seat.CanQuery = false
+	table.insert(parts, seat)
+
+	for _, part in parts do
+		part.Parent = model
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = root
+		weld.Part1 = part
+		weld.Parent = part
+	end
+
+	-- Enter prompt at the driver's door.
+	local door = Instance.new("Attachment")
+	door.Name = "Door"
+	door.Position = Vector3.new(-W / 2 - 0.5, 0.5, -L * 0.05)
+	door.Parent = root
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "EnterPrompt"
+	prompt.ActionText = "Drive"
+	prompt.ObjectText = spec.displayName
+	prompt.KeyboardKeyCode = Enum.KeyCode.F
+	prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = door
+
+	-- Engine damage effects, toggled by VehicleService.
+	local engine = Instance.new("Attachment")
+	engine.Name = "Engine"
+	engine.Position = Vector3.new(0, hullTop, -L * 0.36)
+	engine.Parent = root
+	local smoke = Instance.new("ParticleEmitter")
+	smoke.Name = "EngineSmoke"
+	smoke.Enabled = false
+	smoke.Rate = 18
+	smoke.Lifetime = NumberRange.new(1.5, 2.5)
+	smoke.Speed = NumberRange.new(3, 6)
+	smoke.SpreadAngle = Vector2.new(20, 20)
+	smoke.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 4) })
+	smoke.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(1, 1) })
+	smoke.Color = ColorSequence.new(Color3.fromRGB(90, 90, 90))
+	smoke.Acceleration = Vector3.new(0, 4, 0)
+	smoke.Parent = engine
+	local fire = Instance.new("Fire")
+	fire.Name = "EngineFire"
+	fire.Enabled = false
+	fire.Size = 6
+	fire.Heat = 9
+	fire.Parent = engine
+
+	return model
+end
+
+-- A visual-only copy for the logical traffic tier (TrafficRenderController): an
+-- anchored root with welded, non-colliding parts and four wheels at rest height. Move
+-- it by setting the root's CFrame. No seat, prompt, effects or vehicle attributes.
+function Graybox.buildProxy(spec: Vehicles.VehicleSpec, paint: Color3?): Model
+	local model = Graybox.build(spec, paint)
+	for _, name in { "VehicleId", "MaxHealth", "Health" } do
+		model:SetAttribute(name, nil)
+	end
+	local root = model.PrimaryPart :: BasePart
+	for _, child in { model:FindFirstChild("DriverSeat"), root:FindFirstChild("Door"), root:FindFirstChild("Engine") } do
+		(child :: Instance):Destroy()
+	end
+	root.Anchored = true
+	for _, inst in model:GetDescendants() do
+		if inst:IsA("BasePart") then
+			inst.CanCollide = false
+			inst.CanQuery = false
+			inst.CanTouch = false
+			inst.CastShadow = false
+		end
+	end
+	local s = spec.suspension
+	local drop = s.restLength - spec.mass * Graybox.GRAVITY / 4 / s.stiffness
+	for i, offset in Graybox.mountOffsets(spec) do
+		local wheel = makePart(`Wheel{i}`, Vector3.new(0.9, spec.wheelRadius * 2, spec.wheelRadius * 2), CFrame.new(offset - Vector3.new(0, drop, 0)), Color3.fromRGB(25, 25, 28), Enum.Material.SmoothPlastic)
+		wheel.Shape = Enum.PartType.Cylinder
+		wheel.CastShadow = false
+		wheel.Parent = model
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = root
+		weld.Part1 = wheel
+		weld.Parent = wheel
+	end
+	return model
+end
+
+-- A simple seated NPC driver (torso and head) for traffic cars, welded to the root.
+function Graybox.addDriver(model: Model, skin: Color3, shirt: Color3)
+	local root = model.PrimaryPart :: BasePart
+	local seat = model:FindFirstChild("DriverSeat") :: BasePart?
+	if seat == nil then
+		return
+	end
+	local driver = Instance.new("Model")
+	driver.Name = "NpcDriver"
+	local base = seat.CFrame
+	local torso = makePart("Torso", Vector3.new(1.8, 2, 1), base * CFrame.new(0, 1.2, 0.2), shirt, Enum.Material.SmoothPlastic)
+	local head = makePart("Head", Vector3.new(1.1, 1.1, 1.1), base * CFrame.new(0, 2.8, 0.2), skin, Enum.Material.SmoothPlastic)
+	head.Shape = Enum.PartType.Ball
+	for _, part in { torso, head } do
+		part.Parent = driver
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = root
+		weld.Part1 = part
+		weld.Parent = part
+	end
+	driver.Parent = model
+end
+
+return Graybox

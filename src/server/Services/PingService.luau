@@ -1,5 +1,5 @@
 --!strict
--- Replies to Ping(text) with Pong(text). Proves the Net round trip end to end.
+-- Replies to Ping(text) with Pong(text) to the same player.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
