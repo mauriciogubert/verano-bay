@@ -421,16 +421,13 @@ local function tick(now: number)
 			local seat = model:FindFirstChild("DriverSeat", true) :: VehicleSeat?
 			local occupant = seat and seat.Occupant
 			local driver = if occupant then Players:GetPlayerFromCharacter(occupant.Parent) else nil
-			table.insert(
-				cars,
-				{
-					pos = root.Position,
-					vel = root.AssemblyLinearVelocity,
-					cf = root.CFrame,
-					size = size,
-					driver = driver,
-				}
-			)
+			table.insert(cars, {
+				pos = root.Position,
+				vel = root.AssemblyLinearVelocity,
+				cf = root.CFrame,
+				size = size,
+				driver = driver,
+			})
 		end
 	end
 	for _, p in peds do

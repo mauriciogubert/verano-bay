@@ -113,30 +113,29 @@ local function drawGarage()
 		for _, car in list do
 			local spec = (Vehicles :: any)[car.modelId]
 			local name = if spec and spec.displayName then spec.displayName else tostring(car.modelId)
-			row(
-				name,
+			row(name, {
 				{
-					{
-						text = "Spawn",
-						primary = true,
-						tap = function()
-							Net.fireServer("SpawnCar", tostring(car.guid))
-						end,
-					},
-				}
-			)
+					text = "Spawn",
+					primary = true,
+					tap = function()
+						Net.fireServer("SpawnCar", tostring(car.guid))
+					end,
+				},
+			})
 		end
 	end
 	if player:GetAttribute("Police") == true then
 		row(
 			"Police cruiser",
-			{ {
-				text = "Spawn",
-				primary = true,
-				tap = function()
-					Net.fireServer("SpawnCruiser")
-				end,
-			} }
+			{
+				{
+					text = "Spawn",
+					primary = true,
+					tap = function()
+						Net.fireServer("SpawnCruiser")
+					end,
+				},
+			}
 		)
 	end
 end
@@ -223,42 +222,36 @@ local function drawCrew()
 	for _, p in Players:GetPlayers() do
 		if p ~= player and (p:GetAttribute("Crew") == nil or p:GetAttribute("Crew") == "") then
 			any = true
-			row(
-				p.DisplayName,
+			row(p.DisplayName, {
 				{
-					{
-						text = "Invite",
-						primary = true,
-						tap = function()
-							Net.fireServer("CrewInvite", p.UserId)
-						end,
-					},
-				}
-			)
+					text = "Invite",
+					primary = true,
+					tap = function()
+						Net.fireServer("CrewInvite", p.UserId)
+					end,
+				},
+			})
 		end
 	end
 	if not any then
 		label(body, "Nobody else free right now.", 13)
 	end
-	row(
-		"Invite friends to Verano Bay",
+	row("Invite friends to Verano Bay", {
 		{
-			{
-				text = "Invite",
-				primary = true,
-				tap = function()
-					task.spawn(function()
-						local ok, can = pcall(function()
-							return SocialService:CanSendGameInviteAsync(player)
-						end)
-						if ok and can then
-							SocialService:PromptGameInvite(player)
-						end
+			text = "Invite",
+			primary = true,
+			tap = function()
+				task.spawn(function()
+					local ok, can = pcall(function()
+						return SocialService:CanSendGameInviteAsync(player)
 					end)
-				end,
-			},
-		}
-	)
+					if ok and can then
+						SocialService:PromptGameInvite(player)
+					end
+				end)
+			end,
+		},
+	})
 end
 
 local function drawTeam()
@@ -271,30 +264,24 @@ local function drawTeam()
 		12,
 		Color3.fromRGB(160, 165, 175)
 	)
-	row(
-		"Criminals",
+	row("Criminals", {
 		{
-			{
-				text = if cop then "Switch" else "Current",
-				primary = cop,
-				tap = function()
-					Net.fireServer("SetTeam", "Criminals")
-				end,
-			},
-		}
-	)
-	row(
-		"Police",
+			text = if cop then "Switch" else "Current",
+			primary = cop,
+			tap = function()
+				Net.fireServer("SetTeam", "Criminals")
+			end,
+		},
+	})
+	row("Police", {
 		{
-			{
-				text = if cop then "Current" else "Join",
-				primary = not cop,
-				tap = function()
-					Net.fireServer("SetTeam", "Police")
-				end,
-			},
-		}
-	)
+			text = if cop then "Current" else "Join",
+			primary = not cop,
+			tap = function()
+				Net.fireServer("SetTeam", "Police")
+			end,
+		},
+	})
 end
 
 local function drawPassive()
@@ -306,18 +293,15 @@ local function drawPassive()
 		12,
 		Color3.fromRGB(160, 165, 175)
 	)
-	row(
-		if on then "Passive mode is ON" else "Passive mode is OFF",
+	row(if on then "Passive mode is ON" else "Passive mode is OFF", {
 		{
-			{
-				text = if on then "Turn off" else "Turn on",
-				primary = true,
-				tap = function()
-					Net.fireServer("SetPassive", not on)
-				end,
-			},
-		}
-	)
+			text = if on then "Turn off" else "Turn on",
+			primary = true,
+			tap = function()
+				Net.fireServer("SetPassive", not on)
+			end,
+		},
+	})
 end
 
 render = function()
