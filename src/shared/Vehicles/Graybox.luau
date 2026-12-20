@@ -50,6 +50,34 @@ local function makePart(name: string, size: Vector3, offset: CFrame, color: Colo
 	return part
 end
 
+-- Driver silhouette colors for the logical-tier proxies (buildProxy).
+local PROXY_SKINS = {
+	Color3.fromRGB(240, 200, 165),
+	Color3.fromRGB(198, 146, 106),
+	Color3.fromRGB(141, 96, 66),
+	Color3.fromRGB(94, 64, 46),
+}
+local PROXY_SHIRTS = {
+	Color3.fromRGB(230, 120, 30),
+	Color3.fromRGB(60, 140, 90),
+	Color3.fromRGB(70, 110, 170),
+	Color3.fromRGB(170, 70, 70),
+	Color3.fromRGB(200, 190, 90),
+}
+
+-- A deterministic non-negative integer from the spec id and paint.
+local function proxyHash(spec: Vehicles.VehicleSpec, paint: Color3?): number
+	local h = 7
+	for i = 1, #spec.id do
+		h = (h * 31 + string.byte(spec.id, i)) % 2147483647
+	end
+	if paint then
+		local packed = math.floor(paint.R * 255) * 65536 + math.floor(paint.G * 255) * 256 + math.floor(paint.B * 255)
+		h = (h * 31 + packed) % 2147483647
+	end
+	return h
+end
+
 function Graybox.build(spec: Vehicles.VehicleSpec, paint: Color3?): Model
 	local W, H, L = spec.size.X, spec.size.Y, spec.size.Z
 	local model = Instance.new("Model")
@@ -238,12 +266,17 @@ end
 -- A visual-only copy for the logical traffic tier (TrafficRenderController): an
 -- anchored root with welded, non-colliding parts and four wheels at rest height. Move
 -- it by setting the root's CFrame. No seat, prompt, effects or vehicle attributes.
-function Graybox.buildProxy(spec: Vehicles.VehicleSpec, paint: Color3?): Model
+-- A cheap driver silhouette (torso + head) sits where an NpcRig driver sits in a physical
+-- car, so the see-through cabin is not empty. `seed` (the traffic id) picks its colors;
+-- without one the spec id and paint are hashed, so the same car always looks the same.
+function Graybox.buildProxy(spec: Vehicles.VehicleSpec, paint: Color3?, seed: number?): Model
 	local model = Graybox.build(spec, paint)
 	for _, name in { "VehicleId", "MaxHealth", "Health" } do
 		model:SetAttribute(name, nil)
 	end
 	local root = model.PrimaryPart :: BasePart
+	local seatPart = model:FindFirstChild("DriverSeat") :: BasePart
+	local seatOffset = root.CFrame:ToObjectSpace(seatPart.CFrame)
 	for _, child in { model:FindFirstChild("DriverSeat"), root:FindFirstChild("Door"), root:FindFirstChild("Engine") } do
 		(child :: Instance):Destroy()
 	end
@@ -273,6 +306,35 @@ function Graybox.buildProxy(spec: Vehicles.VehicleSpec, paint: Color3?): Model
 		weld.Part0 = root
 		weld.Part1 = wheel
 		weld.Parent = wheel
+	end
+
+	-- NpcRig.seat puts the rig's root 1.6 studs above the seat; an R6 torso is centered on
+	-- the root and the head sits 1.5 above the torso's center.
+	local hash = seed or proxyHash(spec, paint)
+	local skin = PROXY_SKINS[hash % #PROXY_SKINS + 1]
+	local shirt = PROXY_SHIRTS[(hash // #PROXY_SKINS) % #PROXY_SHIRTS + 1]
+	local torso = makePart(
+		"Torso",
+		Vector3.new(1.8, 2, 1),
+		root.CFrame * seatOffset * CFrame.new(0, 1.6, 0),
+		shirt,
+		Enum.Material.SmoothPlastic
+	)
+	local head = makePart(
+		"Head",
+		Vector3.new(1.2, 1.2, 1.2),
+		root.CFrame * seatOffset * CFrame.new(0, 3.1, 0),
+		skin,
+		Enum.Material.SmoothPlastic
+	)
+	head.Shape = Enum.PartType.Ball
+	for _, part in { torso, head } do
+		part.CastShadow = false
+		part.Parent = model
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = root
+		weld.Part1 = part
+		weld.Parent = part
 	end
 	return model
 end

@@ -798,7 +798,13 @@ local function stealCruiser(unit: Unit, player: Player)
 	units[unit.id] = nil
 	local chased = unit.target
 	if chased and not unit.leaving then
-		table.insert(slotHolds, { player = chased, kind = unit.kind, expires = os.clock() + Police.replaceDelay })
+		-- Never extend a slot that already freed or is freeing (the crew was lost earlier).
+		local now = os.clock()
+		local expires = now + Police.replaceDelay
+		if unit.lostAt then
+			expires = math.max(unit.lostAt + Police.replaceDelay, now)
+		end
+		table.insert(slotHolds, { player = chased, kind = unit.kind, expires = expires })
 	end
 	local model = unit.model
 	CollectionService:RemoveTag(model, "PoliceUnit")

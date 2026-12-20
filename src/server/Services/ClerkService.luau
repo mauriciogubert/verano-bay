@@ -28,6 +28,7 @@ local THREATEN_SLACK = 2 -- latency allowance on the range check
 local GUNSHOT_RADIUS = 40
 local RESET_SECONDS = 30
 local RESPAWN_SECONDS = 90
+local RETRY_SECONDS = 5 -- a failed first build is retried this often
 local HOLD_MULTIPLIER = 0.5
 local HIP_HEIGHT = 3 -- R6 root part to the soles of the feet
 
@@ -54,6 +55,7 @@ type Clerk = {
 	prompt: ProximityPrompt?,
 	resetAt: number,
 	downAt: number,
+	nextTryAt: number, -- state "none" only: when a failed spawn is retried
 	spawning: boolean,
 }
 
@@ -152,6 +154,7 @@ local function onThreaten(clerk: Clerk, player: Player)
 	clerk.resetAt = os.clock() + RESET_SECONDS
 	if clerk.prompt then
 		clerk.prompt.Enabled = false
+		clerk.prompt:SetAttribute("Blocked", true) -- the client gate hides a Blocked prompt
 	end
 	player:SetAttribute("Passive", false)
 	RobberyService:SetHoldMultiplier(clerk.store, HOLD_MULTIPLIER)
@@ -175,6 +178,7 @@ local function threatPrompt(clerk: Clerk, rig: Model): ProximityPrompt?
 	prompt.RequiresLineOfSight = false
 	prompt.Exclusivity = Enum.ProximityPromptExclusivity.OneGlobally
 	prompt.Enabled = true
+	prompt:SetAttribute("Blocked", false)
 	prompt.Parent = head
 	CollectionService:AddTag(prompt, "ThreatenPrompt")
 	prompt.Triggered:Connect(function(player: Player)
@@ -197,12 +201,14 @@ local function spawn(clerk: Clerk)
 	clerk.spawning = false
 	if not ok or typeof(result) ~= "Instance" then
 		warn(`[Clerk] {clerk.store.Name}: could not build a clerk ({tostring(result)})`)
+		clerk.nextTryAt = os.clock() + RETRY_SECONDS
 		return
 	end
 	local rig = result :: Model
 	local root = rootOf(rig)
 	if root == nil or clerk.store.Parent == nil then
 		rig:Destroy()
+		clerk.nextTryAt = os.clock() + RETRY_SECONDS
 		return
 	end
 	local from = Vector3.new(clerk.home.X, clerk.register.Position.Y, clerk.home.Z)
@@ -310,7 +316,11 @@ local function tick()
 			continue
 		end
 		local rig = clerk.rig
-		if clerk.state == "down" then
+		if clerk.state == "none" then
+			if rig == nil and not clerk.spawning and t >= clerk.nextTryAt then
+				task.spawn(spawn, clerk)
+			end
+		elseif clerk.state == "down" then
 			-- 90 s after the knockdown, and not while the store is being robbed or cooling down.
 			local storeState = clerk.store:GetAttribute("State")
 			if t - clerk.downAt >= RESPAWN_SECONDS and storeState ~= "COOLDOWN" and storeState ~= "IN_PROGRESS" then
@@ -326,6 +336,7 @@ local function tick()
 			setPose(clerk, "stand")
 			if clerk.prompt then
 				clerk.prompt.Enabled = true
+				clerk.prompt:SetAttribute("Blocked", false)
 			end
 		end
 	end
@@ -362,6 +373,7 @@ local function setup(model: Model)
 		prompt = nil,
 		resetAt = 0,
 		downAt = 0,
+		nextTryAt = 0,
 		spawning = false,
 	}
 	table.insert(clerks, clerk)

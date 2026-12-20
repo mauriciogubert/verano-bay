@@ -148,6 +148,7 @@ local function update()
 		and humanoid.Health > 0
 		and humanoid.SeatPart == nil
 		and player:GetAttribute("Downed") ~= true
+		and player:GetAttribute("Police") ~= true -- the server refuses on-duty police: treat them as unarmed
 		and holdsGun(char)
 	then
 		aimed = aimedPrompt(camera, char, root)

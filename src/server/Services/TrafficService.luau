@@ -1182,7 +1182,8 @@ local function tick(dt: number, now: number)
 			local root = model.PrimaryPart :: BasePart
 			a.speed = math.max(0, root.AssemblyLinearVelocity:Dot(root.CFrame.LookVector))
 			local health = model:GetAttribute("Health") :: number
-			if health <= a.spec.health * Traffic.fleeHealthFraction then
+			-- A dead driver can't flee: the a.dead path below handles that car.
+			if not a.dead and health <= a.spec.health * Traffic.fleeHealthFraction then
 				abandon(a, model, nil)
 				continue
 			end
@@ -1323,7 +1324,8 @@ end
 function TrafficService:GetWitnesses(pos: Vector3, radius: number): { { name: string, position: Vector3 } }
 	local list = {}
 	for _, a in agents do
-		if a.tier == "physical" and a.model and a.model.PrimaryPart then
+		-- A shot driver is no witness (to their own shooting or anything after).
+		if a.tier == "physical" and not a.dead and a.model and a.model.PrimaryPart then
 			local p = (a.model.PrimaryPart :: BasePart).Position + Vector3.new(0, 2, 0)
 			if (p - pos).Magnitude <= radius then
 				table.insert(list, { name = `driver #{a.id}`, position = p })

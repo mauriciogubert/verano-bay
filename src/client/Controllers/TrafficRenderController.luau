@@ -59,7 +59,7 @@ end
 local function createProxy(id: number, edge: RoadGraph.Edge, progress: number): Proxy
 	local specId, colorIndex = TrafficLogic.lookFor(id)
 	local spec = Vehicles[specId]
-	local model = Graybox.buildProxy(spec, if colorIndex == 0 then nil else Traffic.colors[colorIndex])
+	local model = Graybox.buildProxy(spec, if colorIndex == 0 then nil else Traffic.colors[colorIndex], id)
 	model.Name = `TrafficProxy{id}`
 	local pos = RoadGraph.pointOnEdge(edge, progress)
 	local look = flat(edge.dir).Unit

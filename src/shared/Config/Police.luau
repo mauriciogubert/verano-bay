@@ -40,7 +40,7 @@ return {
 	spikeSeconds = 30,
 	spikeGrip = 0.3,
 	-- Officers on foot.
-	officerDropRadius = 40, -- a stopped unit this close to an on-foot suspect drops an officer
+	officerDropRadius = 40, -- a stopped unit this close to an on-foot suspect puts its whole crew out
 	officerRunSpeed = 17,
 	officerRecallRadius = 120,
 	-- Crews: two officers per car or van, never replaced once downed.
