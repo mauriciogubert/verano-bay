@@ -84,7 +84,11 @@ end
 local function aimedPrompt(camera: Camera, char: Model, root: BasePart): ProximityPrompt?
 	if rayChar ~= char then
 		rayChar = char
-		rayParams.FilterDescendantsInstances = { char }
+		-- Store models (counters, shelves) are skipped like the server's sight check does, so a clerk behind
+		-- the counter can be aimed at.
+		local map = Workspace:FindFirstChild("Map")
+		local stores = if map ~= nil then map:FindFirstChild("Robberies") else nil
+		rayParams.FilterDescendantsInstances = if stores ~= nil then { char, stores } else { char }
 	end
 	local owner: { [Instance]: ProximityPrompt } = {}
 	for prompt in prompts do
