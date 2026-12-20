@@ -54,6 +54,7 @@ local fovCustom = false -- we have moved the camera's FieldOfView
 
 -- Aim state (alive only while a gun is out).
 local camActive = false
+local gunActive = false -- the barrel, crosshair and aim attributes are live (a gun is out)
 local camHumanoid: Humanoid? = nil
 local prevAutoRotate = true
 local prevMouseIcon = true
@@ -116,8 +117,8 @@ local function refreshHud()
 	local show = tool ~= nil and d ~= nil
 	hudShown = show
 	ammoLabel.Visible = show
-	crosshair.Visible = show and camActive and not isScoped()
-	scope.Visible = show and camActive and isScoped()
+	crosshair.Visible = show and gunActive and not isScoped()
+	scope.Visible = show and gunActive and isScoped()
 	touchFire.Visible = show and isTouch()
 	touchReload.Visible = show and isTouch()
 	if tool and d then
@@ -230,8 +231,34 @@ local function sendAimPitch(pitch: number)
 	Net.fireServer("AimPitch", math.clamp(pitch, -1.6, 1.6))
 end
 
--- Puts the camera, mouse, rotation and aim attributes back the way they were.
+-- Puts the gun state back: FOV, barrel spring, aim attributes, crosshair and scope.
+local function releaseGun()
+	if not gunActive then
+		return
+	end
+	gunActive = false
+	local camera = Workspace.CurrentCamera
+	if fovCustom and camera then
+		camera.FieldOfView = normalFov
+	end
+	fovCustom = false
+	spring = nil
+	barrelDir = nil
+	swayAmp = 0
+	recoil = Aim.newRecoil()
+	player:SetAttribute("LocalAimPitch", nil)
+	player:SetAttribute("Aiming", false)
+	lastPitchAttr = 0
+	if lastAimSent ~= 0 then
+		sendAimPitch(0)
+	end
+	crosshair.Visible = false
+	scope.Visible = false
+end
+
+-- Puts the camera, mouse, rotation and aim attributes back the way they were (seated, downed, dead).
 local function releaseCamera()
+	releaseGun()
 	if not camActive then
 		return
 	end
@@ -252,23 +279,6 @@ local function releaseCamera()
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
 	UserInputService.MouseIconEnabled = prevMouseIcon
-	local camera = Workspace.CurrentCamera
-	if fovCustom and camera then
-		camera.FieldOfView = normalFov
-	end
-	fovCustom = false
-	spring = nil
-	barrelDir = nil
-	swayAmp = 0
-	recoil = Aim.newRecoil()
-	player:SetAttribute("LocalAimPitch", nil)
-	player:SetAttribute("Aiming", false)
-	lastPitchAttr = 0
-	if lastAimSent ~= 0 then
-		sendAimPitch(0)
-	end
-	crosshair.Visible = false
-	scope.Visible = false
 end
 
 -- True while a click-driven panel (shop, dealer, phone) is showing: the mouse must stay free for it.
@@ -292,7 +302,8 @@ local function panelOpen(): boolean
 	return false
 end
 
--- Once a frame while a gun is out: camera, body yaw, the spring-driven barrel, the crosshair.
+-- Once a frame on foot: the locked shoulder camera and body yaw (always on), then, with a gun out, the
+-- spring-driven barrel and the crosshair.
 local function update(dt: number)
 	local camera = Workspace.CurrentCamera
 	local char = character()
@@ -302,8 +313,6 @@ local function update(dt: number)
 	if
 		camera == nil
 		or char == nil
-		or tool == nil
-		or d == nil
 		or humanoid == nil
 		or root == nil
 		or not root:IsA("BasePart")
@@ -323,6 +332,10 @@ local function update(dt: number)
 		prevMouseIcon = UserInputService.MouseIconEnabled
 		savedZoomMax = player.CameraMaxZoomDistance
 		savedZoomMin = player.CameraMinZoomDistance
+	end
+	local armed = tool ~= nil and d ~= nil
+	if armed and not gunActive then
+		gunActive = true
 		if not fovCustom then
 			normalFov = camera.FieldOfView
 		end
@@ -330,7 +343,7 @@ local function update(dt: number)
 	end
 
 	-- Camera.
-	local offset = if aiming then cfg.aimOffset else cfg.offset
+	local offset = if aiming and armed then cfg.aimOffset else cfg.offset
 	local localMove = player:GetAttribute("LocalMove")
 	local lowY: number? = if type(localMove) == "string" then (cfg.lowOffsetY :: any)[localMove] else nil
 	local current = humanoid.CameraOffset
@@ -354,10 +367,11 @@ local function update(dt: number)
 		end
 		UserInputService.MouseIconEnabled = prevMouseIcon
 	end
-	local fovTarget = if aiming then (if isScoped() then cfg.scopeFov else cfg.fov) else normalFov
-	if aiming or fovCustom then
+	local aimingNow = aiming and armed
+	local fovTarget = if aimingNow then (if isScoped() then cfg.scopeFov else cfg.fov) else normalFov
+	if aimingNow or fovCustom then
 		local fov = camera.FieldOfView
-		if not aiming and math.abs(fovTarget - fov) < 0.1 then
+		if not aimingNow and math.abs(fovTarget - fov) < 0.1 then
 			camera.FieldOfView = normalFov
 			fovCustom = false
 		else
@@ -376,6 +390,11 @@ local function update(dt: number)
 		if math.abs(Aim.angleDiff(math.atan2(-forward.X, -forward.Z), yaw)) > 0.005 then
 			root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0)
 		end
+	end
+
+	if not armed or tool == nil or d == nil then
+		releaseGun()
+		return
 	end
 
 	-- Barrel: spring toward the camera ray's hit point, plus sway and recoil.

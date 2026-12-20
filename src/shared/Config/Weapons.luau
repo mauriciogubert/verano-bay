@@ -148,10 +148,11 @@ Weapons.aim = {
 	recoilDecay = 9, -- recoil falls off as exp(-recoilDecay * t)
 	fov = 50, -- right mouse / L2
 	scopeFov = 18, -- K7 only
-	offset = { x = 1.9, y = 0.45, z = 0 }, -- Humanoid.CameraOffset with a gun out
+	offset = { x = 1.9, y = 0.45, z = 0 }, -- Humanoid.CameraOffset on foot (the shoulder camera is always on)
 	aimOffset = { x = 1.2, y = 0.5, z = 0 }, -- while aiming
-	minZoom = 4, -- studs, Player.CameraMinZoomDistance with a gun out
-	maxZoom = 6.5, -- studs, Player.CameraMaxZoomDistance with a gun out
+	-- The on-foot camera distance is locked: min and max zoom are the same.
+	minZoom = 5.5, -- studs, Player.CameraMinZoomDistance on foot
+	maxZoom = 5.5, -- studs, Player.CameraMaxZoomDistance on foot
 	offsetEaseSeconds = 0.12, -- time constant of the low-camera Y ease
 	lowOffsetY = { Prone = -1.6, Slide = -1.0, Dive = -0.8 }, -- CameraOffset Y while the body is low
 	crosshairBase = 14, -- pixels

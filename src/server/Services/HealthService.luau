@@ -7,7 +7,7 @@
 --     rigs: each Motor6D gets a BallSocketConstraint), the bag drops,
 --     and after 12 s they respawn: in jail if police downed them while wanted,
 --     otherwise at St. Ines Medical Center for a $250 fee (never below $0), Heat cleared.
---   * Players.CharacterAutoLoads is off: this service calls LoadCharacter. A Humanoid
+--   * Players.CharacterAutoLoads is off: this service spawns characters, always as R6 (Util/R6Character). A Humanoid
 --     that dies some other way (the void) takes the same respawn path after 5 s.
 --   * Spawn protection: no damage for 20 s after spawning, or until the player fires.
 --   * Player vs player (Phase 4): passive players deal and take none; crew members
@@ -28,6 +28,7 @@ local WeaponsConfig = require(ReplicatedStorage.Shared.Config.Weapons)
 local WeaponsLogic = require(ReplicatedStorage.Shared.Logic.Weapons)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local ArrestService = require(script.Parent.ArrestService)
+local R6Character = require(script.Parent.Parent.Util.R6Character)
 local BagService = require(script.Parent.BagService)
 local EconomyService = require(script.Parent.EconomyService)
 local HeatService = require(script.Parent.HeatService)
@@ -169,11 +170,11 @@ local function respawn(player: Player, where: string)
 	s.downedBy = nil
 	s.armor = 0
 	local ok, err = pcall(function()
-		player:LoadCharacter()
+		R6Character.spawn(player) -- always R6, built from the player's avatar
 	end)
 	s.respawning = false
 	if not ok then
-		warn(`[Health] LoadCharacter failed for {player.Name}: {err}`)
+		warn(`[Health] spawn failed for {player.Name}: {err}`)
 		return
 	end
 	if where == "hospital" then
@@ -391,6 +392,7 @@ function HealthService:Init()
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		states[player] = nil
+		R6Character.forget(player)
 	end)
 end
 
