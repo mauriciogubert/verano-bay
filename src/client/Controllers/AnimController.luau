@@ -52,6 +52,9 @@ type Actor = {
 	upperW: number,
 	upperClass: string?, -- last armed class, kept while the upper layer fades out
 	holdMix: number, -- 0 aim pose, 1 sprint hold clip
+	tilt: number, -- eased TILT for the current state
+	gripWeld: Weld?, -- the RightGrip weld whose C0 the high port turns
+	gripC0: CFrame?, -- its C0 as the engine made it
 	-- Shots and landing.
 	lastShotAttr: number,
 	lastShot: number,
@@ -69,7 +72,8 @@ local RETRY_SECONDS = 1 -- between rig searches for a character that lacks the j
 local MAX_DT = 0.1
 local FADE = 0.18
 local FAST_FADE = 0.1 -- into Roll and Dive
-local UPPER_FADE = 0.12
+local UPPER_FADE = 0.12 -- raising the gun: quick
+local UPPER_FADE_OUT = 0.22 -- lowering it (unequip, Roll): slower, so the arms do not snap
 local MASTER_FADE = 0.18
 local RECENT_SHOT_SECONDS = 0.4
 local HARD_LAND_SPEED = 35 -- studs/s downward
@@ -81,6 +85,11 @@ local BREATH_DEG = 1.2
 local BREATH_HZ = 0.3
 local MAX_ROOT_YAW = 35 -- degrees
 local RUN_STRIDE = 14
+-- Rifle high port. The tool barrel runs along the arm (RightGrip C0 turns the handle -Z down the arm),
+-- so arm angles alone cannot carry a rifle diagonally across the chest: the sprint hold also turns the
+-- grip weld so the muzzle points up, left and forward (arm space; derived for the RifleSprint arm
+-- angles, pitch 35 and roll -15).
+local HIGH_PORT = CFrame.lookAt(Vector3.zero, Vector3.new(-0.56, 0.25, -0.79), Vector3.new(0, 0, -1))
 
 local WEAPON_CLASS: { [string]: string } = { P9 = "pistol", STUN = "pistol", MX = "rifle", R12 = "rifle", K7 = "rifle" }
 local INWARD: { [string]: number } = { pistol = 28, rifle = 38 } -- the left arm's swing toward the right hand
@@ -88,6 +97,9 @@ local LIFT: { [string]: number } = { pistol = 0, rifle = 6 }
 local DUMMY_RECOIL: { [string]: number } = { pistol = 1.2, rifle = 0.7 }
 -- How far the physics tilts the body (degrees, positive = pitched forward): arms are posed relative to it.
 local TILT: { [string]: number } = { Slide = -70, Dive = 80, Prone = 90 }
+-- The body reaches its tilt over time (MovementController's AlignOrientation), so the compensation eases too:
+-- a state change would otherwise jump the aiming arms by up to 90 degrees in one frame.
+local TILT_TAU = 0.08 -- seconds
 -- The upper layer's root yaw is only used where the body cannot face the camera.
 local YAW_STATES: { [string]: boolean } = { Slide = true, Dive = true }
 
@@ -151,6 +163,9 @@ local function buildActor(char: Model, owner: Player?, dummy: boolean, now: numb
 		upperW = 0,
 		upperClass = nil,
 		holdMix = 0,
+		tilt = 0,
+		gripWeld = nil,
+		gripC0 = nil,
 		lastShotAttr = if type(shotAttr) == "number" then shotAttr else 0,
 		lastShot = -math.huge,
 		recoil = 0,
@@ -226,9 +241,42 @@ local function release(entries: { [Motor6D]: Entry }, joint: Motor6D)
 	entries[joint] = nil
 end
 
+local function restoreGrip(actor: Actor)
+	local weld, c0 = actor.gripWeld, actor.gripC0
+	if weld ~= nil and c0 ~= nil and weld.Parent ~= nil then
+		weld.C0 = c0
+	end
+	actor.gripWeld = nil
+	actor.gripC0 = nil
+end
+
 local function releaseAll(actor: Actor)
 	for _, joint in actor.joints do
 		release(actor.entries, joint)
+	end
+	restoreGrip(actor)
+end
+
+-- Turns the held tool toward the high port by `mix` (0 leaves the engine grip as it is).
+local function writeGrip(actor: Actor, char: Model, mix: number)
+	local arm = char:FindFirstChild("Right Arm")
+	local found = if arm ~= nil then arm:FindFirstChild("RightGrip") else nil
+	local weld: Weld? = if found ~= nil and found:IsA("Weld") then found :: Weld else nil
+	if weld ~= actor.gripWeld then
+		restoreGrip(actor)
+		if weld ~= nil then
+			actor.gripWeld = weld
+			actor.gripC0 = weld.C0
+		end
+	end
+	local c0 = actor.gripC0
+	if weld == nil or c0 == nil then
+		return
+	end
+	if mix <= 0.001 then
+		weld.C0 = c0
+	else
+		weld.C0 = c0:Lerp(CFrame.new(c0.Position) * HIGH_PORT, mix)
 	end
 end
 
@@ -484,7 +532,9 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 	-- Upper layer.
 	local class = inputs.class
 	local upperTarget = if class ~= nil and state ~= "Roll" then 1 else 0
-	actor.upperW = Sampler.stepWeight(actor.upperW, upperTarget, dt, UPPER_FADE)
+	local upperFade = if upperTarget > actor.upperW then UPPER_FADE else UPPER_FADE_OUT
+	actor.upperW = Sampler.stepWeight(actor.upperW, upperTarget, dt, upperFade)
+	actor.tilt += ((TILT[state] or 0) - actor.tilt) * (1 - math.exp(-dt / TILT_TAU))
 	if class ~= nil then
 		actor.upperClass = class
 	elseif actor.upperW <= 0 then
@@ -496,7 +546,7 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 	if upperClass ~= nil and actor.upperW > 0 then
 		local baseNeck = if pose.neck ~= nil then (pose.neck.pitch or 0) else 0
 		local rootYaw = rootYawFor(actor, inputs, root)
-		local upper = aimPose(upperClass, math.deg(inputs.aimPitch), TILT[state] or 0, baseNeck, rootYaw)
+		local upper = aimPose(upperClass, math.deg(inputs.aimPitch), actor.tilt, baseNeck, rootYaw)
 		if actor.holdMix > 0 then
 			local holdName = if upperClass == "rifle" then "RifleSprint" else "PistolSprint"
 			local hold = Sampler.sample(Clips[holdName], Sampler.phaseTime(Clips[holdName], actor.holdPhase))
@@ -534,6 +584,8 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 		pose = Sampler.add(pose, Sampler.sample(Clips.Land, sinceLand))
 	end
 
+	local gripMix = if actor.upperClass == "rifle" then actor.holdMix * actor.upperW else 0
+	writeGrip(actor, char, gripMix)
 	writePose(actor, pose)
 end
 
