@@ -187,7 +187,7 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(walk.vaultKind, "vault")
 			expect.deepEq(events, { "exit:Walk", "enter:Vault" })
 			local sprint = stateIn("Sprint")
-			step(sprint, input(sprinting), sensors({ vault = "mantle" }))
+			step(sprint, input({ sprint = true, moving = true, jumpPressed = true }), sensors({ vault = "mantle" }))
 			expect.eq(sprint.name, "Vault", "from Sprint")
 			expect.eq(sprint.vaultKind, "mantle")
 		end,
