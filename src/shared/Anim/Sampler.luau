@@ -225,6 +225,19 @@ function Sampler.filled(pose: Pose): Pose
 	}
 end
 
+-- Exponential approach of `current` to `target` with time constant `tau` (seconds); tau <= 0 jumps.
+function Sampler.damp(current: number, target: number, dt: number, tau: number): number
+	if tau <= 0 then
+		return target
+	end
+	return target + (current - target) * math.exp(-dt / tau)
+end
+
+-- Wraps an angle in degrees into -180..180.
+function Sampler.wrapDeg(a: number): number
+	return (a + 180) % 360 - 180
+end
+
 -- Keep Rig6 a real dependency: the pose keys every sampler loop agrees on.
 Sampler.KEYS = Rig6.KEYS
 

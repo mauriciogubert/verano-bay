@@ -2,13 +2,14 @@
 -- R6 keyframe clips (docs/plans/r6-animation.md, "Clip numbers": starting values, tuned later in playtests).
 -- All angles are degrees in Rig6's anatomical space. A clip is { length, loop, stride?, keys }, where a key
 -- is { t, ease, pose } and `ease` shapes the segment that starts at the key. A joint a clip leaves out is
--- not driven by it. Cycles (Walk, Run, PistolSprint, RifleSprint, Crawl) have length 1: the player maps a
--- distance-driven phase 0..1 onto it, and `stride` is the studs travelled per cycle.
+-- not driven by it. Cycles (Walk, Run, WalkBack, Strafe*, CrouchWalk, PistolSprint, RifleSprint, Crawl) have length 1:
+-- the player maps a distance-driven phase 0..1 onto it, and `stride` is the studs travelled per cycle.
 -- Notes on how the plan's wording maps to joint fields:
 --   * An arm "yaw inward" is a sideways swing of the raised arm: a negative roll (roll + = out).
 --   * "Right" in a cycle's first key means the right leg is the forward one.
 
 local Rig6 = require("./Rig6")
+local Stance = require("./Stance")
 
 export type Pose = Rig6.Pose
 export type Key = { t: number, ease: string, pose: Pose }
@@ -18,56 +19,118 @@ local function key(t: number, ease: string, pose: Pose): Key
 	return { t = t, ease = ease, pose = pose }
 end
 
--- A walk or run cycle: 4 keys at 0, 0.25, 0.5, 0.75 of the cycle and the first repeated at the end.
--- legFwd / legBack: the right leg's pitch at key 0 and the left leg's (swapped at 0.5); legMid: both at the
--- passing keys. Arms swing opposite their legs (unarmed). yawAmp turns the torso against the legs.
-type Cycle = {
+-- An 8-phase gait cycle: 9 keys at the eighths (contact, down, passing, up, then the mirror), the last
+-- equal to the first. In the first half the right leg is forward at t = 0; the second half swaps the legs
+-- and negates the root yaw and roll. Arms swing opposite their own-side leg and lag it by armLag cycles.
+type Gait = {
 	legFwd: number,
 	legBack: number,
-	legMid: number,
-	armSwing: number,
+	legPass: number,
+	legLift: number,
+	armFwd: number,
+	armBack: number,
+	armRoll: number,
 	rootPitch: number,
 	yawAmp: number,
-	bob: number,
+	rollAmp: number,
+	bobDown: number,
+	bobUp: number,
 	neckPitch: number,
+	armLag: number,
 }
 
-local function cycle(c: Cycle): { Key }
-	local function contact(t: number, rightLeg: number, leftLeg: number, sign: number): Key
-		return key(t, "sine", {
-			root = { pitch = c.rootPitch, yaw = c.yawAmp * sign, pos = Vector3.new(0, 0, 0) },
-			neck = { pitch = c.neckPitch },
+local function gait(g: Gait): { Key }
+	local function at(i: number): Key
+		local j = i % 8
+		local half = j // 4
+		local sign = if half == 0 then 1 else -1
+		local phase = j % 4
+		local lead: number -- the leg that is forward in this half
+		local trail: number
+		local yaw: number
+		local roll: number
+		local y: number
+		if phase == 0 then
+			lead, trail, yaw, roll, y = g.legFwd, g.legBack, g.yawAmp, 0, 0
+		elseif phase == 1 then
+			lead, trail, yaw, roll, y = g.legFwd * 0.55, g.legBack * 0.75, g.yawAmp * 0.6, g.rollAmp, -g.bobDown
+		elseif phase == 2 then
+			lead, trail, yaw, roll, y = 0, g.legPass, 0, g.rollAmp * 0.5, 0
+		else
+			lead, trail, yaw, roll, y = g.legBack * 0.6, g.legFwd * 0.7 + g.legLift, -g.yawAmp * 0.6, 0, g.bobUp
+		end
+		local rightLeg = if half == 0 then lead else trail
+		local leftLeg = if half == 0 then trail else lead
+		local rootYaw = yaw * sign
+		-- The right arm is back when the right leg is forward (t = 0), one lag later; the left is half a cycle on.
+		local swing = (1 - math.cos(2 * math.pi * (j / 8 - g.armLag))) / 2
+		local rightArm = g.armBack + (g.armFwd - g.armBack) * swing
+		local leftArm = g.armFwd + (g.armBack - g.armFwd) * swing
+		return key(i / 8, "sine", {
+			root = { pitch = g.rootPitch, roll = roll * sign, yaw = rootYaw, pos = Vector3.new(0, y, 0) },
+			neck = { pitch = g.neckPitch, yaw = -0.6 * rootYaw },
 			rightLeg = { pitch = rightLeg },
 			leftLeg = { pitch = leftLeg },
-			rightArm = { pitch = -c.armSwing * sign },
-			leftArm = { pitch = c.armSwing * sign },
+			rightArm = { pitch = rightArm, roll = g.armRoll },
+			leftArm = { pitch = leftArm, roll = g.armRoll },
 		})
 	end
-	local function passing(t: number): Key
-		return key(t, "sine", {
-			root = { pitch = c.rootPitch, yaw = 0, pos = Vector3.new(0, c.bob, 0) },
-			neck = { pitch = c.neckPitch },
-			rightLeg = { pitch = c.legMid },
-			leftLeg = { pitch = c.legMid },
-			rightArm = { pitch = 0 },
-			leftArm = { pitch = 0 },
-		})
+	local keys: { Key } = {}
+	for i = 0, 8 do
+		table.insert(keys, at(i))
 	end
-	return {
-		contact(0, c.legFwd, c.legBack, 1),
-		passing(0.25),
-		contact(0.5, c.legBack, c.legFwd, -1),
-		passing(0.75),
-		contact(1, c.legFwd, c.legBack, 1),
-	}
+	return keys
+end
+
+-- Sideways step cycle. Per quarter key (t 0, 0.25, 0.5, 0.75) the legs' { roll, pitch }; the eighth keys are
+-- the average of their neighbours. `mirror` swaps the limbs and negates the root roll and yaw and neck yaw.
+local STRAFE_RIGHT_LEG = { { 22, 6 }, { 8, 0 }, { -4, -4 }, { 8, 10 } }
+local STRAFE_LEFT_LEG = { { -4, -4 }, { 8, 10 }, { 20, 6 }, { 8, 0 } }
+local STRAFE_ARM_PITCH = { 8, -8, 8, -8 } -- right arm; the left arm is opposite
+local STRAFE_BOB = { 0, -0.05, 0, 0.04, 0, -0.05, 0, 0.04 }
+
+local function strafeKeys(mirror: boolean): { Key }
+	local function legAt(list: { { number } }, j: number, field: number): number
+		if j % 2 == 0 then
+			return list[j // 2 + 1][field]
+		end
+		return (list[(j - 1) // 2 + 1][field] + list[((j + 1) // 2) % 4 + 1][field]) / 2
+	end
+	local keys: { Key } = {}
+	for i = 0, 8 do
+		local j = i % 8
+		local sign = if mirror then -1 else 1
+		local arm = if j % 2 == 0 then STRAFE_ARM_PITCH[j // 2 + 1] else 0
+		local right = { pitch = legAt(STRAFE_RIGHT_LEG, j, 2), roll = legAt(STRAFE_RIGHT_LEG, j, 1) }
+		local left = { pitch = legAt(STRAFE_LEFT_LEG, j, 2), roll = legAt(STRAFE_LEFT_LEG, j, 1) }
+		local rightArm = { pitch = arm, roll = 8 }
+		local leftArm = { pitch = -arm, roll = 8 }
+		table.insert(
+			keys,
+			key(i / 8, "sine", {
+				root = { pitch = 10, roll = 4 * sign, yaw = -10 * sign, pos = Vector3.new(0, STRAFE_BOB[j + 1], 0) },
+				neck = { yaw = 6 * sign },
+				rightLeg = if mirror then left else right,
+				leftLeg = if mirror then right else left,
+				rightArm = if mirror then leftArm else rightArm,
+				leftArm = if mirror then rightArm else leftArm,
+			})
+		)
+	end
+	return keys
 end
 
 -- A hold clip's arms over one cycle: pitch bobs by +-bob twice a cycle (up at 0.25 and 0.75, with Run's bob).
-local function holdKeys(right: Rig6.Angles, left: Rig6.Angles, bob: number): { Key }
+-- A nil `left` leaves the left arm to the base clip.
+local function holdKeys(right: Rig6.Angles, left: Rig6.Angles?, bob: number): { Key }
 	local function at(t: number, delta: number): Key
+		local leftArm: Rig6.Angles? = nil
+		if left ~= nil then
+			leftArm = { pitch = (left.pitch or 0) + delta, roll = left.roll, yaw = left.yaw }
+		end
 		return key(t, "sine", {
 			rightArm = { pitch = (right.pitch or 0) + delta, roll = right.roll, yaw = right.yaw },
-			leftArm = { pitch = (left.pitch or 0) + delta, roll = left.roll, yaw = left.yaw },
+			leftArm = leftArm,
 		})
 	end
 	return { at(0, -bob), at(0.25, bob), at(0.5, -bob), at(0.75, bob), at(1, -bob) }
@@ -75,50 +138,54 @@ end
 
 local Clips: { [string]: Clip } = {}
 
-Clips.Idle = {
-	length = 3,
-	loop = true,
-	keys = {
-		key(0, "sine", {
-			root = { pitch = 0 },
-			neck = { pitch = 0 },
+do
+	-- Idle: a slow chest rise (root pitch and height) with the arms opening a touch at the top of the breath.
+	local function idleKey(t: number, pitch: number, rise: number, arm: Rig6.Angles, neck: number): Key
+		return key(t, "sine", {
+			-- The committed hunch: root pitch 10 and neck pitch 7, the breath on top.
+			root = { pitch = 10 + pitch, pos = Vector3.new(0, rise, 0) },
+			neck = { pitch = 7 + neck },
 			rightLeg = { pitch = 0, roll = 4 },
 			leftLeg = { pitch = 0, roll = 4 },
-			rightArm = { pitch = 6, roll = 6 },
-			leftArm = { pitch = 6, roll = 6 },
-		}),
-		key(1.5, "sine", {
-			root = { pitch = 1.2 },
-			neck = { pitch = 0 },
-			rightLeg = { pitch = 0, roll = 4 },
-			leftLeg = { pitch = 0, roll = 4 },
-			rightArm = { pitch = 6, roll = 6 },
-			leftArm = { pitch = 6, roll = 6 },
-		}),
-		key(3, "sine", {
-			root = { pitch = 0 },
-			neck = { pitch = 0 },
-			rightLeg = { pitch = 0, roll = 4 },
-			leftLeg = { pitch = 0, roll = 4 },
-			rightArm = { pitch = 6, roll = 6 },
-			leftArm = { pitch = 6, roll = 6 },
-		}),
-	},
-}
+			rightArm = arm,
+			leftArm = arm,
+		})
+	end
+	local lo: Rig6.Angles = { pitch = 6, roll = 6 }
+	local mid: Rig6.Angles = { pitch = 6.5, roll = 6.8 }
+	local hi: Rig6.Angles = { pitch = 7, roll = 7.5 }
+	Clips.Idle = {
+		length = 3,
+		loop = true,
+		keys = {
+			idleKey(0, 0, 0, lo, 0),
+			idleKey(0.75, 0.6, 0.012, mid, -0.5),
+			idleKey(1.5, 1.2, 0.025, hi, -1),
+			idleKey(2.25, 0.6, 0.012, mid, -0.5),
+			idleKey(3, 0, 0, lo, 0),
+		},
+	}
+end
 
 Clips.Walk = {
 	length = 1,
 	loop = true,
-	stride = 9,
-	keys = cycle({
+	stride = 10,
+	keys = gait({
 		legFwd = 30,
 		legBack = -30,
-		legMid = 0,
-		armSwing = 25,
-		rootPitch = 3,
-		yawAmp = 4,
-		bob = 0.06,
-		neckPitch = 0,
+		legPass = 12,
+		legLift = 6,
+		armFwd = 22,
+		armBack = -18,
+		armRoll = 4,
+		rootPitch = 13,
+		yawAmp = 5,
+		rollAmp = 2,
+		bobDown = 0.07,
+		bobUp = 0.05,
+		neckPitch = 9,
+		armLag = 0.06,
 	}),
 }
 
@@ -126,23 +193,60 @@ Clips.Run = {
 	length = 1,
 	loop = true,
 	stride = 14,
-	keys = cycle({
+	keys = gait({
 		legFwd = 55,
 		legBack = -45,
-		legMid = 5,
-		armSwing = 45,
-		rootPitch = 12,
-		yawAmp = 6,
-		bob = 0.12,
-		-- DEVIATION: the plan says -12, but a positive neck pitch looks up in Rig6, and the lean is forward.
-		neckPitch = 12,
+		legPass = 25,
+		legLift = 12,
+		armFwd = 50,
+		armBack = -38,
+		armRoll = 7,
+		rootPitch = 24,
+		yawAmp = 8,
+		rollAmp = 3,
+		bobDown = 0.14,
+		bobUp = 0.12,
+		-- DEVIATION: the plan says -12, but a positive neck pitch looks up in Rig6: the head is raised against
+		-- the hunched lean so the eyes stay on the horizon.
+		neckPitch = 17,
+		armLag = 0.06,
 	}),
 }
+
+Clips.WalkBack = {
+	length = 1,
+	loop = true,
+	stride = 7,
+	keys = gait({
+		legFwd = -24,
+		legBack = 22,
+		legPass = -8,
+		legLift = 0,
+		armFwd = 12,
+		armBack = -12,
+		armRoll = 5,
+		rootPitch = 6,
+		yawAmp = 3,
+		rollAmp = 2,
+		bobDown = 0.05,
+		bobUp = 0.04,
+		neckPitch = -2,
+		armLag = 0.06,
+	}),
+}
+
+Clips.StrafeRight = { length = 1, loop = true, stride = 8, keys = strafeKeys(false) }
+Clips.StrafeLeft = { length = 1, loop = true, stride = 8, keys = strafeKeys(true) }
 
 Clips.PistolSprint = {
 	length = 1,
 	loop = true,
-	keys = holdKeys({ pitch = 45, roll = 10 }, { pitch = 45, roll = -30 }, 3),
+	-- Pistol up beside the head, muzzle up; the left arm is not driven and keeps the base clip's run swing.
+	keys = holdKeys(
+		{ pitch = Stance.PISTOL_SPRINT.pitch, roll = Stance.PISTOL_SPRINT.roll },
+		nil,
+		Stance.PISTOL_SPRINT.pump
+	),
 }
 
 Clips.RifleSprint = {
@@ -151,30 +255,47 @@ Clips.RifleSprint = {
 	keys = holdKeys({ pitch = 35, roll = -15 }, { pitch = 105, roll = -45 }, 3),
 }
 
-Clips.Air = {
+-- Rising: legs split, arms up and out. Falling: legs reach down, arms spread wide.
+local function airUpKey(t: number, leg: number, back: number, arm: number, out: number): Key
+	return key(t, "sine", {
+		root = { pitch = 4 },
+		neck = { pitch = 6 },
+		rightLeg = { pitch = leg },
+		leftLeg = { pitch = back },
+		rightArm = { pitch = arm, roll = out },
+		leftArm = { pitch = arm, roll = out },
+	})
+end
+
+Clips.AirUp = {
 	length = 0.6,
 	loop = true,
+	keys = { airUpKey(0, 38, -10, 55, 22), airUpKey(0.3, 32, -4, 50, 26), airUpKey(0.6, 38, -10, 55, 22) },
+}
+
+local function airDownKey(t: number, leg: number, back: number, legRoll: number, arm: number, out: number): Key
+	return key(t, "sine", {
+		root = { pitch = -4 },
+		neck = { pitch = -8 },
+		rightLeg = { pitch = leg, roll = legRoll },
+		leftLeg = { pitch = back, roll = legRoll },
+		rightArm = { pitch = arm, roll = out },
+		leftArm = { pitch = arm, roll = out },
+	})
+end
+
+Clips.AirDown = {
+	length = 0.5,
+	loop = true,
 	keys = {
-		key(0, "sine", {
-			rightLeg = { pitch = 30 },
-			leftLeg = { pitch = -15 },
-			rightArm = { pitch = 40, roll = 25 },
-			leftArm = { pitch = 40, roll = 25 },
-		}),
-		key(0.3, "sine", {
-			rightLeg = { pitch = -15 },
-			leftLeg = { pitch = 30 },
-			rightArm = { pitch = 40, roll = 25 },
-			leftArm = { pitch = 40, roll = 25 },
-		}),
-		key(0.6, "sine", {
-			rightLeg = { pitch = 30 },
-			leftLeg = { pitch = -15 },
-			rightArm = { pitch = 40, roll = 25 },
-			leftArm = { pitch = 40, roll = 25 },
-		}),
+		airDownKey(0, 14, -8, 10, 25, 50),
+		airDownKey(0.25, 20, -14, 12, 32, 58),
+		airDownKey(0.5, 14, -8, 10, 25, 50),
 	},
 }
+
+-- The old name stays: the same table as AirUp.
+Clips.Air = Clips.AirUp
 
 local function landKey(t: number, dip: number, legs: number): Key
 	return key(t, "out", {
@@ -315,6 +436,46 @@ do
 	Clips.Roll = { length = 0.5, loop = false, keys = keys }
 end
 
+do
+	-- Crouch: a deep hunch, one leg forward, the chest breathing +-0.02 studs.
+	local function crouchKey(t: number, y: number): Key
+		return key(t, "sine", {
+			root = { pitch = 40, pos = Vector3.new(0, y, 0) },
+			neck = { pitch = 30 },
+			rightLeg = { pitch = 52, roll = 3 },
+			leftLeg = { pitch = -48, roll = 3 },
+		})
+	end
+	Clips.Crouch = {
+		length = 2.4,
+		loop = true,
+		keys = { crouchKey(0, -0.74), crouchKey(1.2, -0.70), crouchKey(2.4, -0.74) },
+	}
+
+	-- CrouchWalk: the legs swap at the contact keys (0, 0.5, 1) and cross at +-10 at the passing keys, with
+	-- the root a little higher there; the root yaw turns against the legs.
+	local function crouchWalkKey(t: number, right: number, left: number, y: number, yaw: number): Key
+		return key(t, "sine", {
+			root = { pitch = 40, yaw = yaw, pos = Vector3.new(0, y, 0) },
+			neck = { pitch = 30 },
+			rightLeg = { pitch = right, roll = 3 },
+			leftLeg = { pitch = left, roll = 3 },
+		})
+	end
+	Clips.CrouchWalk = {
+		length = 1,
+		loop = true,
+		stride = 6,
+		keys = {
+			crouchWalkKey(0, 52, -48, -0.72, 4),
+			crouchWalkKey(0.25, 10, -10, -0.6, 0),
+			crouchWalkKey(0.5, -48, 52, -0.72, -4),
+			crouchWalkKey(0.75, -10, 10, -0.6, 0),
+			crouchWalkKey(1, 52, -48, -0.72, 4),
+		},
+	}
+end
+
 Clips.Vault = {
 	length = 0.35,
 	loop = false,
@@ -344,23 +505,32 @@ Clips.Vault = {
 Clips.Mantle = {
 	length = 0.5,
 	loop = false,
+	-- The right arm holds the ledge at pitch 170 for the first 0.3 s (0.3 of 0.5), then comes down; the root
+	-- pitches 0 -> 20 -> 50 for the drop at the end. The 0.3 key sits on the straight line between its neighbours.
 	keys = {
 		key(0, "linear", {
 			root = { pitch = 0 },
-			rightArm = { pitch = 165 },
+			rightArm = { pitch = 170 },
 			leftArm = { pitch = 165 },
 			rightLeg = { pitch = 0 },
 			leftLeg = { pitch = 0 },
 		}),
 		key(0.25, "linear", {
 			root = { pitch = 20 },
-			rightArm = { pitch = 102.5 },
+			rightArm = { pitch = 170 },
 			leftArm = { pitch = 102.5 },
 			rightLeg = { pitch = 80 },
 			leftLeg = { pitch = 0 },
 		}),
+		key(0.3, "linear", {
+			root = { pitch = 26 },
+			rightArm = { pitch = 170 },
+			leftArm = { pitch = 90 },
+			rightLeg = { pitch = 64 },
+			leftLeg = { pitch = 0 },
+		}),
 		key(0.5, "linear", {
-			root = { pitch = 0 },
+			root = { pitch = 50 },
 			rightArm = { pitch = 40 },
 			leftArm = { pitch = 40 },
 			rightLeg = { pitch = 0 },

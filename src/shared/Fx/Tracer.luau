@@ -1,5 +1,5 @@
 --!strict
--- Tracer.draw(from, to): a thin neon line that fades out over Config.Fx.tracerSeconds.
+-- Tracer.draw(from, to): a thin neon line that fades out over Config.Fx.tracer.time.
 -- Client only. Parts live in Workspace.Fx, anchored and non-colliding, and are animated
 -- by one RenderStepped loop.
 
@@ -11,7 +11,7 @@ local Config = require("../Config/Fx")
 local FOLDER_NAME = "Fx"
 local MIN_LENGTH = 0.5
 local MAX_ACTIVE = 80
-local COLOR = Color3.fromRGB(255, 220, 140)
+local COLOR = Color3.fromRGB(255, 255, 255)
 
 type Line = { part: Part, age: number }
 
@@ -35,11 +35,11 @@ local function step(dt: number)
 	for i = #lines, 1, -1 do
 		local line = lines[i]
 		line.age += dt
-		if line.age >= Config.tracerSeconds or line.part.Parent == nil then
+		if line.age >= Config.tracer.time or line.part.Parent == nil then
 			line.part:Destroy()
 			table.remove(lines, i)
 		else
-			line.part.Transparency = line.age / Config.tracerSeconds
+			line.part.Transparency = line.age / Config.tracer.time
 		end
 	end
 	if #lines == 0 and connection then
@@ -69,7 +69,7 @@ function Tracer.draw(from: Vector3, to: Vector3)
 	part.CastShadow = false
 	part.Material = Enum.Material.Neon
 	part.Color = COLOR
-	part.Size = Vector3.new(0.08, 0.08, length)
+	part.Size = Vector3.new(Config.tracer.width, Config.tracer.width, length)
 	part.CFrame = CFrame.lookAt(from, to) * CFrame.new(0, 0, -length / 2)
 	part.Parent = getFolder()
 	table.insert(lines, { part = part, age = 0 })

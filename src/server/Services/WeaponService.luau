@@ -26,6 +26,7 @@ local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config.Weapons)
 local FxConfig = require(Shared.Config.Fx)
 local Logic = require(Shared.Logic.Weapons)
+local Crumple = require(Shared.Vehicles.Crumple)
 local Net = require(Shared.Net.Net)
 local RateLimiter = require(Shared.Net.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -146,6 +147,35 @@ local function buildTool(def: Config.WeaponDef): Tool
 	muzzle.Position = Vector3.new(0, 0.15, -def.size.Z / 2)
 	muzzle.Parent = handle
 	tool.Grip = CFrame.new(0, -def.size.Y * 0.3, def.size.Z * 0.2)
+	-- A real-model gun from ReplicatedStorage.Assets.Weapons (tools/studio/ImportSkins), when there is one: scaled to
+	-- the handle's length and welded over it; the handle box goes invisible but still holds the grip and muzzle.
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local weapons = if assets ~= nil then assets:FindFirstChild("Weapons") else nil
+	local skin = if weapons ~= nil then weapons:FindFirstChild(def.id) else nil
+	if skin ~= nil and skin:IsA("Model") then
+		local body = skin:Clone()
+		body.Name = "Skin"
+		local length = body:GetAttribute("Length")
+		if type(length) == "number" and length > 0 then
+			body:ScaleTo(body:GetScale() * def.size.Z / length)
+		end
+		body:PivotTo(handle.CFrame)
+		for _, inst in body:GetDescendants() do
+			if inst:IsA("BasePart") then
+				inst.Anchored = false
+				inst.Massless = true
+				inst.CanCollide = false
+				inst.CanQuery = false
+				inst.CanTouch = false
+				local weld = Instance.new("WeldConstraint")
+				weld.Part0 = handle
+				weld.Part1 = inst
+				weld.Parent = inst
+			end
+		end
+		body.Parent = tool
+		handle.Transparency = 1
+	end
 	return tool
 end
 
@@ -325,12 +355,49 @@ local function applyHit(player: Player, def: Config.WeaponDef, result: RaycastRe
 	end
 	if car then
 		VehicleService:Damage(car, damage, "gunfire")
+		local carRoot = car.PrimaryPart
+		if carRoot then
+			local toHit = result.Position - carRoot.Position
+			if toHit.Magnitude >= 0.001 then
+				local localDir = carRoot.CFrame:VectorToObjectSpace(toHit.Unit)
+				VehicleService:Crumple(car, localDir, Crumple.severity(10 + damage * 0.6))
+			end
+		end
 		if car:GetAttribute("PoliceUnit") then
 			HeatService:Crime(player, "AttackPolice", result.Position)
 		end
 		return "vehicle", false
 	end
 	return nil, false
+end
+
+-- HitFx to the shooter for one bullet that hit a character or NPC, and stamps the victim's
+-- "HitAt" attribute. Damage is the health actually lost (the weapon's damage when health did
+-- not move, e.g. armor or a pedestrian knockdown). killed: a player left at 1 health or less,
+-- or an NPC whose health went from above 0 to 0. A pedestrian knockdown that leaves health
+-- unchanged is not reported as killed, because later bullets into a downed NPC look the same.
+local function reportHit(
+	shooter: Player,
+	def: Config.WeaponDef,
+	model: Model,
+	humanoid: Humanoid,
+	before: number,
+	pos: Vector3,
+	headshot: boolean
+)
+	local after = humanoid.Health
+	local dealt = before - after
+	if dealt <= 0 then
+		dealt = Logic.damageFor(def, headshot)
+	end
+	local killed: boolean
+	if Players:GetPlayerFromCharacter(model) then
+		killed = before > 1 and after <= 1
+	else
+		killed = before > 0 and after <= 0
+	end
+	model:SetAttribute("HitAt", Workspace:GetServerTimeNow())
+	Net.fireClient("HitFx", shooter, pos, dealt, headshot, killed)
 end
 
 -- One bullet's entry for the ShotFx payload, from the server's own re-cast: "flesh" when it
@@ -437,7 +504,13 @@ local function onFire(player: Player, id: string, origin: Vector3, direction: Ve
 			table.insert(fxHits, fxHit(def, origin, dir, result))
 		end
 		if result then
+			local hitModel = humanoidModel(result.Instance)
+			local hitHumanoid = hitModel and hitModel:FindFirstChildOfClass("Humanoid")
+			local before = if hitHumanoid then hitHumanoid.Health else 0
 			local kind, headshot = applyHit(player, def, result, dir)
+			if kind and (kind == "player" or kind == "npc") and hitModel and hitHumanoid and not def.stun then
+				reportHit(player, def, hitModel, hitHumanoid, before, result.Position, headshot)
+			end
 			if kind then
 				confirmed = confirmed or kind
 				anyHead = anyHead or headshot

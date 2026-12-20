@@ -2,9 +2,11 @@
 -- NpcRig: the shared R6 NPC body for traffic drivers, police crews and store clerks.
 --   * build(look, name): an R6 Humanoid model with our colors, no overhead name, and the
 --     states that would fight a scripted pose switched off.
---   * pose(rig, kind): "stand" | "sit" | "handsUp" | "cower" | "slump", by editing the
---     Motor6D C0 values (allowed on R6, and it replicates). Axis signs come from
---     docs/plans/r6-rig-calibration.md; the stock C0s are remembered so "stand" restores them.
+--   * pose(rig, kind): "stand" | "sit" | "handsUp" | "cower" | "slump". "sit" and "slump" edit the
+--     Motor6D C0 values (allowed on R6, and it replicates); the stock C0s are remembered so every
+--     other kind restores them. handsUp and cower are played by the client (NpcAnimController)
+--     from the "NpcAnim" attribute, which setAnim writes. Axis signs come from
+--     docs/plans/r6-rig-calibration.md.
 --   * seat / unseat: weld a posed rig into a car, or stand it up beside it.
 --   * knockDown: the same server ragdoll HealthService uses, then destroy the rig.
 --
@@ -12,6 +14,7 @@
 -- Every later build is a Clone of that template and does not yield. Callers that cannot
 -- yield (a Heartbeat loop) call warm() from their own thread first and wait for isReady().
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 
@@ -57,7 +60,14 @@ local function ensureTemplate(): Model?
 		return Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R6)
 	end)
 	if ok and made then
-		template = made :: Model
+		local model = made :: Model
+		template = model
+		-- The stock Animate script never runs on a non-player model; NpcAnimController animates the rig.
+		for _, inst in model:GetDescendants() do
+			if inst:IsA("LuaSourceContainer") then
+				inst:Destroy()
+			end
+		end
 		templateState = "ready"
 	else
 		warn(`[NpcRig] could not build the R6 template: {made}`)
@@ -114,12 +124,6 @@ local function neck(pitch: number): CFrame
 	return CFrame.Angles(math.rad(-pitch), 0, 0)
 end
 
--- Transform of the root joint: `down` studs lower, `lean` degrees forward. The
--- character-frame offset (0, -down, 0) is (0, 0, -down) in the joint frame.
-local function rootT(down: number, lean: number): CFrame
-	return CFrame.new(0, 0, -down) * CFrame.Angles(math.rad(lean), 0, 0)
-end
-
 local function posesFor(kind: string): { [string]: CFrame }
 	if kind == "sit" then
 		return {
@@ -127,20 +131,6 @@ local function posesFor(kind: string): { [string]: CFrame }
 			["Left Hip"] = limb(false, 90, 0),
 			["Right Shoulder"] = limb(true, 60, 0),
 			["Left Shoulder"] = limb(false, 60, 0),
-		}
-	elseif kind == "handsUp" then
-		return {
-			["Right Shoulder"] = limb(true, 170, 15),
-			["Left Shoulder"] = limb(false, 170, 15),
-		}
-	elseif kind == "cower" then
-		return {
-			["Right Shoulder"] = limb(true, 120, -30),
-			["Left Shoulder"] = limb(false, 120, -30),
-			["Right Hip"] = limb(true, 70, 0),
-			["Left Hip"] = limb(false, 70, 0),
-			["Neck"] = neck(-20),
-			["RootJoint"] = rootT(1.4, 25),
 		}
 	elseif kind == "slump" then
 		return {
@@ -152,6 +142,18 @@ local function posesFor(kind: string): { [string]: CFrame }
 	return {}
 end
 
+-- Sets the client animation state ("" = infer from velocity); writes only on change.
+function NpcRig.setAnim(rig: Model, state: string)
+	if rig:GetAttribute("NpcAnim") ~= state then
+		rig:SetAttribute("NpcAnim", state)
+	end
+end
+
+-- Stamps the moment this NPC fired; NpcAnimController plays the firing pose and recoil on each change.
+function NpcRig.markShot(rig: Model)
+	rig:SetAttribute("NpcShotAt", Workspace:GetServerTimeNow())
+end
+
 function NpcRig.pose(rig: Model, kind: string)
 	local base = ensureStock(rig)
 	local transforms = posesFor(kind)
@@ -161,6 +163,11 @@ function NpcRig.pose(rig: Model, kind: string)
 		if joint and c0 then
 			joint.C0 = c0 * (transforms[name] or CFrame.identity)
 		end
+	end
+	if kind == "handsUp" or kind == "cower" or kind == "sit" or kind == "slump" then
+		NpcRig.setAnim(rig, kind)
+	else
+		NpcRig.setAnim(rig, "")
 	end
 end
 
@@ -215,6 +222,9 @@ function NpcRig.build(look: Look, name: string): Model
 		rig.PrimaryPart = rig:FindFirstChild("HumanoidRootPart") :: BasePart?
 	end
 	ensureStock(rig)
+	CollectionService:AddTag(rig, "AnimNpc")
+	rig:SetAttribute("NpcAnim", "")
+	rig:SetAttribute("NpcSeed", math.random(0, 9999))
 	return rig
 end
 
@@ -269,6 +279,9 @@ function NpcRig.seat(rig: Model, seatCFrame: CFrame, carModel: Model)
 	if rig.Name ~= "NpcDriver" and rig.Name ~= "NpcPassenger" then
 		local side = carRoot.CFrame:PointToObjectSpace(seatCFrame.Position).X
 		rig.Name = if side <= 0 then "NpcDriver" else "NpcPassenger"
+	end
+	if rig.Name == "NpcDriver" then
+		NpcRig.setAnim(rig, "drive")
 	end
 	humanoid.PlatformStand = true
 	rig:PivotTo(seatCFrame * CFrame.new(0, SIT_HEIGHT, 0))

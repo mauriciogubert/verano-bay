@@ -4,8 +4,11 @@
 -- to it with Massless = true. "Hull" is the one simplified collision part besides the
 -- root. Wheels are not part of the model: VehicleFxController draws them on each client.
 -- Model space: the car faces -Z, the root is at the origin.
+-- When ReplicatedStorage.Assets.Vehicles has a skin for spec.asset (a real-model body, see Skins), it is welded on
+-- and the graybox body parts go invisible; the Hull still does the colliding.
 
 local Vehicles = require("../Config/Vehicles")
+local Skins = require("./Skins")
 
 local Graybox = {}
 
@@ -220,6 +223,17 @@ function Graybox.build(spec: Vehicles.VehicleSpec, paint: Color3?): Model
 		weld.Parent = part
 	end
 
+	local skin = Skins.find(spec.asset)
+	if skin ~= nil then
+		for _, part in parts do
+			-- The lightbars stay: VehicleFxController flashes them.
+			if part.Name ~= "LightbarRed" and part.Name ~= "LightbarBlue" then
+				part.Transparency = 1
+			end
+		end
+		Skins.attach(skin, root, spec.wheelbase, groundY, paint)
+	end
+
 	-- Enter prompt at the driver's door.
 	local door = Instance.new("Attachment")
 	door.Name = "Door"
@@ -277,7 +291,8 @@ function Graybox.buildProxy(spec: Vehicles.VehicleSpec, paint: Color3?, seed: nu
 	local root = model.PrimaryPart :: BasePart
 	local seatPart = model:FindFirstChild("DriverSeat") :: BasePart
 	local seatOffset = root.CFrame:ToObjectSpace(seatPart.CFrame)
-	for _, child in { model:FindFirstChild("DriverSeat"), root:FindFirstChild("Door"), root:FindFirstChild("Engine") } do
+	local doomed = { model:FindFirstChild("DriverSeat"), root:FindFirstChild("Door"), root:FindFirstChild("Engine") }
+	for _, child in doomed do
 		(child :: Instance):Destroy()
 	end
 	root.Anchored = true

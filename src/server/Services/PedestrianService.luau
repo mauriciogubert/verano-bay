@@ -85,6 +85,13 @@ local function traffic(): any
 	return TrafficServiceModule or nil
 end
 
+-- Client animation state (NpcAnimController); only writes on change.
+local function setAnim(model: Model, value: string)
+	if model:GetAttribute("NpcAnim") ~= value then
+		model:SetAttribute("NpcAnim", value)
+	end
+end
+
 -- Pool --------------------------------------------------------------------------------
 
 local function buildPed(index: number): Model?
@@ -116,6 +123,14 @@ local function buildPed(index: number): Model?
 			part.CanTouch = false
 		end
 	end
+	for _, inst in model:GetDescendants() do
+		if inst:IsA("LuaSourceContainer") then
+			inst:Destroy() -- the stock Animate script never runs on an NPC
+		end
+	end
+	CollectionService:AddTag(model, "AnimNpc")
+	model:SetAttribute("NpcAnim", "")
+	model:SetAttribute("NpcSeed", math.random(0, 9999))
 	model:SetAttribute("Pedestrian", true)
 	return model
 end
@@ -187,13 +202,16 @@ local function arrive(p: Ped, now: number)
 	if isCrossing(p.prev, p.node) then
 		if walkAllowed(p.prev, p.node) then
 			p.state = "cross"
+			setAnim(p.model, "")
 		else
 			p.state = "wait"
+			setAnim(p.model, "")
 			p.humanoid:MoveTo(p.root.Position)
 			return
 		end
 	else
 		p.state = "walk"
+		setAnim(p.model, "")
 	end
 	moveTo(p, nodePos(p.node), now)
 end
@@ -224,6 +242,7 @@ local function activate(model: Model, at: Vector3, node: number, prev: number, p
 		orderedTo = at,
 		persistent = persistent,
 	}
+	setAnim(model, "")
 	peds[model] = p
 	moveTo(p, nodePos(node), os.clock())
 	return p
@@ -231,6 +250,7 @@ end
 
 local function release(p: Ped)
 	peds[p.model] = nil
+	setAnim(p.model, "")
 	p.humanoid:MoveTo(p.root.Position)
 	p.model.Parent = poolFolder
 	table.insert(pool, p.model)
@@ -300,6 +320,7 @@ local function flee(p: Ped, threat: Vector3, now: number)
 		return
 	end
 	p.state = "flee"
+	setAnim(p.model, "flee")
 	p.threat = threat
 	p.until_ = now + FLEE_SECONDS
 	p.humanoid.WalkSpeed = RUN_SPEED
@@ -330,6 +351,7 @@ local function cower(p: Ped, now: number)
 		return
 	end
 	p.state = "cower"
+	setAnim(p.model, "cower")
 	p.until_ = now + COWER_SECONDS
 	p.humanoid.WalkSpeed = 0
 	p.humanoid:MoveTo(p.root.Position)
@@ -338,6 +360,7 @@ end
 
 local function knockDown(p: Ped, carVelocity: Vector3, now: number)
 	p.state = "down"
+	setAnim(p.model, "")
 	p.until_ = now + KNOCKDOWN_SECONDS
 	p.humanoid.PlatformStand = true
 	p.root.AssemblyLinearVelocity = carVelocity * 0.8 + Vector3.new(0, 25, 0)
@@ -361,6 +384,7 @@ local function getUp(p: Ped, now: number)
 	end
 	p.prev, p.node = best, best
 	p.state = "walk"
+	setAnim(p.model, "")
 	arrive(p, now)
 end
 
@@ -445,11 +469,13 @@ local function tick(now: number)
 			if now > p.until_ then
 				p.humanoid.WalkSpeed = WALK_SPEED
 				p.state = "walk"
+				setAnim(p.model, "")
 				moveTo(p, nodePos(p.node), now)
 			end
 		elseif state == "wait" then
 			if walkAllowed(p.prev, p.node) then
 				p.state = "cross"
+				setAnim(p.model, "")
 				moveTo(p, nodePos(p.node), now)
 			end
 		else
@@ -458,6 +484,7 @@ local function tick(now: number)
 			if state == "flee" and now > p.until_ then
 				p.humanoid.WalkSpeed = WALK_SPEED
 				p.state = "walk"
+				setAnim(p.model, "")
 				p.threat = nil
 			end
 			if flatDist < 2.5 then

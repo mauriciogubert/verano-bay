@@ -28,6 +28,9 @@ local specs: { Spec } = {
 	{ name = "Movement", tests = require("./Movement.spec") },
 	{ name = "Aim", tests = require("./Aim.spec") },
 	{ name = "Anim", tests = require("./Anim.spec") },
+	{ name = "NpcAnim", tests = require("./NpcAnim.spec") },
+	{ name = "CameraFeel", tests = require("./CameraFeel.spec") },
+	{ name = "Crumple", tests = require("./Crumple.spec") },
 }
 
 local passed, failed = 0, 0

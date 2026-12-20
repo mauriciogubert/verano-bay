@@ -1,16 +1,30 @@
 --!strict
 -- Hit-effect config (docs/plans/combat-movement.md, group C). Client visuals only.
 return {
-	blood = true, -- false turns every blood effect off
-	maxSplats = 40, -- ground splats alive at once (oldest removed first)
+	bloodEnabled = true, -- false turns every blood effect off
 	maxCubes = 120, -- blood cubes alive at once (oldest removed first)
 	fxRadius = 350, -- studs: ShotFx goes to players whose character is this close to the shot origin
 	maxHits = 8, -- hits per ShotFx payload
-	gravity = 60, -- studs/s^2 for blood cubes
-	cubeFadeSeconds = 1.2,
-	splatFadeSeconds = 6,
-	tracerSeconds = 0.08,
 	muzzleSeconds = 0.05,
 	feedSeconds = 2.5, -- one DOWNED line
 	feedLines = 3, -- DOWNED lines on screen at most
+
+	-- Blood: cubes thrown from a hit, flat puddles under it, squares on a wall behind it.
+	blood = {
+		cubes = 12,
+		cubeMin = 0.25,
+		cubeMax = 0.5,
+		life = 0.55,
+		puddles = 3,
+		puddleMin = 1.0,
+		puddleMax = 1.9,
+		puddleLife = 22,
+		maxPuddles = 60,
+		wallReach = 7,
+		wallSquares = 4,
+	},
+	muzzle = { bloom = 2.2, bloomTime = 0.05, smoke = 2, smokeTime = 0.28 },
+	tracer = { width = 0.07, time = 0.06 },
+	numbers = { pool = 24, rise = 2.2, time = 0.55 },
+	flash = { hit = 0.28, hitAlpha = 0.3, kill = 0.5, killAlpha = 0.5, hurt = 0.45, hurtAlpha = 0.4 },
 }

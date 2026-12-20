@@ -108,6 +108,8 @@ local Remotes: { [string]: RemoteDef } = {
 	},
 	-- ShotFx(shooterUserId, origin, hits): hits = { { pos: Vector3, kind: "flesh" | "world" | "none" } }.
 	ShotFx = { dir = "s2c", reliable = false },
+	-- HitFx(pos, damage, headshot, killed): to the shooter, one per bullet that hit a character or NPC.
+	HitFx = { dir = "s2c", reliable = false },
 	-- DownedFeed(victimName): sent to the attacker when their hit downs a player.
 	DownedFeed = { dir = "s2c", reliable = true },
 }

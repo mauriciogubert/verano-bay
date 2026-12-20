@@ -1131,6 +1131,9 @@ local function shoot(unit: Unit, s: Suspect, player: Player, now: number)
 		return
 	end
 	unit.lastShot = now
+	for _, member in unit.crew.out do
+		NpcRig.markShot(member.rig)
+	end
 	if rng:NextNumber() >= Police.hitChance then
 		return
 	end

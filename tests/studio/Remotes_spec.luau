@@ -25,5 +25,9 @@ return function(Shared: Instance): { [string]: () -> () }
 		["Ping takes one string of at most 32 chars"] = function()
 			expect.deepEq(Remotes.Ping.args, { { type = "string", maxLen = 32 } })
 		end,
+		["HitFx is an unreliable s2c remote"] = function()
+			expect.eq(Remotes.HitFx.dir, "s2c")
+			expect.eq(Remotes.HitFx.reliable, false)
+		end,
 	}
 end

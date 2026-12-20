@@ -146,16 +146,12 @@ Weapons.aim = {
 	swayMinSpeed = 0.5, -- studs/s below which there is no sway
 	recoilYawFraction = 0.3, -- yaw kick is up to this fraction of recoilDeg, either way
 	recoilDecay = 9, -- recoil falls off as exp(-recoilDecay * t)
-	fov = 50, -- right mouse / L2
-	scopeFov = 18, -- K7 only
-	offset = { x = 1.9, y = 0.45, z = 0 }, -- Humanoid.CameraOffset on foot (the shoulder camera is always on)
-	aimOffset = { x = 1.2, y = 0.5, z = 0 }, -- while aiming
-	-- The on-foot camera distance is locked: min and max zoom are the same.
-	minZoom = 5.5, -- studs, Player.CameraMinZoomDistance on foot
-	maxZoom = 5.5, -- studs, Player.CameraMaxZoomDistance on foot
+	scopeFov = 18, -- K7 only (the aim FOV otherwise comes from Config/Camera)
+	offset = { x = 2.3, y = 1.45, z = 0 }, -- Humanoid.CameraOffset on foot (the shoulder camera is always on)
+	aimOffset = { x = 2.0, y = 1.25, z = 0 }, -- while aiming
 	offsetEaseSeconds = 0.12, -- time constant of the low-camera Y ease
-	lowOffsetY = { Prone = -1.6, Slide = -1.0, Dive = -0.8 }, -- CameraOffset Y while the body is low
-	crosshairBase = 14, -- pixels
+	lowOffsetY = { Prone = -0.9, Slide = -0.2, Dive = 0.9, Crouch = 0.1 }, -- CameraOffset Y while the body is low
+	crosshairBase = 18, -- pixels
 }
 
 -- Heat from gunfire.

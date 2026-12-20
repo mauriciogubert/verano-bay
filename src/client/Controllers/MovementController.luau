@@ -7,8 +7,11 @@
 --     replicated root CFrame matches what everyone sees) + a LinearVelocity in Plane mode.
 --   Roll: the Humanoid stays upright; a short forward LinearVelocity (the spin is a pose).
 --   Vault / Mantle: the root follows an arc with every part non-colliding.
--- Keys: Shift or L3 sprint, C / LeftCtrl / B crouch, the normal jump key (JumpRequest).
--- Touch: SPRINT (toggle) and CROUCH buttons.
+--   Crouch: no physics at all. The Humanoid stays upright at crouch speed with jumping off;
+--     the lowered body is drawn by the animation system from LocalMove.
+-- Keys: Shift or L3 sprint, Q / R3 dive (a forward roll on the ground, a head-first dive in the air),
+--   C / LeftCtrl / B crouch and slide, the normal jump key (JumpRequest).
+-- Touch: SPRINT (toggle), DIVE and CROUCH buttons.
 -- Attributes: sets LocalMove (LocalPlayer); reads Aiming, Downed, Jailed, StunnedUntil.
 -- Never writes WalkSpeed while stunned, downed or seated, and never touches PlatformStand
 -- while Downed (HealthService's ragdoll owns it then).
@@ -30,6 +33,7 @@ type VaultPlan = {
 	dir: Vector3,
 	kind: string,
 	arc: number,
+	height: number, -- obstacle height above the floor
 }
 
 type Rig = {
@@ -62,7 +66,9 @@ local sprintToggle = false
 local syncTouch: (() -> ())? = nil
 local lastSeated = false
 local crouchFlag = false
+local diveFlag = false
 local jumpFlag = false
+local jumpHold = false -- true for the step after a jump press stood the player up from Crouch
 local lastJumpRequest = -math.huge
 
 local SEND_INTERVAL = 0.15 -- the server allows 8 MoveState/s (burst 12)
@@ -80,6 +86,8 @@ local currentSpeed = 0
 local rig: Rig? = nil
 local actionDir: Vector3 = -Vector3.zAxis
 local slideEntry = 0
+local rollEntry = 0
+local diveSpeed = 0
 local momentum = 0
 local vaultPlan: VaultPlan? = nil
 local pendingPlan: VaultPlan? = nil
@@ -107,7 +115,7 @@ local function isTilted(name: string): boolean
 end
 
 local function isUpright(name: string): boolean
-	return name == "Walk" or name == "Sprint" or name == "Roll"
+	return name == "Walk" or name == "Sprint" or name == "Roll" or name == "Crouch"
 end
 
 local function isBlocked(h: Humanoid): boolean
@@ -150,7 +158,12 @@ local function applyWalkSpeed()
 		end
 		return
 	end
-	if baseJumpHeight > 0 and h.JumpHeight == 0 then
+	-- A crouch cannot jump: JumpHeight is zeroed there and restored on every other state.
+	if machine.name == "Crouch" or jumpHold then
+		if h.JumpHeight ~= 0 then
+			h.JumpHeight = 0
+		end
+	elseif baseJumpHeight > 0 and h.JumpHeight == 0 then
 		h.JumpHeight = baseJumpHeight
 	end
 	if not isUpright(machine.name) then
@@ -159,6 +172,11 @@ local function applyWalkSpeed()
 	local speed = Config.walk
 	if machine.name == "Sprint" then
 		speed = Config.sprint
+	elseif machine.name == "Crouch" then
+		speed = Config.crouch.speed
+		if player:GetAttribute("Aiming") == true then
+			speed = math.min(speed, Config.aimWalk)
+		end
 	elseif player:GetAttribute("Aiming") == true then
 		speed = Config.aimWalk
 	end
@@ -357,13 +375,13 @@ local function scanVault(): (string, VaultPlan?)
 			if ground ~= nil then
 				local p1 = Vector3.new(landXZ.X, ground.Position.Y + rootToFloor, landXZ.Z)
 				local arc = math.max(1, topY + 2.5 - (p0.Y + p1.Y) / 2)
-				return "vault", { p0 = p0, p1 = p1, dir = dir, kind = "vault", arc = arc }
+				return "vault", { p0 = p0, p1 = p1, dir = dir, kind = "vault", arc = arc, height = height }
 			end
 		end
 	end
 	local onTop = wall.Position + dir * 1.2
 	local p1 = Vector3.new(onTop.X, topY + rootToFloor, onTop.Z)
-	return "mantle", { p0 = p0, p1 = p1, dir = dir, kind = "mantle", arc = 0 }
+	return "mantle", { p0 = p0, p1 = p1, dir = dir, kind = "mantle", arc = 0, height = height }
 end
 
 -- State enter / per-frame ----------------------------------------------------------------
@@ -392,14 +410,26 @@ local function enterState(from: string, to: string)
 		setTarget(actionDir, SLIDE_PITCH)
 		setPlanar(actionDir, slideEntry)
 	elseif to == "Dive" then
-		if from ~= "Slide" then
-			actionDir = flatUnit(vel) or look
+		local vertical = Config.dive.up
+		if machine.diveKind == "air" then
+			actionDir = flatUnit(h.MoveDirection) or flatUnit(vel) or look
+			diveSpeed = math.max(currentSpeed, Config.dive.airForward)
+			if vel.Y >= -Config.dive.keepFallSpeed then
+				vertical = math.min(vel.Y + Config.dive.airUp, Config.dive.airMaxUp)
+			else
+				vertical = vel.Y
+			end
+		else
+			if from ~= "Slide" then
+				actionDir = flatUnit(vel) or look
+			end
+			diveSpeed = Config.dive.forward
 		end
 		setPlatformStand()
 		buildRig(true)
 		setTarget(actionDir, DIVE_PITCH)
-		setPlanar(actionDir, Config.dive.forward)
-		r.AssemblyLinearVelocity = actionDir * Config.dive.forward + Vector3.new(0, Config.dive.up, 0)
+		setPlanar(actionDir, diveSpeed)
+		r.AssemblyLinearVelocity = actionDir * diveSpeed + Vector3.new(0, vertical, 0)
 	elseif to == "Prone" then
 		momentum = if from == "Dive" then math.min(currentSpeed, 30) else 0
 		if from ~= "Dive" then
@@ -410,8 +440,9 @@ local function enterState(from: string, to: string)
 		setTarget(cameraYawDir(), PRONE_PITCH)
 	elseif to == "Roll" then
 		actionDir = flatUnit(h.MoveDirection) or flatUnit(vel) or look
+		rollEntry = math.max(currentSpeed, Config.roll.speed)
 		buildRig(false)
-		setPlanar(actionDir, Config.roll.speed)
+		setPlanar(actionDir, rollEntry)
 	elseif to == "Vault" then
 		local plan = pendingPlan
 		pendingPlan = nil
@@ -445,7 +476,7 @@ local function updateState(dt: number)
 		local t = math.clamp(machine.timer / Config.slide.duration, 0, 1)
 		setPlanar(actionDir, slideEntry + (Config.slide.endSpeed - slideEntry) * t)
 	elseif name == "Dive" then
-		setPlanar(actionDir, Config.dive.forward)
+		setPlanar(actionDir, diveSpeed)
 	elseif name == "Prone" then
 		local facing = cameraYawDir()
 		if machine.standing then
@@ -464,7 +495,7 @@ local function updateState(dt: number)
 		end
 	elseif name == "Roll" then
 		local t = math.clamp(machine.timer / Config.roll.duration, 0, 1)
-		setPlanar(actionDir, Config.roll.speed * (1 - 0.4 * t))
+		setPlanar(actionDir, rollEntry * (1 - (1 - Config.roll.carry) * t))
 	elseif name == "Vault" then
 		local plan = vaultPlan
 		if plan == nil then
@@ -549,20 +580,28 @@ local function onPreSimulation(dt: number)
 	local input: Logic.Input = {
 		sprint = sprintKey or sprintToggle,
 		crouchPressed = crouchFlag,
+		divePressed = diveFlag,
 		jumpPressed = jumpFlag,
 		moving = h.MoveDirection.Magnitude > 0.1,
 		aiming = player:GetAttribute("Aiming") == true,
 	}
 	crouchFlag = false
+	diveFlag = false
 	jumpFlag = false
+	-- The press that stands the player up must not also jump: keep JumpHeight at 0 through this step.
+	jumpHold = machine.name == "Crouch" and input.jumpPressed
 
 	local vaultKind = "none"
+	local vaultHeight = 0
 	pendingPlan = nil
 	local canScan = input.jumpPressed and not blocked and grounded
 	if canScan and (machine.name == "Walk" or machine.name == "Sprint") then
 		local kind, plan = scanVault()
 		vaultKind = kind
 		pendingPlan = plan
+		if plan then
+			vaultHeight = plan.height
+		end
 	end
 
 	if blocked and sprintToggle then
@@ -575,6 +614,7 @@ local function onPreSimulation(dt: number)
 		speed = speed,
 		fallSpeed = fall,
 		vault = vaultKind,
+		vaultHeight = vaultHeight,
 		blocked = blocked,
 	}
 	local _, events = Logic.step(machine, input, sensors, dt)
@@ -630,7 +670,9 @@ local function detach()
 	sprintToggle = false
 	refreshSprintButton()
 	crouchFlag = false
+	diveFlag = false
 	jumpFlag = false
+	jumpHold = false
 	character = nil
 	humanoid = nil
 	root = nil
@@ -706,6 +748,7 @@ local function buildTouchGui()
 	-- Bottom-right, above the default jump button and left of the weapon buttons.
 	local sprint = makeButton(gui, "Sprint", "SPRINT", UDim2.new(1, -250, 1, -210))
 	local crouch = makeButton(gui, "Crouch", "CROUCH", UDim2.new(1, -250, 1, -130))
+	local dive = makeButton(gui, "Dive", "DIVE", UDim2.new(1, -250, 1, -200))
 	sprintButton = sprint
 	sprint.Activated:Connect(function()
 		sprintToggle = not sprintToggle
@@ -714,11 +757,15 @@ local function buildTouchGui()
 	crouch.Activated:Connect(function()
 		crouchFlag = true
 	end)
+	dive.Activated:Connect(function()
+		diveFlag = true
+	end)
 	local function sync()
 		-- Hidden while seated: the car's own touch pedals sit in the same corner.
 		local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch and not lastSeated
 		sprint.Visible = touch
 		crouch.Visible = touch
+		dive.Visible = touch
 	end
 	syncTouch = sync
 	sync()
@@ -734,6 +781,7 @@ local function setup()
 	local sprintAction = bindAction(context, "Sprint", { Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3 })
 	local crouchAction = bindAction(context, "Crouch", { Enum.KeyCode.C, Enum.KeyCode.LeftControl })
 	local padAction = bindAction(context, "CrouchPad", { Enum.KeyCode.ButtonB })
+	local diveAction = bindAction(context, "Dive", { Enum.KeyCode.Q, Enum.KeyCode.ButtonR3 })
 	context.Parent = player
 
 	sprintAction.Pressed:Connect(function()
@@ -744,6 +792,9 @@ local function setup()
 	end)
 	crouchAction.Pressed:Connect(function()
 		crouchFlag = true
+	end)
+	diveAction.Pressed:Connect(function()
+		diveFlag = true
 	end)
 	padAction.Pressed:Connect(function()
 		-- B backs out of a menu instead: a menu that hid itself this frame still counts as open.

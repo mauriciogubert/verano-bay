@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage.Shared
 local Vehicles = require(Shared.Config.Vehicles)
 local VehicleMath = require(Shared.Logic.VehicleMath)
 local Graybox = require(Shared.Vehicles.Graybox)
+local Crumple = require(Shared.Vehicles.Crumple)
 local Chassis = require(Shared.Vehicles.Chassis)
 local Net = require(Shared.Net.Net)
 local Traffic = require(Shared.Config.Traffic)
@@ -56,7 +57,7 @@ type CarRecord = {
 	spawnedAt: number,
 	lastVelocity: Vector3,
 	history: { { t: number, v: Vector3 } },
-	pendingHit: { at: number, before: Vector3, peak: number }?,
+	pendingHit: { at: number, before: Vector3, peak: number, peakDelta: Vector3, cframe: CFrame }?,
 	lastHitAt: number,
 	idleSince: number?,
 	flippedSince: number?,
@@ -361,6 +362,21 @@ function VehicleService:Repair(model: Model)
 		return
 	end
 	model:SetAttribute("Health", record.spec.health)
+	model:SetAttribute("Crumple", nil)
+end
+
+-- Adds a dent: localDir points from the car's centre toward where it was hit, in the car's own space.
+-- The state is stored as the "Crumple" attribute; every client bends the body from it.
+function VehicleService:Crumple(model: Model, localDir: Vector3, severity: number)
+	if cars[model] == nil or severity <= 0 or localDir.Magnitude < 0.001 then
+		return
+	end
+	local current = Crumple.decode(model:GetAttribute("Crumple"))
+	local dir = localDir.Unit
+	local text = Crumple.encode(Crumple.add(current, { X = dir.X, Y = dir.Y, Z = dir.Z }, severity))
+	if text ~= model:GetAttribute("Crumple") then
+		model:SetAttribute("Crumple", text)
+	end
 end
 
 local function flatDelta(a: Vector3, b: Vector3): number
@@ -370,7 +386,7 @@ end
 
 -- Score a finished hit. If another car is within touching distance it was a car-to-car
 -- crash; otherwise the car hit the world (infinite mass, ratio capped at 2).
-local function scoreHit(record: CarRecord, records: { CarRecord }, dvFlat: number)
+local function scoreHit(record: CarRecord, records: { CarRecord }, dvFlat: number, peakDelta: Vector3, cframe: CFrame)
 	local ownMass = record.chassis.root.AssemblyMass
 	local otherMass = math.huge
 	local relativeSpeed = dvFlat
@@ -386,13 +402,22 @@ local function scoreHit(record: CarRecord, records: { CarRecord }, dvFlat: numbe
 			end
 		end
 	end
+	local driver = driverOf(record)
+	if driver and driver:GetAttribute("Passive") == true then
+		return -- passive mode: crashes don't damage or dent your car (GAME_PROMPT 7.12)
+	end
+	-- Dents come sooner than damage: crumple even when collisionDamage is 0.
+	-- The pose is the car's at the peak change, not 0.3 s later after it may have spun.
+	local flat = Vector3.new(-peakDelta.X, 0, -peakDelta.Z)
+	if cframe.UpVector.Y < 0.5 then
+		VehicleService:Crumple(record.model, Vector3.new(0, 1, 0), Crumple.severity(relativeSpeed))
+	elseif flat.Magnitude >= 0.001 then
+		local localDir = cframe:VectorToObjectSpace(flat.Unit)
+		VehicleService:Crumple(record.model, localDir, Crumple.severity(relativeSpeed))
+	end
 	local damage = VehicleMath.collisionDamage(relativeSpeed, ownMass, otherMass)
 	if damage > 0 then
 		local what = if otherMass == math.huge then "hit world" else "hit car"
-		local driver = driverOf(record)
-		if driver and driver:GetAttribute("Passive") == true then
-			return -- passive mode: crashes don't damage your car (GAME_PROMPT 7.12)
-		end
 		VehicleService:Damage(record.model, damage, `{what} at {math.round(relativeSpeed)} studs/s`)
 	end
 end
@@ -419,13 +444,18 @@ local function checkImpacts(now: number)
 		end
 		local pending = record.pendingHit
 		if pending then
-			pending.peak = math.max(pending.peak, flatDelta(v, pending.before))
+			local delta = flatDelta(v, pending.before)
+			if delta > pending.peak then
+				pending.peak = delta
+				pending.peakDelta = v - pending.before
+				pending.cframe = record.chassis.root.CFrame
+			end
 			if now - pending.at >= IMPACT_SETTLE then
 				record.pendingHit = nil
 				record.lastHitAt = now
 				table.clear(history)
 				table.insert(history, { t = now, v = v })
-				scoreHit(record, records, pending.peak)
+				scoreHit(record, records, pending.peak, pending.peakDelta, pending.cframe)
 			end
 		elseif now - record.lastHitAt > IMPACT_COOLDOWN and now - record.spawnedAt > SPAWN_GRACE then
 			-- Largest horizontal change against any sample in the window; the sample it
@@ -438,7 +468,13 @@ local function checkImpacts(now: number)
 				end
 			end
 			if dvFlat > IMPACT_DV then
-				record.pendingHit = { at = now, before = before, peak = dvFlat }
+				record.pendingHit = {
+					at = now,
+					before = before,
+					peak = dvFlat,
+					peakDelta = v - before,
+					cframe = record.chassis.root.CFrame,
+				}
 			end
 		end
 		record.lastVelocity = v

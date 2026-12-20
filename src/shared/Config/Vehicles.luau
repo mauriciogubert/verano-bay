@@ -35,7 +35,7 @@ export type VehicleSpec = {
 	wheelInset: number, -- wheel centers sit this far in from the body sides
 	wheelRadius: number,
 	color: Color3, -- graybox paint
-	asset: string, -- name under ReplicatedStorage.Assets.Vehicles ("" = graybox)
+	asset: string, -- skin name under ReplicatedStorage.Assets.Vehicles ("" or missing = graybox body)
 }
 
 local function curve(peak: number): { TorquePoint }
@@ -75,7 +75,7 @@ local Vehicles: { [string]: VehicleSpec } = {
 		wheelInset = 0.55,
 		wheelRadius = 1.1,
 		color = Color3.fromRGB(70, 140, 200),
-		asset = "",
+		asset = "KaitoMino",
 	},
 	HaldenBrawler = {
 		id = "HaldenBrawler",
@@ -103,7 +103,7 @@ local Vehicles: { [string]: VehicleSpec } = {
 		wheelInset = 0.55,
 		wheelRadius = 1.25,
 		color = Color3.fromRGB(190, 50, 40),
-		asset = "",
+		asset = "HaldenBrawler",
 	},
 	HaldenSentinel = {
 		id = "HaldenSentinel",
@@ -131,7 +131,7 @@ local Vehicles: { [string]: VehicleSpec } = {
 		wheelInset = 0.55,
 		wheelRadius = 1.2,
 		color = Color3.fromRGB(235, 235, 235),
-		asset = "",
+		asset = "HaldenSentinel",
 	},
 	BrandtArlo = {
 		id = "BrandtArlo",
@@ -159,7 +159,7 @@ local Vehicles: { [string]: VehicleSpec } = {
 		wheelInset = 0.55,
 		wheelRadius = 1.15,
 		color = Color3.fromRGB(110, 115, 125),
-		asset = "",
+		asset = "BrandtArlo",
 	},
 	HaldenHauler = {
 		id = "HaldenHauler",
@@ -187,7 +187,7 @@ local Vehicles: { [string]: VehicleSpec } = {
 		wheelInset = 0.6,
 		wheelRadius = 1.4,
 		color = Color3.fromRGB(60, 80, 60),
-		asset = "",
+		asset = "HaldenHauler",
 	},
 	BrandtKestrel = {
 		id = "BrandtKestrel",
@@ -215,7 +215,7 @@ local Vehicles: { [string]: VehicleSpec } = {
 		wheelInset = 0.6,
 		wheelRadius = 1.45,
 		color = Color3.fromRGB(40, 45, 55),
-		asset = "",
+		asset = "BrandtKestrel",
 	},
 	VeranoTransitBus = {
 		id = "VeranoTransitBus",

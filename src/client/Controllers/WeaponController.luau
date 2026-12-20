@@ -4,13 +4,15 @@
 -- (muzzle flash, tracer, blood, hit marker) and sends FireWeapon; the server re-casts and applies
 -- the damage.
 --   Fire: left mouse, R2, or the touch FIRE button. Reload: R, X, or the touch button.
---   Aim: right mouse or L2 tightens the shot (FOV 50); the K7 rifle gets a scope (FOV 18).
+--   Aim: right mouse or L2 tightens the shot (CameraFeelController narrows the FOV); the K7 rifle gets a scope.
 --   Camera: with a gun out (and not seated) the camera sits over the shoulder, the mouse is
 --   locked, the character faces the camera yaw, and the crosshair is drawn where the barrel
 --   really points. The barrel springs toward the camera ray's hit point and carries sway and recoil.
 --   Touch: the target gets a 6 degree aim assist. Mouse and gamepad: no assist.
--- Player attributes written here (client only): LocalAimPitch (barrel pitch, radians), Aiming
--- (boolean) and LocalShotAt (os.clock of the last shot, read by AnimController).
+-- Player attributes written here (client only): LocalAimPitch (barrel pitch, radians), LocalAimYaw (barrel yaw
+-- minus camera yaw, radians), Aiming and Scoped (booleans) and LocalShotAt (os.clock of the last shot, read by
+-- AnimController).
+-- CameraFeelController owns the camera FieldOfView and the zoom distance.
 
 local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
@@ -23,6 +25,8 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage.Shared.Config.Weapons)
 local Logic = require(ReplicatedStorage.Shared.Logic.Weapons)
 local Aim = require(ReplicatedStorage.Shared.Logic.Aim)
+local CameraConfig = require(ReplicatedStorage.Shared.Config.Camera)
+local CameraFeel = require(ReplicatedStorage.Shared.Logic.CameraFeel)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Tracer = require(ReplicatedStorage.Shared.Fx.Tracer)
 local Muzzle = require(ReplicatedStorage.Shared.Fx.Muzzle)
@@ -32,9 +36,12 @@ local ASSIST_DEGREES = 6
 local SCOPE_WEAPON = "K7"
 local AIM_SEND_INTERVAL = 0.1 -- seconds; at most 10 AimPitch messages a second
 local AIM_SEND_DELTA = 0.02 -- radians
-local FOV_SPEED = 14
 local OFFSET_SPEED = 12
 local SWAY_SPEED = 6
+local RETICLE_MAX = 96 -- pixels, the widest the ring grows
+local RETICLE_MOVE = 42 -- pixels added at RETICLE_FULL_SPEED
+local RETICLE_FULL_SPEED = 25 -- studs/s
+local RETICLE_TARGET = Color3.fromRGB(170, 30, 30) -- ring colour over a body
 -- MovementController's AlignOrientation owns the body in these states.
 local BODY_OWNED: { [string]: boolean } = { Slide = true, Dive = true, Prone = true, Vault = true }
 
@@ -49,8 +56,6 @@ local reloadingUntil = 0
 local lastShot = -math.huge
 local firing = false
 local aiming = false
-local normalFov = 70
-local fovCustom = false -- we have moved the camera's FieldOfView
 
 -- Aim state (alive only while a gun is out).
 local camActive = false
@@ -58,12 +63,13 @@ local gunActive = false -- the barrel, crosshair and aim attributes are live (a 
 local camHumanoid: Humanoid? = nil
 local prevAutoRotate = true
 local prevMouseIcon = true
-local savedZoomMax: number? = nil
-local savedZoomMin: number? = nil
 local spring: Aim.Spring? = nil
 local recoil = Aim.newRecoil()
 local swayAmp = 0
 local barrelDir: Vector3? = nil
+local bodyYaw: number? = nil -- the eased facing of the body, radians; nil while the body is not ours
+local lastYawAttr = 0
+local lastScoped = false
 local lastAimSent = 0
 local lastAimSentAt = -math.huge
 local lastPitchAttr = 0
@@ -78,6 +84,7 @@ local gui: ScreenGui -- crosshair, scope and hit marker; ignores insets so it li
 local controlsGui: ScreenGui -- ammo label and touch buttons; default safe insets
 local ammoLabel: TextLabel
 local crosshair: Frame
+local crosshairRing: UIStroke
 local scope: Frame
 local scopeTop: Frame
 local scopeBottom: Frame
@@ -116,6 +123,11 @@ local function refreshHud()
 	local d = def
 	local show = tool ~= nil and d ~= nil
 	hudShown = show
+	local scopedNow = isScoped()
+	if scopedNow ~= lastScoped then
+		lastScoped = scopedNow
+		player:SetAttribute("Scoped", scopedNow)
+	end
 	ammoLabel.Visible = show
 	crosshair.Visible = show and gunActive and not isScoped()
 	scope.Visible = show and gunActive and isScoped()
@@ -231,22 +243,21 @@ local function sendAimPitch(pitch: number)
 	Net.fireServer("AimPitch", math.clamp(pitch, -1.6, 1.6))
 end
 
--- Puts the gun state back: FOV, barrel spring, aim attributes, crosshair and scope.
+-- Puts the gun state back: barrel spring, aim attributes, crosshair and scope.
 local function releaseGun()
 	if not gunActive then
 		return
 	end
 	gunActive = false
-	local camera = Workspace.CurrentCamera
-	if fovCustom and camera then
-		camera.FieldOfView = normalFov
-	end
-	fovCustom = false
 	spring = nil
 	barrelDir = nil
 	swayAmp = 0
 	recoil = Aim.newRecoil()
 	player:SetAttribute("LocalAimPitch", nil)
+	player:SetAttribute("LocalAimYaw", nil)
+	lastYawAttr = 0
+	player:SetAttribute("Scoped", nil)
+	lastScoped = false
 	player:SetAttribute("Aiming", false)
 	lastPitchAttr = 0
 	if lastAimSent ~= 0 then
@@ -269,12 +280,7 @@ local function releaseCamera()
 		humanoid.CameraOffset = Vector3.zero
 		humanoid.AutoRotate = prevAutoRotate
 	end
-	if savedZoomMax and savedZoomMin then
-		player.CameraMaxZoomDistance = savedZoomMax
-		player.CameraMinZoomDistance = savedZoomMin
-	end
-	savedZoomMax = nil
-	savedZoomMin = nil
+	bodyYaw = nil
 	if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
@@ -330,15 +336,11 @@ local function update(dt: number)
 		camHumanoid = humanoid
 		prevAutoRotate = humanoid.AutoRotate
 		prevMouseIcon = UserInputService.MouseIconEnabled
-		savedZoomMax = player.CameraMaxZoomDistance
-		savedZoomMin = player.CameraMinZoomDistance
 	end
 	local armed = tool ~= nil and d ~= nil
 	if armed and not gunActive then
 		gunActive = true
-		if not fovCustom then
-			normalFov = camera.FieldOfView
-		end
+		lastYawAttr = math.huge -- force the first LocalAimYaw write
 		refreshHud()
 	end
 
@@ -352,12 +354,6 @@ local function update(dt: number)
 	local nextY = current.Y + ((lowY or offset.y) - current.Y) * easeY
 	local nextXZ = current:Lerp(Vector3.new(offset.x, current.Y, offset.z), math.min(1, dt * OFFSET_SPEED))
 	humanoid.CameraOffset = Vector3.new(nextXZ.X, nextY, nextXZ.Z)
-	if player.CameraMaxZoomDistance ~= cfg.maxZoom then
-		player.CameraMaxZoomDistance = cfg.maxZoom
-	end
-	if player.CameraMinZoomDistance ~= cfg.minZoom then
-		player.CameraMinZoomDistance = cfg.minZoom
-	end
 	if isMouse() and UserInputService:GetFocusedTextBox() == nil and not GuiService.MenuIsOpen and not panelOpen() then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 		UserInputService.MouseIconEnabled = false
@@ -367,29 +363,26 @@ local function update(dt: number)
 		end
 		UserInputService.MouseIconEnabled = prevMouseIcon
 	end
-	local aimingNow = aiming and armed
-	local fovTarget = if aimingNow then (if isScoped() then cfg.scopeFov else cfg.fov) else normalFov
-	if aimingNow or fovCustom then
-		local fov = camera.FieldOfView
-		if not aimingNow and math.abs(fovTarget - fov) < 0.1 then
-			camera.FieldOfView = normalFov
-			fovCustom = false
-		else
-			fovCustom = true
-			camera.FieldOfView = fov + (fovTarget - fov) * math.min(1, dt * FOV_SPEED)
-		end
-	end
 
-	-- The body faces the camera yaw, unless MovementController's AlignOrientation owns it.
+	-- The body eases toward the camera yaw (never more than bodyYawMaxLag behind), unless MovementController's
+	-- AlignOrientation owns it.
 	local move = player:GetAttribute("LocalMove")
 	humanoid.AutoRotate = false
 	if not (type(move) == "string" and BODY_OWNED[move]) and not humanoid.PlatformStand then
 		local look = camera.CFrame.LookVector
-		local yaw = math.atan2(-look.X, -look.Z)
+		local camYaw = math.atan2(-look.X, -look.Z)
 		local forward = root.CFrame.LookVector
-		if math.abs(Aim.angleDiff(math.atan2(-forward.X, -forward.Z), yaw)) > 0.005 then
-			root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0)
+		local rootYaw = math.atan2(-forward.X, -forward.Z)
+		local lag = Aim.angleDiff(bodyYaw or rootYaw, camYaw) -- positive: the body is right of the camera
+		local maxLag = math.rad(CameraConfig.bodyYawMaxLag)
+		lag = math.clamp(CameraFeel.damp(lag, 0, dt, CameraConfig.bodyYawTau), -maxLag, maxLag)
+		local nextYaw = camYaw - lag
+		bodyYaw = nextYaw
+		if math.abs(Aim.angleDiff(rootYaw, nextYaw)) > 0.005 then
+			root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, nextYaw, 0)
 		end
+	else
+		bodyYaw = nil
 	end
 
 	if not armed or tool == nil or d == nil then
@@ -430,6 +423,13 @@ local function update(dt: number)
 		lastPitchAttr = pitch
 		player:SetAttribute("LocalAimPitch", math.round(pitch * 100) / 100)
 	end
+	-- Barrel yaw minus camera yaw. Yaw is atan2(-x, -z), so a larger yaw points further left: positive = barrel
+	-- left of the camera (Aim.angleDiff(from, to) is to - from).
+	local aimYaw = Aim.angleDiff(math.atan2(-camLook.X, -camLook.Z), yaw)
+	if math.abs(aimYaw - lastYawAttr) > 0.005 then
+		lastYawAttr = aimYaw
+		player:SetAttribute("LocalAimYaw", math.round(aimYaw * 100) / 100)
+	end
 	player:SetAttribute("Aiming", aiming)
 	if os.clock() - lastAimSentAt >= AIM_SEND_INTERVAL and math.abs(pitch - lastAimSent) > AIM_SEND_DELTA then
 		sendAimPitch(pitch)
@@ -447,7 +447,9 @@ local function update(dt: number)
 	local scoped = isScoped()
 	if screen.Z > 0 and hudShown and not scoped then
 		local pixelsPerDegree = viewport.Y / camera.FieldOfView
-		local size = math.min(80, Aim.crosshairSize(cfg.crosshairBase, pixelsPerDegree, swayAmp, recoil.pitch))
+		local spread = Aim.crosshairSize(cfg.crosshairBase, pixelsPerDegree, swayAmp, recoil.pitch)
+		local size = math.min(RETICLE_MAX, spread + RETICLE_MOVE * math.clamp(speed / RETICLE_FULL_SPEED, 0, 1))
+		crosshairRing.Color = if hit and isFlesh(hit.Instance) then RETICLE_TARGET else Color3.new(1, 1, 1)
 		crosshair.Position = UDim2.fromOffset(screen.X, screen.Y)
 		crosshair.Size = UDim2.fromOffset(size, size)
 		crosshair.Visible = true
@@ -536,12 +538,7 @@ local function shoot()
 end
 
 local function setAiming(on: boolean)
-	local was = aiming
 	aiming = on and equipped ~= nil
-	local camera = Workspace.CurrentCamera
-	if aiming and not was and not fovCustom and camera then
-		normalFov = camera.FieldOfView
-	end
 	player:SetAttribute("Aiming", aiming)
 	refreshHud()
 end
@@ -703,7 +700,7 @@ local function buildGui()
 
 	buildScope()
 
-	-- A small ring with a centre dot; PlayerGui-space position and size are set every frame.
+	-- A thin hollow ring; PlayerGui-space position and size are set every frame.
 	crosshair = Instance.new("Frame")
 	crosshair.Name = "Crosshair"
 	crosshair.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -715,19 +712,10 @@ local function buildGui()
 	local cc = Instance.new("UICorner")
 	cc.CornerRadius = UDim.new(0.5, 0)
 	cc.Parent = crosshair
-	local ring = Instance.new("UIStroke")
-	ring.Thickness = 2
-	ring.Color = Color3.new(1, 1, 1)
-	ring.Parent = crosshair
-	local dot = Instance.new("Frame")
-	dot.Name = "Dot"
-	dot.AnchorPoint = Vector2.new(0.5, 0.5)
-	dot.Position = UDim2.fromScale(0.5, 0.5)
-	dot.Size = UDim2.fromOffset(3, 3)
-	dot.BackgroundColor3 = Color3.new(1, 1, 1)
-	dot.BorderSizePixel = 0
-	dot.ZIndex = 2
-	dot.Parent = crosshair
+	crosshairRing = Instance.new("UIStroke")
+	crosshairRing.Thickness = 1.5
+	crosshairRing.Color = Color3.new(1, 1, 1)
+	crosshairRing.Parent = crosshair
 	crosshair.Visible = false
 	crosshair.Parent = gui
 

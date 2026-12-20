@@ -67,7 +67,7 @@ local function onShotFx(shooterUserId: any, origin: any, hits: any)
 		if typeof(pos) == "Vector3" then
 			Tracer.draw(from, pos)
 			if hit.kind == "flesh" then
-				Blood.burst(pos, (origin - pos).Unit + Vector3.new(0, 0.3, 0))
+				Blood.burst(pos, (origin - pos).Unit + Vector3.new(0, 0.3, 0), pos - origin)
 			end
 		end
 	end
