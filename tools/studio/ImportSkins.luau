@@ -3,7 +3,9 @@
 -- ReplicatedStorage.Assets.Vehicles (see src/shared/Vehicles/Skins.luau). Insert the models into
 -- ServerStorage.Staging (Toolbox or insert_asset), name them as in SOURCES, then run from the Edit command bar:
 --   require(game.ServerStorage.Tools.ImportSkins).run()
--- and save the place. Each model is:
+-- and save the place. To re-apply only the brand-mark rules (DEBADGE) to the skins already imported:
+--   require(game.ServerStorage.Tools.ImportSkins).debadgeAll()
+-- Each model is:
 --   * stripped of scripts, sounds, seats, joints, constraints, values, prompts, GUIs (licence plates), particles,
 --     lights, invisible parts and every real brand mark: anything named like a plate, logo, badge or emblem,
 --     every Decal and Texture, and the small parts that carried one (emblem pieces)
@@ -38,6 +40,69 @@ ImportSkins.GUN_SOURCES = {
 	G_Carbine = { asset = "K7", from = 10117965159 }, -- a carbine
 	G_Stun = { asset = "STUN", from = 5592452077, flipUp = true }, -- a stun gun (the guess lands upside down)
 }
+
+-- Brand marks the name and decal rules cannot see, per vehicle asset.
+--   drop:   mesh ids of parts that are nothing but a mark (an emblem, lettering)
+--   covers: plain plates over marks modelled into a bigger mesh. Positions are in skin space (pivot on the
+--           ground between the axles, facing -Z) at the skin's stored scale; tilt is degrees about X. A plate
+--           with paint = true takes the body colour. `on` is the mesh id of the part that carries the mark:
+--           CrumpleController moves the plate with that part, so a wreck never shows the mark.
+type Cover = {
+	pos: Vector3,
+	size: Vector3,
+	tilt: number?,
+	color: Color3?,
+	material: Enum.Material?,
+	paint: boolean?,
+	on: string?,
+}
+local GREY = Color3.fromRGB(163, 162, 165)
+ImportSkins.DEBADGE = {
+	BrandtArlo = {
+		drop = { "696507301" }, -- lettering on the hatch
+		covers = {
+			-- oval on the grille
+			{ pos = Vector3.new(0, 2.5, -7.95), size = Vector3.new(0.9, 0.36, 0.2), color = GREY, on = "696503399" },
+			-- oval on the hatch
+			{ pos = Vector3.new(0, 3.45, 7.55), size = Vector3.new(0.8, 0.4, 0.2), paint = true, on = "696507422" },
+		},
+	},
+	HaldenHauler = {
+		drop = { "3214984199", "3214971775" }, -- tailgate oval and lettering strip
+		covers = {
+			{ -- lettering across the grille
+				pos = Vector3.new(0, 4.28, -11.05),
+				size = Vector3.new(4.7, 0.7, 0.25),
+				color = Color3.fromRGB(50, 50, 50),
+				on = "3213866756",
+			},
+		},
+	},
+	BrandtKestrel = {
+		drop = {},
+		covers = {
+			{ -- round emblem on the grille post
+				pos = Vector3.new(0.09, 3.72, -9.52),
+				size = Vector3.new(0.5, 0.5, 0.08),
+				color = Color3.fromRGB(55, 60, 58),
+				material = Enum.Material.Metal,
+				on = "10352837291",
+			},
+		},
+	},
+	KaitoMino = {
+		drop = {},
+		covers = {
+			{ -- emblem on the hatch
+				pos = Vector3.new(0, 3.17, 7.86),
+				size = Vector3.new(0.5, 0.55, 0.08),
+				tilt = -13,
+				paint = true,
+				on = "6396916208",
+			},
+		},
+	},
+} :: { [string]: { drop: { string }, covers: { Cover } } }
 
 local JUNK_CLASSES = {
 	"LuaSourceContainer",
@@ -151,6 +216,71 @@ local function centerOf(inst: Instance): Vector3?
 		return inst:GetBoundingBox().Position
 	end
 	return nil
+end
+
+-- Applies ImportSkins.DEBADGE to a finished skin (pivot at the ground centre). Safe to run again.
+function ImportSkins.debadge(skin: Model, asset: string): string
+	local rule = ImportSkins.DEBADGE[asset]
+	if rule == nil then
+		return "no rule"
+	end
+	local dropped, paint = 0, nil :: Color3?
+	for _, inst in skin:GetDescendants() do
+		if inst.Parent == nil or not inst:IsA("BasePart") then
+			continue
+		end
+		if inst:GetAttribute("Cover") == true then
+			inst:Destroy()
+		elseif inst:IsA("MeshPart") and table.find(rule.drop, inst.MeshId:match("%d+") or "") ~= nil then
+			inst:Destroy()
+			dropped += 1
+		elseif inst:GetAttribute("Paint") == true then
+			paint = inst.Color
+		end
+	end
+	for index, cover in rule.covers do
+		local plate = Instance.new("Part")
+		plate.Name = "Cover"
+		plate.Anchored = true
+		plate.CanCollide = false
+		plate.CanQuery = false
+		plate.CanTouch = false
+		plate.Massless = true
+		plate.CastShadow = false
+		plate.TopSurface = Enum.SurfaceType.Smooth
+		plate.BottomSurface = Enum.SurfaceType.Smooth
+		plate.Size = cover.size
+		plate.Material = cover.material or Enum.Material.SmoothPlastic
+		plate.Color = if cover.paint then paint or GREY else cover.color or GREY
+		plate.CFrame = skin:GetPivot() * CFrame.new(cover.pos) * CFrame.Angles(math.rad(cover.tilt or 0), 0, 0)
+		plate:SetAttribute("Cover", true)
+		for _, inst in skin:GetDescendants() do
+			if cover.on ~= nil and inst:IsA("MeshPart") and inst.MeshId:match("%d+") == cover.on then
+				inst:SetAttribute("Marked", index)
+				plate:SetAttribute("On", index)
+			end
+		end
+		if cover.paint then
+			plate:SetAttribute("Paint", true)
+		end
+		plate.Parent = skin
+	end
+	return `dropped {dropped}, covered {#rule.covers}`
+end
+
+-- Runs debadge on every skin already in ReplicatedStorage.Assets.Vehicles.
+function ImportSkins.debadgeAll(): string
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local vehicles = if assets ~= nil then assets:FindFirstChild("Vehicles") else nil
+	assert(vehicles, "ReplicatedStorage.Assets.Vehicles is missing")
+	local report = {}
+	for _, skin in vehicles:GetChildren() do
+		if skin:IsA("Model") then
+			table.insert(report, `{skin.Name}: {ImportSkins.debadge(skin, skin.Name)}`)
+		end
+	end
+	table.sort(report)
+	return table.concat(report, "\n")
 end
 
 -- One staged model -> a skin, or an error string.
@@ -272,7 +402,8 @@ local function prepare(source: Model, def: { asset: string, from: number, paint:
 
 	model.Name = def.asset
 	model:SetAttribute("Wheelbase", wheelbase)
-	return model, `{parts} parts, wheelbase {math.round(wheelbase * 10) / 10}`
+	local marks = ImportSkins.debadge(model, def.asset)
+	return model, `{parts} parts, wheelbase {math.round(wheelbase * 10) / 10}, marks: {marks}`
 end
 
 -- Largest-eigenvalue axis of a symmetric 3x3 matrix (rows a, b, c) by power iteration, kept perpendicular to `off`.

@@ -47,4 +47,6 @@ Started 2026-12-20. Owner's instruction: rebuild cars (and guns) through Blender
 
 - src/shared/Vehicles/Crumple.luau (pure zone maths), src/client/Controllers/CrumpleController.luau, Skins.attach now uses Welds named SkinWeld, VehicleService works out the hit direction at the peak of the impact and stores the Crumple attribute ("front,rear,left,right,top", each 0 to 1), bullets dent where they hit.
 - Checked in a playtest by setting Crumple = "0.9,0,0.5,0,0" on a pickup: the nose crushed, the bumper hung, panels and a door came off. A real crash has not been driven yet.
-- Still open: badge removal in ImportSkins, real-car meshes cut into named sections (needs an approved upload folder and a way to bring models into Blender).
+- Badges: ImportSkins.DEBADGE drops the mesh parts that are only a mark (hatch lettering, tailgate oval and strip) and puts plain plates over marks modelled into bigger meshes (grille lettering, grille and hatch ovals, a grille emblem, a hatch emblem). Each plate names its host part; CrumpleController moves the plate with the host and the host never falls off, so a wreck does not show the mark. Applied to the six skins in the place with ImportSkins.debadgeAll() and checked by eye, also on a crashed car.
+- A real crash was driven: traffic cars sent into a wall at 25 to 47 studs/s got front dents of 0.32 to 0.69 and collision damage.
+- Still open: real-car meshes cut into named sections (needs an approved upload folder and a way to bring models into Blender).

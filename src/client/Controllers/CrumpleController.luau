@@ -45,6 +45,11 @@ type PartRec = {
 	reach: number, -- distance of the centre along the zone's outward axis
 	seed: number, -- stable per part, so every client bends it the same way
 	fallen: boolean, -- the debris copy has been made
+	isCover: boolean, -- a plain plate over a brand mark (tools/studio/ImportSkins)
+	host: PartRec?, -- for a cover: the part whose mark it hides
+	nowPos: Vector3, -- the last pose: centre in car space,
+	nowBend: CFrame, -- rotation added about that centre,
+	nowScale: Vector3, -- and scale applied per car axis
 }
 
 type CarRec = {
@@ -235,6 +240,25 @@ local function poseCar(rec: CarRec, s: Crumple.State, quiet: boolean)
 			if restExtent.Y > 0 then (y1 - y0) / restExtent.Y else 1,
 			if restExtent.Z > 0 then (z1 - z0) / restExtent.Z else 1
 		)
+		if p.isCover then
+			-- A cover stays on the mark it hides: it takes its host's move, bend and squash. Without a host it
+			-- sits at its own warped spot.
+			local host = p.host
+			local follow = CFrame.new(newCentre) * p.restRot
+			local plate = p.restSize
+			local hostLevel = peak
+			if host ~= nil then
+				local offset = (p.centre - host.centre) * host.nowScale
+				follow = CFrame.new(host.nowPos) * host.nowBend * CFrame.new(offset) * p.restRot
+				plate = scaledSize(p, host.nowScale, false)
+				if host.kind == "piece" then
+					hostLevel = level(s, host.zone)
+				end
+			end
+			local tint = if p.isPaint then p.restColor:Lerp(SCUFF_COLOR, 0.3 * hostLevel) else p.restColor
+			writePart(p, plate, follow, p.restTransparency, tint)
+			continue
+		end
 		local zoneLevel = if p.kind == "shell" then peak else level(s, p.zone)
 
 		local c0: CFrame
@@ -242,6 +266,7 @@ local function poseCar(rec: CarRec, s: Crumple.State, quiet: boolean)
 		if p.kind == "shell" then
 			size = scaledSize(p, scale, false)
 			c0 = CFrame.new(newCentre - p.centre) * p.restC0
+			p.nowPos, p.nowBend, p.nowScale = newCentre, CFrame.identity, scale
 		else
 			size = scaledSize(p, scale, true)
 			local sag = Vector3.new(0, 0, 0)
@@ -254,6 +279,12 @@ local function poseCar(rec: CarRec, s: Crumple.State, quiet: boolean)
 				math.rad(Crumple.jitter(p.seed, 3) * 18 * zoneLevel)
 			)
 			c0 = CFrame.new(newCentre + sag) * bend * p.restRot
+			p.nowPos, p.nowBend = newCentre + sag, bend
+			p.nowScale = Vector3.new(
+				if scale.X < 0.97 then scale.X else 1,
+				if scale.Y < 0.97 then scale.Y else 1,
+				if scale.Z < 0.97 then scale.Z else 1
+			)
 		end
 
 		local falling = p.kind == "piece" and p.falls and p.zone ~= "Core" and zoneLevel >= FALL_LEVEL
@@ -338,6 +369,11 @@ local function buildRecord(model: Model, root: BasePart, skin: Model): CarRec?
 			reach = 0,
 			seed = math.floor(centre.X * 37 + centre.Y * 53 + centre.Z * 71),
 			fallen = false,
+			isCover = inst:GetAttribute("Cover") == true,
+			host = nil,
+			nowPos = centre,
+			nowBend = CFrame.identity,
+			nowScale = Vector3.new(1, 1, 1),
 		})
 	end
 	if #parts == 0 then
@@ -361,7 +397,7 @@ local function buildRecord(model: Model, root: BasePart, skin: Model): CarRec?
 		else
 			p.zone = Crumple.zoneOf(p.centre.X, p.centre.Y, p.centre.Z, halfWidth, halfLength, yStart)
 		end
-		if p.kind == "piece" and p.zone ~= "Core" then
+		if p.kind == "piece" and p.zone ~= "Core" and not p.isCover then
 			p.reach = p.centre:Dot(outward(p.zone))
 			local list = byZone[p.zone] or {}
 			byZone[p.zone] = list
@@ -383,6 +419,44 @@ local function buildRecord(model: Model, root: BasePart, skin: Model): CarRec?
 			p.falls = (rank - 1) / #list < FALL_SHARE
 		end
 	end
+	-- Each cover finds the smallest part around it; that part never falls off, and covers are posed last.
+	local ordered: { PartRec } = {}
+	for _, p in parts do
+		if not p.isCover then
+			table.insert(ordered, p)
+		end
+	end
+	for _, p in parts do
+		if not p.isCover then
+			continue
+		end
+		local bestVolume = math.huge
+		local on = p.part:GetAttribute("On")
+		for _, other in ordered do
+			if other.isCover then
+				continue
+			end
+			if on ~= nil and other.part:GetAttribute("Marked") == on then
+				-- The importer named the host.
+				p.host = other
+				break
+			end
+			local d = p.centre - other.centre
+			local reachX, reachY, reachZ = other.half.X + 0.3, other.half.Y + 0.3, other.half.Z + 0.3
+			local volume = other.half.X * other.half.Y * other.half.Z
+			local inside = math.abs(d.X) <= reachX and math.abs(d.Y) <= reachY and math.abs(d.Z) <= reachZ
+			if inside and not other.isGlass and volume < bestVolume then
+				bestVolume = volume
+				p.host = other
+			end
+		end
+		local host = p.host
+		if host ~= nil then
+			host.falls = false
+		end
+		table.insert(ordered, p)
+	end
+	parts = ordered
 
 	local target = Crumple.decode(model:GetAttribute("Crumple"))
 	return {
