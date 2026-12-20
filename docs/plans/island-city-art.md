@@ -1,5 +1,7 @@
 # Island, city art pass and real-model guns and cars
 
+> The island terrain described here was replaced on 2026-12-20: see `island-natural.md`. The art pass (DressCity) stands.
+
 Requested 2026-12-20. The user's reference clip has two looks:
 - **The skyline at night:** dark glass towers with blue neon edges, lit window grids, roof crowns, beacons, a helipad.
 - **The waterfront by day:** a sunny Mediterranean town with cream and pastel stucco, terracotta roofs, awnings, balconies, palms and plazas.

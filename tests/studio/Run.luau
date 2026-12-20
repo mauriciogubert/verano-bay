@@ -36,6 +36,7 @@ local SPECS = {
 	"NpcAnim",
 	"CameraFeel",
 	"Crumple",
+	"Island",
 }
 
 return function(Shared: Instance): { passed: number, failed: number, lines: { string } }

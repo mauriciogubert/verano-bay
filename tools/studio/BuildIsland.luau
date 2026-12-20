@@ -1,59 +1,44 @@
 --!strict
--- Studio tool (docs/plans/island-city-art.md): puts Verano Bay on an island. Run from the Edit command bar after
--- GenerateGraybox, then save the place:
+-- Studio tool (docs/plans/island-natural.md): writes the island as terrain from tools/studio/IslandPlan. Run from
+-- the Edit command bar after GenerateGraybox, then save the place:
 --   require(game.ServerStorage.Tools.BuildIsland).build()
--- It removes Map.Ground (the grass tiles) and writes terrain:
---   * ocean: Water from y = -3 down to -26 over x +-6000, z +-5000, on a sand floor
---   * land: LeafyGrass with its surface at about y = -1 under every district, plus a margin (terrain smoothing
---     lifts a surface at 0 through the 0.05-high road parts, so it sits a little lower). It is LeafyGrass, not
---     Grass, because Grass grows decoration blades that stand up through the roads and pavements. Only the
---     headlands outside the districts (BLOBS) are Grass.
---   * beaches: sand terraces stepping down from the grass to below the water line
--- Harborside's west and south edges have no beach: the water comes right up to the quays and docks (where the
--- graybox had its flat Water parts, which this removes).
--- Running it again clears the terrain first, so it is safe to re-run.
+-- or in steps (each one yields often and can be repeated):
+--   local t = require(game.ServerStorage.Tools.BuildIsland)
+--   t.prepare()            -- clears the terrain, lays the ocean
+--   t.rows(1, t.rowCount())  -- writes the land, one row of 256-stud chunks at a time
+-- What it writes:
+--   * ocean: Water down to the sea floor over the whole plan box, on sand
+--   * the island: an irregular coast with bays, headlands and islets; beaches and cliffs; rolling ground, hills
+--     and mountains; flat ground under every district, the test track and the old town (the plan's pads), with a
+--     sheer quay where a pad meets the sea; a level bed under the coast roads
+--   * materials: Sand on the shore and the sea floor, LeafyGrass on and near the pads (Grass grows blades that
+--     stand up through road parts), Grass on open ground, Rock on steep slopes and peaks, Ground beside roads
 
 local Workspace = game:GetService("Workspace")
 
+local IslandPlan = require(script.Parent.IslandPlan)
+
 local BuildIsland = {}
 
-local WATER_TOP = -3
-local WATER_BOTTOM = -26
-local FLOOR_BOTTOM = -30
-local OCEAN_X = 6000
-local OCEAN_Z = 5000
-local TILE = 2000
-local LAND_TOP = -3 -- the smoothed surface ends up about 2 studs higher, at -1
+local CHUNK = 256 -- studs; 64 voxels
+local CELLS = CHUNK / 4
+local BOTTOM = -48
+local TILE = 2048
+-- Smooth terrain draws its surface half a voxel above the fill level written here, so columns are filled to 2 studs
+-- under the planned height. SKIN is how deep the surface material goes: rock any closer shows through as grey.
+local LIFT = 2
+local SKIN = 24
+local AIR = Enum.Material.Air
+local WATER = Enum.Material.Water
 
--- Land rectangles. quayWest / quaySouth keep a sheer edge (no beach) on that side.
-type Rect = { x0: number, x1: number, z0: number, z1: number, quayWest: boolean, quaySouth: boolean }
-
-local LAND: { Rect } = {
-	{ x0 = -2350, x1 = 3950, z0 = -1550, z1 = 1550, quayWest = false, quaySouth = false }, -- Downtown, connectors, Eastside, Lockup
-	{ x0 = -3216, x1 = -1900, z0 = -1236, z1 = 50, quayWest = true, quaySouth = true }, -- Harborside: quays at the dock pavement
-}
-
--- Coves and points that break up the straight coastline: { x, z, radius, land }.
-local BLOBS = {
-	{ 1200, 1650, 260, true },
-	{ -600, 1620, 200, true },
-	{ 3100, 1640, 220, true },
-	{ 4050, 300, 260, true },
-	{ 2400, -1650, 240, true },
-	{ -200, -1640, 220, true },
-	{ -1500, 1600, 150, false },
-	{ 3950, -1300, 220, false },
-	{ -1700, -1700, 200, true },
-}
-
-local function fill(terrain: Terrain, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, material: Enum.Material)
-	-- In tiles: one huge FillBlock is slow and can fail.
-	local x = x0
-	while x < x1 do
-		local xe = math.min(x + TILE, x1)
-		local z = z0
-		while z < z1 do
-			local ze = math.min(z + TILE, z1)
+local function fill(terrain: Terrain, y0: number, y1: number, material: Enum.Material)
+	local box = IslandPlan.BOX
+	local x = box.x0
+	while x < box.x1 do
+		local xe = math.min(x + TILE, box.x1)
+		local z = box.z0
+		while z < box.z1 do
+			local ze = math.min(z + TILE, box.z1)
 			terrain:FillBlock(
 				CFrame.new((x + xe) / 2, (y0 + y1) / 2, (z + ze) / 2),
 				Vector3.new(xe - x, y1 - y0, ze - z),
@@ -66,7 +51,7 @@ local function fill(terrain: Terrain, x0: number, x1: number, z0: number, z1: nu
 	end
 end
 
-function BuildIsland.build(): string
+function BuildIsland.prepare(): string
 	local terrain = Workspace.Terrain
 	local map = Workspace:FindFirstChild("Map")
 	local ground = if map ~= nil then map:FindFirstChild("Ground") else nil
@@ -82,52 +67,142 @@ function BuildIsland.build(): string
 		end
 	end
 	terrain:Clear()
-
-	-- Ocean and its floor.
-	fill(terrain, -OCEAN_X, OCEAN_X, -OCEAN_Z, OCEAN_Z, FLOOR_BOTTOM, WATER_BOTTOM, Enum.Material.Sand)
-	fill(terrain, -OCEAN_X, OCEAN_X, -OCEAN_Z, OCEAN_Z, WATER_BOTTOM, WATER_TOP, Enum.Material.Water)
-
-	-- Beaches: terraces from wide and deep to narrow and high, so each step sits on the last.
-	for k = 5, 1, -1 do
-		local out = 28 * k
-		local top = -3 * k
-		for _, r in LAND do
-			local west = if r.quayWest then 0 else out
-			local south = if r.quaySouth then 0 else out
-			fill(terrain, r.x0 - west, r.x1 + out, r.z0 - south, r.z1 + out, WATER_BOTTOM, top, Enum.Material.Sand)
-		end
-		for _, b in BLOBS do
-			if b[4] then
-				terrain:FillCylinder(CFrame.new(b[1], (WATER_BOTTOM + top) / 2, b[2]), top - WATER_BOTTOM, b[3] + out, Enum.Material.Sand)
-			end
-		end
-	end
-
-	-- Headlands first (Grass, with blades), then the land over them: leafy grass on top of rock.
-	for _, b in BLOBS do
-		if b[4] then
-			terrain:FillCylinder(CFrame.new(b[1], (LAND_TOP - 8) / 2, b[2]), LAND_TOP + 8, b[3], Enum.Material.Grass)
-		end
-	end
-	for _, r in LAND do
-		fill(terrain, r.x0, r.x1, r.z0, r.z1, WATER_BOTTOM, -8, Enum.Material.Rock)
-		fill(terrain, r.x0, r.x1, r.z0, r.z1, -8, LAND_TOP, Enum.Material.LeafyGrass)
-	end
-	for _, b in BLOBS do
-		if not b[4] then
-			-- A cove: water cut back into the land, with a sand rim.
-			terrain:FillCylinder(CFrame.new(b[1], (WATER_BOTTOM + LAND_TOP) / 2, b[2]), LAND_TOP - WATER_BOTTOM, b[3] + 40, Enum.Material.Sand)
-			terrain:FillCylinder(CFrame.new(b[1], (WATER_BOTTOM + WATER_TOP) / 2, b[2]), WATER_TOP - WATER_BOTTOM, b[3], Enum.Material.Water)
-			terrain:FillCylinder(CFrame.new(b[1], (WATER_TOP + 4) / 2, b[2]), 4 - WATER_TOP, b[3], Enum.Material.Air)
-		end
-	end
-
+	fill(terrain, BOTTOM, IslandPlan.SEA_FLOOR, Enum.Material.Sand)
+	fill(terrain, IslandPlan.SEA_FLOOR, IslandPlan.WATER_TOP, WATER)
 	terrain.WaterColor = Color3.fromRGB(28, 120, 150)
 	terrain.WaterTransparency = 0.35
 	terrain.WaterReflectance = 0.6
 	terrain.WaterWaveSize = 0.12
 	terrain.WaterWaveSpeed = 8
-	return "island built"
+	return "ocean laid"
+end
+
+function BuildIsland.rowCount(): number
+	return (IslandPlan.BOX.z1 - IslandPlan.BOX.z0) / CHUNK
+end
+
+-- Open sea with nothing to write: every probe is far out and far from a pad.
+local function openSea(x0: number, z0: number): boolean
+	for i = 0, 2 do
+		for j = 0, 2 do
+			local x, z = x0 + i * CHUNK / 2, z0 + j * CHUNK / 2
+			if IslandPlan.shore(x, z) > -330 or IslandPlan.padDistance(x, z) < 400 then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+local function surface(kind: string, h: number, slope: number, x: number, z: number): Enum.Material
+	if kind == "pad" then
+		return Enum.Material.LeafyGrass
+	elseif kind == "road" then
+		return Enum.Material.Ground
+	elseif kind == "sea" then
+		return Enum.Material.Sand
+	end
+	local pad = IslandPlan.padDistance(x, z)
+	if pad < 170 then
+		return Enum.Material.LeafyGrass
+	end
+	local rocky = 255 + 40 * math.noise(x / 300, 3.3, z / 300)
+	if slope > 1.05 or h > rocky then
+		return Enum.Material.Rock
+	end
+	if h < 3.2 and pad > 330 then
+		return Enum.Material.Sand
+	end
+	return Enum.Material.Grass
+end
+
+-- One 256-stud chunk. Returns true when it wrote something.
+local function chunk(terrain: Terrain, x0: number, z0: number): boolean
+	if openSea(x0, z0) then
+		return false
+	end
+	local heights = table.create(CELLS * CELLS, 0)
+	local kinds = table.create(CELLS * CELLS, "sea")
+	local top = -math.huge
+	for i = 1, CELLS do
+		local x = x0 + i * 4 - 2
+		for j = 1, CELLS do
+			local h, kind = IslandPlan.height(x, z0 + j * 4 - 2)
+			local at = (i - 1) * CELLS + j
+			heights[at] = h
+			kinds[at] = kind
+			top = math.max(top, h)
+		end
+	end
+	if top <= IslandPlan.SEA_FLOOR then
+		return false
+	end
+	local yTop = math.max(0, math.ceil((top + 4) / 4) * 4)
+	local layers = (yTop - BOTTOM) / 4
+	local materials = table.create(CELLS)
+	local occupancy = table.create(CELLS)
+	for i = 1, CELLS do
+		local matY = table.create(layers)
+		local occY = table.create(layers)
+		for k = 1, layers do
+			matY[k] = table.create(CELLS, AIR)
+			occY[k] = table.create(CELLS, 0)
+		end
+		local x = x0 + i * 4 - 2
+		for j = 1, CELLS do
+			local at = (i - 1) * CELLS + j
+			local h = heights[at]
+			local east = heights[(math.min(i + 1, CELLS) - 1) * CELLS + j]
+			local west = heights[(math.max(i - 1, 1) - 1) * CELLS + j]
+			local north = heights[(i - 1) * CELLS + math.min(j + 1, CELLS)]
+			local south = heights[(i - 1) * CELLS + math.max(j - 1, 1)]
+			local slope = math.max(math.abs(east - west), math.abs(north - south)) / 8
+			local skin = surface(kinds[at], h, slope, x, z0 + j * 4 - 2)
+			for k = 1, layers do
+				local bottom = BOTTOM + (k - 1) * 4
+				local solid = math.clamp((h - LIFT - bottom) / 4, 0, 1)
+				if solid > 0 then
+					matY[k][j] = if bottom > h - SKIN then skin else Enum.Material.Rock
+					occY[k][j] = solid
+				elseif bottom < IslandPlan.WATER_TOP then
+					matY[k][j] = WATER
+					occY[k][j] = math.clamp((IslandPlan.WATER_TOP - bottom) / 4, 0, 1)
+				end
+			end
+		end
+		materials[i] = matY
+		occupancy[i] = occY
+	end
+	local region = Region3.new(Vector3.new(x0, BOTTOM, z0), Vector3.new(x0 + CHUNK, yTop, z0 + CHUNK))
+	terrain:WriteVoxels(region, 4, materials, occupancy)
+	return true
+end
+
+-- Rows are counted from the south edge of the plan box, 1 to rowCount().
+function BuildIsland.rows(first: number, last: number): string
+	local terrain = Workspace.Terrain
+	local box = IslandPlan.BOX
+	local written, skipped = 0, 0
+	for row = first, math.min(last, BuildIsland.rowCount()) do
+		local z0 = box.z0 + (row - 1) * CHUNK
+		local x0 = box.x0
+		while x0 < box.x1 do
+			if chunk(terrain, x0, z0) then
+				written += 1
+				task.wait()
+			else
+				skipped += 1
+			end
+			x0 += CHUNK
+		end
+		task.wait()
+	end
+	return `rows {first} to {last}: {written} chunks written, {skipped} open sea`
+end
+
+function BuildIsland.build(): string
+	BuildIsland.prepare()
+	return BuildIsland.rows(1, BuildIsland.rowCount())
 end
 
 return BuildIsland

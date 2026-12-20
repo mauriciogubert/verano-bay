@@ -121,7 +121,7 @@ local function writeZoom(value: number)
 	then
 		return
 	end
-	if value >player.CameraMaxZoomDistance then
+	if value > player.CameraMaxZoomDistance then
 		player.CameraMaxZoomDistance = value
 		player.CameraMinZoomDistance = value
 	else

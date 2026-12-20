@@ -1002,12 +1002,8 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 
 	-- Aiming: the local player's attribute or a recent shot; a shot alone for everyone else. Unarmed never aims.
 	local aiming = gunClass ~= nil and (inputs.aiming or now - actor.lastShot < Stance.AIM_SECONDS)
-	actor.aimMix = Sampler.stepWeight(
-		actor.aimMix,
-		if aiming then 1 else 0,
-		dt,
-		if aiming then UPPER_FADE else UPPER_FADE_OUT
-	)
+	actor.aimMix =
+		Sampler.stepWeight(actor.aimMix, if aiming then 1 else 0, dt, if aiming then UPPER_FADE else UPPER_FADE_OUT)
 	local holdTarget = if state == "Sprint" and not aiming and not recentShot then 1 else 0
 	actor.holdMix = Sampler.stepWeight(actor.holdMix, holdTarget, dt, UPPER_FADE)
 

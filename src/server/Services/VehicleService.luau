@@ -23,6 +23,9 @@ local ENTER_DISTANCE = 12
 -- A window (not one frame) because the server sees client-driven cars smoothed over
 -- several frames. Full braking changes speed by about 15 studs/s in 0.4 s.
 local IMPACT_DV = 20
+-- A change that is not a number, or faster than any car goes, is a physics glitch (an anchored root, a
+-- teleport), not a crash.
+local MAX_IMPACT_DV = 400
 local IMPACT_WINDOW = 0.4
 -- Once a hit starts, keep measuring the full change against the pre-hit velocity for
 -- this long before scoring it: the crash is still happening when the threshold trips.
@@ -387,6 +390,9 @@ end
 -- Score a finished hit. If another car is within touching distance it was a car-to-car
 -- crash; otherwise the car hit the world (infinite mass, ratio capped at 2).
 local function scoreHit(record: CarRecord, records: { CarRecord }, dvFlat: number, peakDelta: Vector3, cframe: CFrame)
+	if dvFlat ~= dvFlat or dvFlat > MAX_IMPACT_DV then
+		return
+	end
 	local ownMass = record.chassis.root.AssemblyMass
 	local otherMass = math.huge
 	local relativeSpeed = dvFlat

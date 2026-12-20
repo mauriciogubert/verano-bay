@@ -14,6 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local City = require(ReplicatedStorage.Shared.Config.City)
+local Island = require(ReplicatedStorage.Shared.Config.Island)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Police = require(ReplicatedStorage.Shared.Config.Police)
 
@@ -156,6 +157,25 @@ local function drawStreets()
 	end
 end
 
+-- The winding roads outside the grid, from the island plan: one turned bar for every few road samples.
+local function drawCoastRoads()
+	local step = 3
+	for _, samples in Island.roadSamples() do
+		for i = 1, #samples - 1, step do
+			local a, b = samples[i].pos, samples[math.min(i + step, #samples)].pos
+			local dx, dz = b.X - a.X, b.Z - a.Z
+			local f = Instance.new("Frame")
+			f.BorderSizePixel = 0
+			f.BackgroundColor3 = STREET
+			f.AnchorPoint = Vector2.new(0.5, 0.5)
+			f.Position = canvasPos((a.X + b.X) / 2, (a.Z + b.Z) / 2)
+			f.Size = UDim2.fromOffset(math.sqrt(dx * dx + dz * dz) * SCALE + 2, Island.ROAD_WIDTH * SCALE)
+			f.Rotation = math.deg(math.atan2(dz, dx))
+			f.Parent = canvas
+		end
+	end
+end
+
 local function drawFixedBlips()
 	local folder = ReplicatedStorage:WaitForChild("MapBlips", 15)
 	if folder == nil then
@@ -280,6 +300,7 @@ local function buildMinimap()
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(applyMapSize)
 
 	drawStreets()
+	drawCoastRoads()
 	task.spawn(drawFixedBlips)
 end
 
