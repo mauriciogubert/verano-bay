@@ -100,17 +100,18 @@ function Graybox.build(spec: Vehicles.VehicleSpec, paint: Color3?): Model
 	hull.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.3, 0, 1, 1)
 	table.insert(parts, hull)
 
+	-- The cabin is see-through glass so the driver shows. It is not queryable (makePart
+	-- turns CanQuery off), so shots pass through it to whoever sits inside.
 	local cabinHeight = H - spec.wheelRadius - hullHeight
-	table.insert(
-		parts,
-		makePart(
-			"Cabin",
-			Vector3.new(W * 0.86, cabinHeight, L * 0.48),
-			CFrame.new(0, hullTop + cabinHeight / 2, L * 0.04),
-			Color3.fromRGB(45, 55, 65),
-			Enum.Material.Glass
-		)
+	local cabin = makePart(
+		"Cabin",
+		Vector3.new(W * 0.86, cabinHeight, L * 0.48),
+		CFrame.new(0, hullTop + cabinHeight / 2, L * 0.04),
+		Color3.fromRGB(150, 175, 190),
+		Enum.Material.Glass
 	)
+	cabin.Transparency = 0.55
+	table.insert(parts, cabin)
 
 	for _, side in { -1, 1 } do
 		table.insert(
@@ -274,31 +275,6 @@ function Graybox.buildProxy(spec: Vehicles.VehicleSpec, paint: Color3?): Model
 		weld.Parent = wheel
 	end
 	return model
-end
-
--- A simple seated NPC driver (torso and head) for traffic cars, welded to the root.
-function Graybox.addDriver(model: Model, skin: Color3, shirt: Color3)
-	local root = model.PrimaryPart :: BasePart
-	local seat = model:FindFirstChild("DriverSeat") :: BasePart?
-	if seat == nil then
-		return
-	end
-	local driver = Instance.new("Model")
-	driver.Name = "NpcDriver"
-	local base = seat.CFrame
-	local torso =
-		makePart("Torso", Vector3.new(1.8, 2, 1), base * CFrame.new(0, 1.2, 0.2), shirt, Enum.Material.SmoothPlastic)
-	local head =
-		makePart("Head", Vector3.new(1.1, 1.1, 1.1), base * CFrame.new(0, 2.8, 0.2), skin, Enum.Material.SmoothPlastic)
-	head.Shape = Enum.PartType.Ball
-	for _, part in { torso, head } do
-		part.Parent = driver
-		local weld = Instance.new("WeldConstraint")
-		weld.Part0 = root
-		weld.Part1 = part
-		weld.Parent = part
-	end
-	driver.Parent = model
 end
 
 return Graybox

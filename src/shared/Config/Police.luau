@@ -43,6 +43,12 @@ return {
 	officerDropRadius = 40, -- a stopped unit this close to an on-foot suspect drops an officer
 	officerRunSpeed = 17,
 	officerRecallRadius = 120,
+	-- Crews: two officers per car or van, never replaced once downed.
+	recallSeconds = 6, -- a recalled officer is put back in the cruiser after this, wherever they are
+	recallDoorRadius = 4, -- or as soon as they are this close to their door
+	orphanUnseenSeconds = 30, -- an officer left without a cruiser vanishes after this long unseen
+	replaceDelay = 45, -- a unit whose crew is gone (or whose car was stolen) frees its slot after this
+	emptyCruiserSeconds = 30, -- a crewless cruiser is cleaned up this long after its slot was freed, once unseen
 	-- AI busts.
 	bustFootRadius = 6,
 	bustFootSeconds = 2.5,

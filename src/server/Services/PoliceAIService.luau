@@ -8,7 +8,13 @@
 --     straight at where the suspect will be in 1 s. Heat 3+: PIT at the rear corner,
 --     shooting (on foot: 10 damage at 30%; driving: tire hits), a roadblock ahead
 --     every 60 s. Heat 4+: the helicopter. Heat 5: the armored van and spike strips.
---   * A stopped unit near an on-foot suspect drops an officer who runs at them.
+--   * Every car and van carries a crew of two visible officers (NpcRig rigs). A stopped unit
+--     near an on-foot suspect puts the whole crew out; they run at the suspect. A downed
+--     officer is never replaced. When the suspect leaves on wheels or gets far away the
+--     living officers walk back to their doors and the unit drives again.
+--   * A cruiser with nobody in it parks with its siren on and shows a "Drive" prompt (not to
+--     police players). Taking it frees the unit, gives Heat and leaves the officers on foot.
+--     A unit with no crew, or a stolen one, only frees its slot after Police.replaceDelay.
 --   * Police sight feeds HeatService through its sight provider.
 
 local CollectionService = game:GetService("CollectionService")
@@ -27,11 +33,29 @@ local RoadGraph = require(Shared.Traffic.RoadGraph)
 local Chassis = require(Shared.Vehicles.Chassis)
 local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
 local Notify = require(script.Parent.Parent.Util.Notify)
+local NpcRig = require(script.Parent.Parent.Util.NpcRig)
 local HeatService = require(script.Parent.HeatService)
 local TrafficService = require(script.Parent.TrafficService)
 local VehicleService = require(script.Parent.VehicleService)
 
 type Edge = RoadGraph.Edge
+
+-- One officer of a crew. state: "seated" | "out" (chasing) | "returning" (walking back to
+-- the door) | "orphan" (on foot, no cruiser) | "down" | "gone".
+type Member = {
+	rig: Model,
+	humanoid: Humanoid,
+	unit: Unit?,
+	target: Player?, -- orphans only: who they still chase
+	state: string,
+	seatIndex: number, -- 1 = driver, 2 = passenger: the seat it sits in or last sat in
+	returnAt: number,
+	unseenSince: number?,
+	checkAt: number,
+	wander: Vector3, -- the way an orphan walks off
+}
+
+type Crew = { alive: number, out: { Member }, members: { Member } }
 
 type Unit = {
 	id: number,
@@ -45,8 +69,11 @@ type Unit = {
 	stuckSince: number?,
 	reverseUntil: number,
 	lastShot: number,
-	officer: Model?,
-	dropping: boolean?, -- an officer build is in flight (it yields)
+	crew: Crew,
+	crewState: string, -- "building" (the rigs load slowly) | "ready" | "none" (no rig could be built)
+	parked: boolean, -- holds still: crew on foot, nobody aboard, or still loading
+	abandoned: boolean, -- nobody is seated: the "Drive" prompt is up
+	lostAt: number?, -- when the last living officer went down
 	leaving: boolean,
 	leaveAt: number,
 	expires: number, -- roadblocks only
@@ -65,6 +92,9 @@ local OFFICER_SKIN = Color3.fromRGB(234, 192, 150)
 local OFFICER_UNIFORM = Color3.fromRGB(30, 40, 75)
 
 local units: { [number]: Unit } = {}
+local roster: { Member } = {} -- every officer that is not downed or gone, seated or not
+-- A stolen cruiser's slot stays taken until it expires (Police.replaceDelay).
+local slotHolds: { { player: Player, kind: string, expires: number } } = {}
 local nextId = 0
 local graph: RoadGraph.Graph? = nil
 local helis: { [Player]: Heli } = {}
@@ -272,7 +302,7 @@ end
 
 local function aiFor(unit: Unit): VehicleService.AIInput
 	return function(_car: Model, chassis: Chassis.Chassis): Chassis.Input
-		if unit.kind == "roadblock" or unit.officer ~= nil then
+		if unit.kind == "roadblock" or unit.parked then
 			return HOLD
 		end
 		local now = os.clock()
@@ -360,7 +390,11 @@ local function newUnit(kind: string, specId: string, cf: CFrame, target: Player?
 		stuckSince = nil,
 		reverseUntil = 0,
 		lastShot = 0,
-		officer = nil,
+		crew = { alive = 0, out = {}, members = {} },
+		crewState = if kind == "roadblock" then "none" else "building",
+		parked = kind ~= "roadblock",
+		abandoned = false,
+		lostAt = nil,
 		leaving = false,
 		leaveAt = 0,
 		expires = 0,
@@ -377,16 +411,221 @@ local function newUnit(kind: string, specId: string, cf: CFrame, target: Player?
 	return unit
 end
 
-local function removeOfficer(unit: Unit)
-	if unit.officer then
-		unit.officer:Destroy()
-		unit.officer = nil
+-- Officers ----------------------------------------------------------------------------
+
+local refreshCrew: (unit: Unit, now: number) -> ()
+local onStealPrompt: (unit: Unit, player: Player) -> ()
+
+local function dropFromRoster(member: Member)
+	local i = table.find(roster, member)
+	if i then
+		table.remove(roster, i)
 	end
+end
+
+local function destroyMember(member: Member)
+	if member.state ~= "gone" then
+		member.state = "gone"
+		dropFromRoster(member)
+		member.rig:Destroy()
+	end
+end
+
+-- The point beside a seat's door (driver on the left, passenger on the right).
+local function doorPoint(unit: Unit, root: BasePart, seatIndex: number): Vector3
+	local side = if seatIndex == 1 then -1 else 1
+	return root.CFrame:PointToWorldSpace(Vector3.new(side * (unit.spec.size.X / 2 + 2.5), 0, 0))
+end
+
+-- World CFrame of a seat: the driver's is the car's DriverSeat, the passenger's is its mirror.
+local function seatCFrame(unit: Unit, seatIndex: number): CFrame?
+	local root = rootOf(unit)
+	local seat = unit.model:FindFirstChild("DriverSeat") :: BasePart?
+	if root == nil or seat == nil then
+		return nil
+	end
+	if seatIndex == 1 then
+		return seat.CFrame
+	end
+	local rel = root.CFrame:ToObjectSpace(seat.CFrame)
+	return root.CFrame * CFrame.new(-rel.X, rel.Y, rel.Z) * rel.Rotation
+end
+
+local function enterPrompt(model: Model): ProximityPrompt?
+	local root = model.PrimaryPart
+	local door = if root then root:FindFirstChild("Door") else nil
+	local prompt = if door then door:FindFirstChild("EnterPrompt") else nil
+	return if prompt and prompt:IsA("ProximityPrompt") then prompt else nil
+end
+
+-- The "Drive" prompt is up exactly while nobody is seated in the cruiser.
+local function setAbandoned(unit: Unit, abandoned: boolean)
+	if unit.abandoned == abandoned then
+		return
+	end
+	unit.abandoned = abandoned
+	if abandoned then
+		VehicleService:SetPrompt(unit.model, function(player: Player)
+			onStealPrompt(unit, player)
+		end, "Drive", 0)
+		-- Clients on the police team hide it (the CuffPrompt pattern, inverted: TeamController).
+		local prompt = enterPrompt(unit.model)
+		if prompt then
+			CollectionService:AddTag(prompt, "NonPolicePrompt")
+		end
+	else
+		VehicleService:SetPromptEnabled(unit.model, false)
+	end
+end
+
+-- Recounts the crew and decides whether the car may drive and whether it shows its prompt.
+refreshCrew = function(unit: Unit, now: number)
+	if units[unit.id] ~= unit or unit.crewState ~= "ready" then
+		return
+	end
+	local crew = unit.crew
+	local alive, seated = 0, 0
+	table.clear(crew.out)
+	for _, member in crew.members do
+		if member.state == "down" or member.state == "gone" then
+			continue
+		end
+		alive += 1
+		if member.state == "seated" then
+			seated += 1
+		else
+			table.insert(crew.out, member)
+		end
+	end
+	crew.alive = alive
+	unit.parked = alive == 0 or seated < alive
+	if alive == 0 and unit.lostAt == nil then
+		unit.lostAt = now
+	end
+	setAbandoned(unit, seated == 0)
+end
+
+local function markDown(member: Member)
+	if member.state == "down" or member.state == "gone" then
+		return
+	end
+	local unit = member.unit
+	local wasSeated = member.state == "seated"
+	member.state = "down"
+	dropFromRoster(member)
+	CollectionService:RemoveTag(member.rig, "PoliceOfficer")
+	local root = if unit then rootOf(unit) else nil
+	if wasSeated and unit and root then
+		-- Out of the car at the door first, so the ragdoll falls on the road.
+		local p = doorPoint(unit, root, member.seatIndex) + Vector3.new(0, 3, 0)
+		NpcRig.unseat(member.rig, CFrame.new(p))
+		member.rig.Name = "Officer"
+		member.rig.Parent = folder
+	end
+	NpcRig.knockDown(member.rig)
+	if unit then
+		refreshCrew(unit, os.clock())
+	end
+end
+
+local function markGone(member: Member)
+	if member.state == "down" or member.state == "gone" then
+		return
+	end
+	member.state = "gone"
+	dropFromRoster(member)
+	if member.unit then
+		refreshCrew(member.unit, os.clock())
+	end
+end
+
+local function buildOfficer(): Model?
+	local ok, model = pcall(function()
+		return NpcRig.build({ skin = OFFICER_SKIN, shirt = OFFICER_UNIFORM, pants = OFFICER_UNIFORM }, "Officer")
+	end)
+	if not ok or model == nil then
+		warn(`[Police] officer build failed: {model}`)
+		return nil
+	end
+	local rig = model :: Model
+	local humanoid = rig:FindFirstChildOfClass("Humanoid")
+	if humanoid == nil then
+		rig:Destroy()
+		return nil
+	end
+	humanoid.WalkSpeed = Police.officerRunSpeed
+	CollectionService:AddTag(rig, "PoliceOfficer")
+	return rig
+end
+
+local function newMember(rig: Model, unit: Unit, seatIndex: number): Member
+	local angle = rng:NextNumber() * math.pi * 2
+	local member: Member = {
+		rig = rig,
+		humanoid = rig:FindFirstChildOfClass("Humanoid") :: Humanoid,
+		unit = unit,
+		target = nil,
+		state = "seated",
+		seatIndex = seatIndex,
+		returnAt = 0,
+		unseenSince = nil,
+		checkAt = 0,
+		wander = Vector3.new(math.cos(angle), 0, math.sin(angle)),
+	}
+	member.humanoid.Died:Connect(function()
+		markDown(member)
+	end)
+	rig.Destroying:Connect(function()
+		markGone(member)
+	end)
+	return member
+end
+
+-- Builds the crew (the rigs load slowly, so this runs in its own thread) and sits them in.
+local function buildCrew(unit: Unit)
+	for seatIndex = 1, 2 do
+		local rig = buildOfficer()
+		if rig == nil then
+			continue
+		end
+		-- The unit may have despawned while the rig loaded.
+		local cf = if units[unit.id] == unit then seatCFrame(unit, seatIndex) else nil
+		if cf == nil then
+			rig:Destroy()
+			break
+		end
+		local seated = pcall(NpcRig.seat, rig, cf, unit.model)
+		if not seated then
+			warn("[Police] could not seat an officer")
+			rig:Destroy()
+			continue
+		end
+		rig.Name = if seatIndex == 1 then "NpcDriver" else "NpcPassenger"
+		rig:SetAttribute("PoliceUnitId", unit.id)
+		local member = newMember(rig, unit, seatIndex)
+		table.insert(unit.crew.members, member)
+		table.insert(roster, member)
+	end
+	if units[unit.id] ~= unit then
+		return
+	end
+	if #unit.crew.members == 0 then
+		-- No rig could be built: the unit drives driverless, as it always did.
+		unit.crewState = "none"
+		unit.parked = false
+		return
+	end
+	unit.crewState = "ready"
+	refreshCrew(unit, os.clock())
 end
 
 local function despawn(unit: Unit)
 	units[unit.id] = nil
-	removeOfficer(unit)
+	for _, member in unit.crew.members do
+		if member.state ~= "down" then -- a downed officer's ragdoll cleans itself up
+			destroyMember(member)
+		end
+	end
 	if unit.model.Parent then
 		VehicleService:Despawn(unit.model)
 	end
@@ -461,6 +700,17 @@ local function repath(unit: Unit, s: Suspect?)
 	end
 end
 
+-- Officers on foot walk back to their doors; after recallSeconds they are put back anyway.
+local function recallOut(unit: Unit, now: number)
+	for _, member in unit.crew.members do
+		if member.state == "out" then
+			member.state = "returning"
+			member.returnAt = now + Police.recallSeconds
+		end
+	end
+	refreshCrew(unit, now)
+end
+
 local function leave(unit: Unit, now: number)
 	if unit.leaving then
 		return
@@ -468,102 +718,211 @@ local function leave(unit: Unit, now: number)
 	unit.leaving = true
 	unit.leaveAt = now + Police.leaveSeconds
 	unit.target = nil
-	unit.model:SetAttribute("Siren", false)
-	removeOfficer(unit)
+	-- An empty cruiser keeps its lights on until someone takes it or it is cleaned up.
+	unit.model:SetAttribute("Siren", unit.crewState == "ready" and unit.crew.alive == 0)
+	recallOut(unit, now)
 	repath(unit, nil)
 end
 
 -- Officers on foot ----------------------------------------------------------------------
 
-local function buildOfficer(): Model?
-	local desc = Instance.new("HumanoidDescription")
-	desc.HeadColor = OFFICER_SKIN
-	desc.LeftArmColor = OFFICER_SKIN
-	desc.RightArmColor = OFFICER_SKIN
-	desc.TorsoColor = OFFICER_UNIFORM
-	desc.LeftLegColor = OFFICER_UNIFORM
-	desc.RightLegColor = OFFICER_UNIFORM
-	local ok, model = pcall(function()
-		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R6)
-	end)
-	if not ok or model == nil then
-		warn(`[Police] officer build failed: {model}`)
-		return nil
-	end
-	model.Name = "Officer"
-	local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
-	humanoid.WalkSpeed = Police.officerRunSpeed
-	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	humanoid.BreakJointsOnDeath = false -- collapses whole: no flying limbs (7.6 content rules)
-	CollectionService:AddTag(model, "PoliceOfficer")
-	return model
+-- A new chase unit: the car spawns at once, its crew loads in the background.
+local function dispatch(kind: string, specId: string, cf: CFrame, target: Player?): Unit
+	local unit = newUnit(kind, specId, cf, target)
+	task.spawn(buildCrew, unit)
+	return unit
 end
 
-local function dropOfficer(unit: Unit)
-	if unit.dropping or unit.officer or rootOf(unit) == nil then
+-- Every seated officer gets out at the doors and runs at the suspect.
+local function dropCrew(unit: Unit)
+	local root = rootOf(unit)
+	if root == nil or unit.crewState ~= "ready" then
 		return
 	end
-	-- buildOfficer yields (web call), so brain() can re-enter or the unit can despawn meanwhile.
-	unit.dropping = true
-	local officer = buildOfficer()
-	unit.dropping = nil
-	if officer == nil then
+	local look = flat(root.CFrame.LookVector)
+	look = if look.Magnitude > 0.1 then look.Unit else Vector3.new(0, 0, -1)
+	local dropped = false
+	for _, member in unit.crew.members do
+		if member.state ~= "seated" then
+			continue
+		end
+		local p = doorPoint(unit, root, member.seatIndex) + Vector3.new(0, 3, 0)
+		NpcRig.unseat(member.rig, CFrame.lookAt(p, p + look))
+		member.rig.Name = "Officer" -- no longer a car occupant
+		member.rig.Parent = folder
+		member.state = "out"
+		-- Server-own the officer so a suspect's client cannot freeze or fling it (ArrestService reads its position).
+		local oroot = member.rig:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if oroot then
+			pcall(function()
+				oroot:SetNetworkOwner(nil)
+			end)
+		end
+		dropped = true
+	end
+	if dropped then
+		refreshCrew(unit, os.clock())
+	end
+end
+
+-- The first officer back takes the driver's seat.
+local function freeSeatIndex(unit: Unit, member: Member): number
+	for _, other in unit.crew.members do
+		if other ~= member and other.state == "seated" and other.seatIndex == 1 then
+			return 2
+		end
+	end
+	return 1
+end
+
+local function reseat(unit: Unit, member: Member, seatIndex: number)
+	local cf = seatCFrame(unit, seatIndex)
+	if cf == nil then
 		return
+	end
+	local ok = pcall(NpcRig.seat, member.rig, cf, unit.model)
+	if not ok then
+		return
+	end
+	member.rig.Name = if seatIndex == 1 then "NpcDriver" else "NpcPassenger"
+	member.seatIndex = seatIndex
+	member.state = "seated"
+	refreshCrew(unit, os.clock())
+end
+
+-- A player takes an empty cruiser: the unit is released (no AI, no police tags), the player
+-- drives off, and the officers still on foot carry on without a car.
+local function stealCruiser(unit: Unit, player: Player)
+	local root = rootOf(unit)
+	local at = if root then root.Position else nil
+	units[unit.id] = nil
+	local chased = unit.target
+	if chased and not unit.leaving then
+		table.insert(slotHolds, { player = chased, kind = unit.kind, expires = os.clock() + Police.replaceDelay })
+	end
+	local model = unit.model
+	CollectionService:RemoveTag(model, "PoliceUnit")
+	model:SetAttribute("PoliceUnit", nil)
+	model:SetAttribute("PoliceUnitId", nil)
+	VehicleService:SetAI(model, nil)
+	VehicleService:SetPrompt(model, nil)
+	local prompt = enterPrompt(model)
+	if prompt then
+		CollectionService:RemoveTag(prompt, "NonPolicePrompt")
+	end
+	VehicleService:Sit(model, player)
+	VehicleService:MarkStolen(model)
+	HeatService:Crime(player, "StealPoliceCar", at)
+	for _, member in unit.crew.members do
+		if member.state == "out" or member.state == "returning" then
+			member.state = "orphan"
+			member.unit = nil
+			member.target = player
+		end
+	end
+	Notify.send(player, "Police cruiser stolen!", "heat")
+	print(`[Police] {player.Name} stole police unit #{unit.id}`)
+end
+
+onStealPrompt = function(unit: Unit, player: Player)
+	if units[unit.id] ~= unit or unit.crewState ~= "ready" then
+		return
+	end
+	for _, member in unit.crew.members do
+		if member.state == "seated" then
+			return -- somebody is still aboard
+		end
 	end
 	local root = rootOf(unit)
-	if units[unit.id] ~= unit or unit.officer or unit.leaving or root == nil then
-		officer:Destroy()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local hrp = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root == nil or humanoid == nil or hrp == nil or humanoid.Health <= 0 or humanoid.SeatPart ~= nil then
 		return
 	end
-	local door = root.CFrame:PointToWorldSpace(Vector3.new(-(unit.spec.size.X / 2 + 2.5), 0, 0))
-	officer:PivotTo(CFrame.new(door + Vector3.new(0, 3, 0)))
-	officer:SetAttribute("PoliceUnitId", unit.id)
-	officer.Parent = folder
-	unit.officer = officer
-	-- Server-own the officer so a suspect's client cannot freeze or fling it (ArrestService reads its position).
-	local oroot = officer:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if oroot then
-		pcall(function()
-			oroot:SetNetworkOwner(nil)
-		end)
+	if
+		player:GetAttribute("Police") == true
+		or player:GetAttribute("Downed") == true
+		or player:GetAttribute("Jailed") == true
+	then
+		return
 	end
-	local humanoid = officer:FindFirstChildOfClass("Humanoid") :: Humanoid
-	humanoid.Died:Connect(function()
-		if unit.officer == officer then
-			unit.officer = nil
-		end
-		task.delay(5, function()
-			officer:Destroy()
-		end)
-	end)
+	local seat = unit.model:FindFirstChild("DriverSeat") :: Seat?
+	if seat == nil or seat.Occupant ~= nil then
+		return
+	end
+	if (hrp.Position - root.Position).Magnitude > unit.spec.size.Z / 2 + 12 then
+		return
+	end
+	stealCruiser(unit, player)
 end
 
 local function updateOfficers()
+	local now = os.clock()
 	for _, unit in units do
-		local officer = unit.officer
-		if officer == nil then
+		refreshCrew(unit, now)
+	end
+	for i = #roster, 1, -1 do
+		local member = roster[i]
+		if member.state == "seated" then
 			continue
 		end
-		local humanoid = officer:FindFirstChildOfClass("Humanoid")
-		local oroot = officer:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local s = suspectOf(unit.target)
-		local root = rootOf(unit)
-		if humanoid == nil or oroot == nil or root == nil then
+		local humanoid = member.humanoid
+		local oroot = member.rig:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if oroot == nil or humanoid.Health <= 0 then
 			continue
 		end
-		if
-			s == nil
-			or unit.leaving
-			or (s.car and flat(s.pos - oroot.Position).Magnitude > Police.officerRecallRadius)
-		then
-			removeOfficer(unit) -- back in the car
-			continue
+		local unit = member.unit
+		if member.state == "out" and unit then
+			local s = suspectOf(unit.target)
+			local root = rootOf(unit)
+			if root == nil then
+				continue
+			end
+			local away = if s then flat(s.pos - oroot.Position).Magnitude else math.huge
+			if s == nil or unit.leaving or away > Police.officerRecallRadius or (s.car and away > 30) then
+				member.state = "returning" -- back to the car
+				member.returnAt = now + Police.recallSeconds
+				refreshCrew(unit, now)
+			else
+				humanoid:MoveTo(s.pos)
+			end
+		elseif member.state == "returning" and unit then
+			local root = rootOf(unit)
+			if root == nil then
+				continue
+			end
+			local seatIndex = freeSeatIndex(unit, member)
+			local door = doorPoint(unit, root, seatIndex)
+			humanoid:MoveTo(door)
+			if flat(door - oroot.Position).Magnitude <= Police.recallDoorRadius or now >= member.returnAt then
+				reseat(unit, member, seatIndex)
+			end
+		elseif member.state == "orphan" then
+			local s = suspectOf(member.target)
+			local wanted = member.target ~= nil and HeatService:GetHeat(member.target :: Player) > 0
+			local away = if s then flat(s.pos - oroot.Position).Magnitude else math.huge
+			if s and wanted and away <= Police.officerRecallRadius then
+				member.unseenSince = nil
+				humanoid:MoveTo(s.pos)
+			else
+				-- The suspect is gone: walk off, and vanish once nobody has seen them for a while.
+				humanoid:MoveTo(oroot.Position + member.wander * 40)
+				if now >= member.checkAt then
+					member.checkAt = now + 1
+					if PlayerPositions.nearestDistance(oroot.Position) > Police.despawnRadius then
+						destroyMember(member)
+					elseif PlayerPositions.canAnyoneSee(oroot.Position, 400) then
+						member.unseenSince = nil
+					else
+						member.unseenSince = member.unseenSince or now
+						if now - (member.unseenSince :: number) >= Police.orphanUnseenSeconds then
+							destroyMember(member)
+						end
+					end
+				end
+			end
 		end
-		if s.car and flat(s.pos - oroot.Position).Magnitude > 30 then
-			removeOfficer(unit)
-			continue
-		end
-		humanoid:MoveTo(s.pos)
 	end
 end
 
@@ -726,8 +1085,13 @@ local function canSee(player: Player, pos: Vector3): boolean
 		then
 			return true
 		end
-		local officer = unit.officer
-		local oroot = officer and officer:FindFirstChild("HumanoidRootPart") :: BasePart?
+	end
+	-- Officers on foot see too (the seated ones are covered by their car).
+	for _, member in roster do
+		if member.state == "seated" then
+			continue
+		end
+		local oroot = member.rig:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if
 			oroot
 			and (oroot.Position - pos).Magnitude <= HeatConfig.policeSight
@@ -745,10 +1109,18 @@ local function shoot(unit: Unit, s: Suspect, player: Player, now: number)
 	if now - unit.lastShot < Police.shootInterval then
 		return
 	end
+	if unit.crewState == "ready" and unit.crew.alive == 0 then
+		return -- nobody left to shoot
+	end
 	local root = rootOf(unit)
-	local from = if unit.officer and unit.officer:FindFirstChild("HumanoidRootPart")
-		then (unit.officer:FindFirstChild("HumanoidRootPart") :: BasePart).Position
-		else if root then root.Position else nil
+	local from = if root then root.Position else nil
+	for _, member in unit.crew.out do
+		local oroot = member.rig:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if oroot then
+			from = oroot.Position
+			break
+		end
+	end
 	if from == nil or (s.pos - from).Magnitude > Police.shootRange or not PlayerPositions.hasSight(from, s.pos) then
 		return
 	end
@@ -833,6 +1205,18 @@ local function brain(now: number)
 			end
 			continue
 		end
+		if unit.lostAt and now - unit.lostAt >= Police.replaceDelay then
+			-- Its crew is gone and its slot has been handed on: the empty cruiser waits to be
+			-- stolen, and is cleaned up once nobody is looking.
+			local forgotten = now - unit.lostAt >= Police.replaceDelay + Police.emptyCruiserSeconds
+			if
+				PlayerPositions.nearestDistance(root.Position) > Police.despawnRadius
+				or (forgotten and not PlayerPositions.canAnyoneSee(root.Position, 400))
+			then
+				despawn(unit)
+			end
+			continue
+		end
 		local t = target :: Player
 		have[t] = have[t] or { cars = 0, swat = 0 }
 		local counts = have[t]
@@ -851,6 +1235,21 @@ local function brain(now: number)
 			counts.cars += 1
 		end
 	end
+	-- A stolen cruiser's slot stays taken until the replacement delay is over.
+	for i = #slotHolds, 1, -1 do
+		local hold = slotHolds[i]
+		if now >= hold.expires then
+			table.remove(slotHolds, i)
+		else
+			have[hold.player] = have[hold.player] or { cars = 0, swat = 0 }
+			local counts = have[hold.player]
+			if hold.kind == "swat" then
+				counts.swat += 1
+			else
+				counts.cars += 1
+			end
+		end
+	end
 
 	-- Spawn, shoot, drop officers, roadblocks, spikes, helicopters.
 	for player, want in desired do
@@ -862,13 +1261,13 @@ local function brain(now: number)
 		if counts.cars < want.cars then
 			local cf = spawnPoint(s)
 			if cf then
-				newUnit("car", Police.carId, cf, player)
+				dispatch("car", Police.carId, cf, player)
 				print(`[Police] unit dispatched for {player.Name} (Heat {s.heat})`)
 			end
 		elseif counts.swat < want.swat then
 			local cf = spawnPoint(s)
 			if cf then
-				newUnit("swat", Police.swatId, cf, player)
+				dispatch("swat", Police.swatId, cf, player)
 				print(`[Police] armored van dispatched for {player.Name}`)
 			end
 		end
@@ -887,10 +1286,11 @@ local function brain(now: number)
 			if response.shoot then
 				shoot(unit, s, player, now)
 			end
-			if s.car == nil and unit.kind ~= "roadblock" and unit.officer == nil then
+			-- Everyone aboard gets out at once; nobody is ever sent to replace a downed officer.
+			if s.car == nil and unit.kind ~= "roadblock" and unit.crewState == "ready" and #unit.crew.out == 0 then
 				local speed = root.AssemblyLinearVelocity.Magnitude
 				if speed < 5 and flat(root.Position - s.pos).Magnitude < Police.officerDropRadius then
-					dropOfficer(unit)
+					dropCrew(unit)
 				end
 			end
 		end
@@ -965,19 +1365,27 @@ end
 function PoliceAIService:GetUnits(): { { model: Model, kind: string, target: Player?, leaving: boolean } }
 	local list = {}
 	for _, unit in units do
+		if unit.crewState == "ready" and unit.crew.alive == 0 then
+			continue -- an empty cruiser boxes nobody in
+		end
 		table.insert(list, { model = unit.model, kind = unit.kind, target = unit.target, leaving = unit.leaving })
 	end
 	return list
 end
 
-function PoliceAIService:GetOfficers(): { Model }
+-- Every living officer on foot: out of a cruiser, walking back to it, or left without one.
+local function onFootOfficers(): { Model }
 	local list = {}
-	for _, unit in units do
-		if unit.officer then
-			table.insert(list, unit.officer)
+	for _, member in roster do
+		if member.state ~= "seated" and member.rig.Parent and member.humanoid.Health > 0 then
+			table.insert(list, member.rig)
 		end
 	end
 	return list
+end
+
+function PoliceAIService:GetOfficers(): { Model }
+	return onFootOfficers()
 end
 
 -- Debug and tests: unit counts by kind, props and helicopters.
@@ -990,10 +1398,8 @@ function PoliceAIService:GetStats(): { [string]: number }
 		else
 			stats[unit.kind] += 1
 		end
-		if unit.officer then
-			stats.officers += 1
-		end
 	end
+	stats.officers = #onFootOfficers()
 	for _, prop in props do
 		if prop.kind == "spikes" then
 			stats.spikes += 1
@@ -1017,6 +1423,8 @@ function PoliceAIService:DebugUnits(): { { [string]: any } }
 			pathLen = if unit.path then #unit.path else 0,
 			pathIndex = unit.pathIndex,
 			leaving = unit.leaving,
+			crewAlive = unit.crew.alive,
+			parked = unit.parked,
 			look = if root then root.CFrame.LookVector else nil,
 			pathA = if unit.path and #unit.path > 0 then unit.path[1].a else nil,
 			pathB = if unit.path and #unit.path > 0 then unit.path[#unit.path].b else nil,
@@ -1063,6 +1471,12 @@ function PoliceAIService:Release(player: Player)
 	for _, unit in units do
 		if unit.target == player and unit.kind ~= "roadblock" then
 			leave(unit, now)
+		end
+	end
+	-- Officers left without a cruiser stop chasing and walk off.
+	for _, member in roster do
+		if member.state == "orphan" and member.target == player then
+			member.target = nil
 		end
 	end
 	local heli = helis[player]

@@ -66,6 +66,8 @@ type Run = {
 	laserPivot: BasePart?,
 	lasers: { { part: BasePart, offset: number } },
 	laserHit: { [Player]: number },
+	holdMult: number, -- register hold multiplier (clerk at gunpoint)
+	holdToken: number,
 }
 
 local RobberyService = {}
@@ -167,6 +169,18 @@ local function setState(run: Run, state: string)
 	refreshPrompts(run)
 end
 
+-- Seconds a step has to be held: the register is faster while its clerk is at gunpoint.
+local function holdOf(run: Run, s: StepRec): number
+	local hold = run.def.steps[s.kind].hold
+	return if s.kind == "register" then hold * run.holdMult else hold
+end
+
+local function applyHolds(run: Run)
+	for _, s in run.steps do
+		s.prompt.HoldDuration = holdOf(run, s)
+	end
+end
+
 local function endHack(run: Run)
 	local h = run.hack
 	run.hack = nil
@@ -193,6 +207,9 @@ local function finish(run: Run, why: string)
 		return
 	end
 	endHack(run)
+	run.holdToken += 1
+	run.holdMult = 1
+	applyHolds(run)
 	print(`[Robbery] {run.label} ended ({why})`)
 	if run.def.opensEvery then
 		run.closesAt = 0
@@ -339,7 +356,7 @@ local function onStep(run: Run, step: StepRec, player: Player)
 		return
 	end
 	local stepDef = run.def.steps[step.kind]
-	if began == nil or os.clock() - began < stepDef.hold * 0.9 then
+	if began == nil or os.clock() - began < holdOf(run, step) * 0.9 then
 		return -- the hold didn't run on the server
 	end
 	local root = rootOf(player)
@@ -473,6 +490,8 @@ local function setup(model: Model)
 		laserPivot = model:FindFirstChild("LaserPivot", true) :: BasePart?,
 		lasers = lasers,
 		laserHit = {},
+		holdMult = 1,
+		holdToken = 0,
 	}
 	for _, s in steps do
 		run.holds[s.prompt] = {}
@@ -626,6 +645,27 @@ local function laserTick()
 				end
 			end
 		end
+	end
+end
+
+-- Scales the register's hold time for one store (a clerk held at gunpoint). It resets
+-- when that run ends and after 120 s; a later call restarts the 120 s.
+local HOLD_MULTIPLIER_SECONDS = 120
+function RobberyService:SetHoldMultiplier(storeModel: Model, mult: number)
+	for _, run in runs do
+		if run.model ~= storeModel then
+			continue
+		end
+		run.holdMult = math.clamp(mult, 0.1, 1)
+		run.holdToken += 1
+		local token = run.holdToken
+		applyHolds(run)
+		task.delay(HOLD_MULTIPLIER_SECONDS, function()
+			if run.holdToken == token then
+				run.holdMult = 1
+				applyHolds(run)
+			end
+		end)
 	end
 end
 

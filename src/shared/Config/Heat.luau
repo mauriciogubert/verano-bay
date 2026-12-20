@@ -7,7 +7,7 @@ local Heat = {}
 
 Heat.maxLevel = 5
 -- Every "+1" source is capped here unless its own cap says otherwise; only knocking
--- down a police officer reaches 5.
+-- down a police officer or stealing a police car reaches 5.
 Heat.defaultAddCap = 4
 
 Heat.crimes = {
@@ -24,6 +24,7 @@ Heat.crimes = {
 	Bank = { min = 4 },
 	AttackPolice = { add = 1, cap = 4 },
 	KnockdownPolice = { add = 1, cap = 5 },
+	StealPoliceCar = { add = 1, cap = 5 },
 	JailEscape = { min = 1 },
 } :: { [string]: CrimeRule }
 

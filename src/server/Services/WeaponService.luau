@@ -216,6 +216,17 @@ local function stun(victim: Player)
 	end)
 end
 
+-- ClerkService is required lazily by name (as TrafficService does for PedestrianService).
+local ClerkServiceModule: any = nil
+
+local function clerkService(): any
+	if ClerkServiceModule == nil then
+		local module = script.Parent:FindFirstChild("ClerkService")
+		ClerkServiceModule = if module then (require :: any)(module) else false
+	end
+	return ClerkServiceModule or nil
+end
+
 local function humanoidModel(part: Instance): Model?
 	local node: Instance? = part.Parent
 	while node and node ~= Workspace do
@@ -269,6 +280,18 @@ local function applyHit(player: Player, def: Config.WeaponDef, result: RaycastRe
 		if def.stun then
 			return nil, false
 		end
+		-- Drivers and passengers sitting in a car (traffic NPCs): TrafficService owns them.
+		-- Police officers sitting in a cruiser keep the officer branch below.
+		if
+			(model.Name == "NpcDriver" or model.Name == "NpcPassenger")
+			and not CollectionService:HasTag(model, "PoliceOfficer")
+			and carModel(model) ~= nil
+		then
+			if TrafficService:ShootOccupant(model, player, damage, headshot) then
+				return "npc", headshot
+			end
+			return nil, false
+		end
 		if CollectionService:HasTag(model, "PoliceOfficer") then
 			if player:GetAttribute("Police") == true then
 				return nil, false
@@ -282,6 +305,10 @@ local function applyHit(player: Player, def: Config.WeaponDef, result: RaycastRe
 				HeatService:Crime(player, "KnockdownPolice", result.Position)
 				print(`[Weapon] {player.Name} downed an officer`)
 			end
+			return "npc", headshot
+		end
+		local clerks = clerkService()
+		if clerks and clerks:Shoot(model, player, damage) then
 			return "npc", headshot
 		end
 		if PedestrianService:Shoot(model, player, dir) then
@@ -436,6 +463,10 @@ local function onFire(player: Player, id: string, origin: Vector3, direction: Ve
 		s.lastPanic = now
 		PedestrianService:Gunshot(pos)
 		TrafficService:Gunshot(pos)
+		local clerks = clerkService()
+		if clerks then
+			clerks:Gunshot(pos)
+		end
 	end
 	broadcastShotFx(player, origin, fxHits)
 end

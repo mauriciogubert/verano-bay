@@ -14,6 +14,7 @@
 -- (VehicleService) whose AI turns the brain's target speed into pedals and steers
 -- toward the point 1.5 s ahead on the route.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -25,11 +26,13 @@ local Vehicles = require(Shared.Config.Vehicles)
 local TrafficLogic = require(Shared.Logic.TrafficLogic)
 local VehicleMath = require(Shared.Logic.VehicleMath)
 local RoadGraph = require(Shared.Traffic.RoadGraph)
-local Graybox = require(Shared.Vehicles.Graybox)
 local Chassis = require(Shared.Vehicles.Chassis)
 local Net = require(Shared.Net.Net)
+local HeatService = require(script.Parent.HeatService)
 local VehicleService = require(script.Parent.VehicleService)
+local NpcRig = require(script.Parent.Parent.Util.NpcRig)
 local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
+local PoliceEvents = require(script.Parent.Parent.Util.PoliceEvents)
 
 type Edge = RoadGraph.Edge
 
@@ -55,7 +58,14 @@ export type Agent = {
 	panicUntil: number,
 	pullOverUntil: number,
 	farSince: number?,
-	carjacking: boolean,
+	carjacking: boolean, -- held still (a pull-out, a gunpoint bail-out, a shot driver braking)
+	driver: Model?, -- the seated NpcRig driver (physical tier only)
+	threatened: boolean, -- already held up at gunpoint: one try per car
+	ramTarget: Player?, -- steering at this player at full throttle until ramUntil
+	ramUntil: number,
+	ignorePlayer: Player?, -- after ramming: never brakes for that player again
+	dead: boolean, -- the driver was shot: the car brakes, then is released as abandoned
+	deadAt: number,
 }
 
 type StopInfo = { intersection: string, axis: string, heading: Vector3 }
@@ -78,6 +88,19 @@ local SKIN = {
 	Color3.fromRGB(170, 120, 80),
 	Color3.fromRGB(110, 75, 50),
 }
+local PANTS = {
+	Color3.fromRGB(40, 50, 80),
+	Color3.fromRGB(35, 35, 40),
+	Color3.fromRGB(80, 70, 60),
+	Color3.fromRGB(60, 60, 70),
+}
+-- Gunpoint carjacking (a driver held up with a gun out).
+local THREATEN_RANGE = 32 -- studs, player head to driver head
+local THREATEN_MAX_SPEED = 30 -- studs/s: a faster car can't be held up
+local RAM_CHANCE = 0.3 -- otherwise the driver bails out
+local RAM_SECONDS = 2.5
+local BAIL_DELAY = 0.6 -- the car brakes this long before the driver gets out
+local SHOT_BRAKE_SECONDS = 5 -- a shot driver's car is released at a standstill, or after this
 
 local TrafficService = {}
 
@@ -297,6 +320,13 @@ local function newAgent(edge: Edge, progress: number, speed: number): Agent
 		pullOverUntil = 0,
 		farSince = nil,
 		carjacking = false,
+		driver = nil,
+		threatened = false,
+		ramTarget = nil,
+		ramUntil = 0,
+		ignorePlayer = nil,
+		dead = false,
+		deadAt = 0,
 	}
 	extendRoute(a)
 	agents[id] = a
@@ -487,6 +517,10 @@ local function castAhead(a: Agent): (number, number)
 	if hit == nil or hit.Instance:IsDescendantOf(model :: Model) then
 		return math.huge, 0
 	end
+	local ignored = a.ignorePlayer and a.ignorePlayer.Character
+	if ignored and hit.Instance:IsDescendantOf(ignored) then
+		return math.huge, 0
+	end
 	local otherSpeed = hit.Instance.AssemblyLinearVelocity:Dot(dir)
 	return hit.Distance + 0.5, math.max(otherSpeed, 0)
 end
@@ -584,11 +618,33 @@ local function aiFor(a: Agent): VehicleService.AIInput
 		trackProgress(a, root.Position, cf.LookVector)
 		local v = chassis.forwardSpeed
 
-		-- Steering: pure pursuit on a point 1.5 s ahead.
-		local lookahead = math.max(Traffic.minLookahead, v * Traffic.lookaheadSeconds)
-		local target, edge = pointAhead(a, lookahead)
-		if a.pullOverUntil > os.clock() then
-			target += rightOf(flat(edge.dir).Unit) * 7
+		-- A held-up driver who chose to run you down steers at you at full throttle for
+		-- RAM_SECONDS; after that the car drives on at panic speed for panicSeconds and
+		-- never brakes for that player again.
+		local ramRoot: BasePart? = nil
+		local rammed = a.ramTarget
+		if rammed then
+			if os.clock() < a.ramUntil then
+				local character = rammed.Character
+				ramRoot = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			else
+				a.ramTarget = nil
+				a.ignorePlayer = rammed
+				a.panicUntil = math.max(a.panicUntil, os.clock() + Traffic.panicSeconds)
+			end
+		end
+
+		-- Steering: pure pursuit on a point 1.5 s ahead (or at the player when ramming).
+		local target: Vector3
+		if ramRoot then
+			target = ramRoot.Position
+		else
+			local lookahead = math.max(Traffic.minLookahead, v * Traffic.lookaheadSeconds)
+			local ahead, edge = pointAhead(a, lookahead)
+			target = ahead
+			if a.pullOverUntil > os.clock() then
+				target += rightOf(flat(edge.dir).Unit) * 7
+			end
 		end
 		local localTarget = cf:PointToObjectSpace(Vector3.new(target.X, root.Position.Y, target.Z))
 		local distance = math.max(flat(localTarget).Magnitude, 1)
@@ -601,7 +657,9 @@ local function aiFor(a: Agent): VehicleService.AIInput
 		-- (that would engage reverse); the idle hold keeps a stopped car still.
 		local want = a.targetSpeed
 		local throttle: number
-		if want < 0.5 and v < 2 then
+		if ramRoot then
+			throttle = 1
+		elseif want < 0.5 and v < 2 then
 			throttle = 0
 		else
 			throttle = math.clamp((want - v) * 0.25, -1, 1)
@@ -627,17 +685,21 @@ local function doorPosition(model: Model): Vector3
 end
 
 -- Hand a traffic car over to the world: no AI, a normal "Drive" prompt, no NPC
--- driver, and the stolen-car despawn rule.
-local function releaseCar(a: Agent, model: Model)
+-- driver (unless keepDriver: a shot driver stays slumped at the wheel), and the
+-- stolen-car despawn rule.
+local function releaseCar(a: Agent, model: Model, keepDriver: boolean?)
 	removeAgent(a, false)
 	model:SetAttribute("TrafficId", nil)
 	castFilterDirty = true -- no longer traffic: the look-ahead must see this car
 	VehicleService:SetAI(model, nil)
 	VehicleService:SetPrompt(model, nil)
 	VehicleService:MarkStolen(model)
-	local driver = model:FindFirstChild("NpcDriver")
-	if driver then
-		driver:Destroy()
+	if keepDriver ~= true then
+		local driver = model:FindFirstChild("NpcDriver")
+		if driver then
+			driver:Destroy()
+		end
+		a.driver = nil
 	end
 end
 
@@ -698,7 +760,182 @@ local function carjack(a: Agent, player: Player)
 	end)
 end
 
+-- Gunpoint carjacking and shot drivers -----------------------------------------------------
+
+local function armed(character: Model): boolean
+	local tool = character:FindFirstChildOfClass("Tool")
+	local id = if tool then tool:GetAttribute("WeaponId") else nil
+	return type(id) == "string" and id ~= "STUN"
+end
+
+local function destroyThreatenPrompt(rig: Model?)
+	local head = rig and rig:FindFirstChild("Head")
+	local prompt = head and head:FindFirstChild("ThreatenPrompt")
+	if prompt then
+		prompt:Destroy()
+	end
+end
+
+-- Everything the server checks before it believes a "Threaten" press.
+local function threatenChecks(a: Agent, player: Player): (boolean, string?)
+	local model = a.model
+	local root = model and model.PrimaryPart
+	local rig = a.driver
+	local rigHuman = rig and rig:FindFirstChildOfClass("Humanoid")
+	local rigHead = rig and rig:FindFirstChild("Head") :: BasePart?
+	if model == nil or root == nil or agents[a.id] ~= a or a.tier ~= "physical" then
+		return false, "car gone"
+	end
+	if rig == nil or rigHuman == nil or rigHead == nil or rigHuman.Health <= 0 or rig.Parent ~= model then
+		return false, "no driver"
+	end
+	if a.threatened or a.carjacking or a.dead then
+		return false, "already held up"
+	end
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local head = character and character:FindFirstChild("Head") :: BasePart?
+	if character == nil or humanoid == nil or head == nil or humanoid.Health <= 0 or humanoid.SeatPart ~= nil then
+		return false, "player can't"
+	end
+	if
+		player:GetAttribute("Downed") == true
+		or player:GetAttribute("Jailed") == true
+		or player:GetAttribute("Police") == true
+	then
+		return false, "player can't"
+	end
+	if not armed(character) then
+		return false, "no gun"
+	end
+	if (head.Position - rigHead.Position).Magnitude > THREATEN_RANGE then
+		return false, "too far"
+	end
+	if root.AssemblyLinearVelocity.Magnitude >= THREATEN_MAX_SPEED then
+		return false, "car too fast"
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character, model }
+	if Workspace:Raycast(head.Position, rigHead.Position - head.Position, params) ~= nil then
+		return false, "no line of sight"
+	end
+	return true, nil
+end
+
+-- A held-up driver: 30% put their foot down and aim for you, 70% brake and bail out,
+-- which leaves the car open for the normal "Drive" prompt.
+local function threaten(a: Agent, player: Player)
+	local ok, why = threatenChecks(a, player)
+	if not ok then
+		print(`[Traffic] threaten by {player.Name} refused: {why}`)
+		return
+	end
+	local model = a.model :: Model
+	local root = model.PrimaryPart :: BasePart
+	a.threatened = true
+	destroyThreatenPrompt(a.driver)
+	HeatService:Crime(player, "Carjack", root.Position)
+	if rng:NextNumber() < RAM_CHANCE then
+		a.ramTarget = player
+		a.ramUntil = os.clock() + RAM_SECONDS
+		print(`[Traffic] driver of {a.specId} #{a.id} is ramming {player.Name}`)
+		return
+	end
+	a.carjacking = true -- the car holds still while the driver gets out
+	task.delay(BAIL_DELAY, function()
+		if agents[a.id] ~= a or a.dead or model.Parent == nil or model.PrimaryPart == nil then
+			return
+		end
+		local door = doorPosition(model)
+		local character = player.Character
+		local hrp = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local threat = if hrp then hrp.Position else root.Position
+		releaseCar(a, model)
+		stats.fled += 1
+		print(`[Traffic] driver of {a.specId} #{a.id} bailed out on {player.Name}`)
+		local peds = pedestrians()
+		if peds then
+			peds:SpawnFleeing(door + Vector3.new(0, 2, 0), threat)
+			peds:ReportCrime(player, "Carjack", root.Position)
+		end
+	end)
+end
+
+local function addThreatenPrompt(a: Agent, rig: Model)
+	local head = rig:FindFirstChild("Head")
+	if head == nil then
+		return
+	end
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "ThreatenPrompt"
+	prompt.ActionText = "Threaten"
+	prompt.ObjectText = "Driver"
+	prompt.KeyboardKeyCode = Enum.KeyCode.F
+	prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 30
+	prompt.RequiresLineOfSight = false -- CarjackController gates it on the aim ray
+	prompt.Exclusivity = Enum.ProximityPromptExclusivity.OneGlobally
+	prompt.Enabled = true
+	prompt.Parent = head
+	CollectionService:AddTag(prompt, "ThreatenPrompt")
+	prompt.Triggered:Connect(function(player: Player)
+		threaten(a, player)
+	end)
+end
+
+-- When a player gets into a car with a slumped driver, the driver is pulled out at the
+-- door and falls.
+local function watchPickup(model: Model, rig: Model)
+	local seat = model:FindFirstChild("DriverSeat") :: Seat?
+	if seat == nil then
+		return
+	end
+	local conn: RBXScriptConnection? = nil
+	conn = seat:GetPropertyChangedSignal("Occupant"):Connect(function()
+		local occupant = seat.Occupant
+		if occupant == nil or Players:GetPlayerFromCharacter(occupant.Parent) == nil then
+			return
+		end
+		if conn then
+			conn:Disconnect()
+		end
+		local root = model.PrimaryPart
+		if root and rig.Parent == model then
+			local at = CFrame.new(doorPosition(model) + Vector3.new(0, 2, 0)) * root.CFrame.Rotation
+			NpcRig.unseat(rig, at)
+			NpcRig.knockDown(rig)
+		end
+	end)
+end
+
 -- Tiers ---------------------------------------------------------------------------------
+
+local function seatDriver(a: Agent, model: Model)
+	local seat = model:FindFirstChild("DriverSeat")
+	if seat == nil or not seat:IsA("BasePart") then
+		return
+	end
+	local ok, result = pcall(function()
+		local rig = NpcRig.build({
+			skin = SKIN[a.id % #SKIN + 1],
+			shirt = Traffic.colors[(a.id * 7) % #Traffic.colors + 1],
+			pants = PANTS[a.id % #PANTS + 1],
+		}, "NpcDriver")
+		NpcRig.seat(rig, seat.CFrame, model)
+		return rig
+	end)
+	if not ok then
+		warn(`[Traffic] could not seat a driver in car #{a.id}: {result}`)
+		return
+	end
+	local rig = result :: Model
+	a.driver = rig
+	if not a.threatened then
+		addThreatenPrompt(a, rig)
+	end
+end
 
 local function promote(a: Agent)
 	local e = a.route[1]
@@ -715,7 +952,7 @@ local function promote(a: Agent)
 		holdDuration = Traffic.carjack.holdSeconds,
 	})
 	model.Name = `Traffic{a.id}_{a.specId}`
-	Graybox.addDriver(model, SKIN[a.id % #SKIN + 1], Traffic.colors[(a.id * 7) % #Traffic.colors + 1])
+	seatDriver(a, model)
 	local root = model.PrimaryPart :: BasePart
 	root.AssemblyLinearVelocity = dir * a.speed
 	a.model = model
@@ -734,6 +971,7 @@ local function demote(a: Agent)
 	end
 	a.model = nil
 	a.chassis = nil
+	a.driver = nil
 	a.tier = "logical"
 	a.farSince = nil
 	stats.demotions += 1
@@ -787,6 +1025,9 @@ local function updateTiers(now: number)
 	table.sort(candidates, function(x, y)
 		return x.distance < y.distance
 	end)
+	if not NpcRig.isReady() then
+		return -- the driver template is still being built: promoting would yield
+	end
 	for _, c in candidates do
 		if physical >= physicalCap then
 			break
@@ -946,6 +1187,13 @@ local function tick(dt: number, now: number)
 				continue
 			end
 			VehicleService:SetPromptEnabled(model, a.speed < Traffic.carjack.maxSpeed and not a.carjacking)
+			if a.dead then
+				-- A shot driver: the car brakes, then is left on the road for anyone to take.
+				if a.speed < 1.5 or now - a.deadAt > SHOT_BRAKE_SECONDS then
+					releaseCar(a, model, true)
+				end
+				continue
+			end
 		end
 
 		local pos = positionOf(a)
@@ -1085,13 +1333,55 @@ function TrafficService:GetWitnesses(pos: Vector3, radius: number): { { name: st
 	return list
 end
 
+-- A bullet hit a driver or passenger rig sitting in a traffic car (WeaponService routes
+-- it here). The rig's Humanoid takes the damage; at 0 the driver slumps at the wheel,
+-- the car brakes to a stop and is then left on the road with a normal "Drive" prompt.
+-- When a player takes it, the slumped driver is pulled out and falls. Returns false when
+-- the shot did nothing (not a live traffic driver).
+function TrafficService:ShootOccupant(rig: Model, shooter: Player, damage: number, _headshot: boolean): boolean
+	local car = rig.Parent
+	local humanoid = rig:FindFirstChildOfClass("Humanoid")
+	if car == nil or not car:IsA("Model") or humanoid == nil or humanoid.Health <= 0 then
+		return false
+	end
+	local id = car:GetAttribute("TrafficId")
+	local a = if type(id) == "number" then agents[id] else nil
+	if a == nil or a.driver ~= rig or a.model ~= car or a.dead then
+		return false
+	end
+	humanoid:TakeDamage(damage)
+	if humanoid.Health > 0 then
+		return true
+	end
+	NpcRig.pose(rig, "slump")
+	a.dead = true
+	a.deadAt = os.clock()
+	a.carjacking = true -- handbrake: the car stops
+	a.ramTarget = nil
+	a.ramUntil = 0
+	destroyThreatenPrompt(rig)
+	watchPickup(car, rig)
+	local head = rig:FindFirstChild("Head") :: BasePart?
+	local pos = if head then head.Position else (car.PrimaryPart :: BasePart).Position
+	print(`[Traffic] {shooter.Name} shot the driver of {a.specId} #{a.id}`)
+	HeatService:Crime(shooter, "KnockdownCivilian", pos)
+	local peds = pedestrians()
+	if peds then
+		peds:ReportCrime(shooter, "KnockdownCivilian", pos)
+	end
+	if shooter:GetAttribute("Police") == true then
+		PoliceEvents.strike:Fire(shooter, "knocked down a civilian")
+	end
+	return true
+end
+
 -- Gunfire within 80 studs: panic-drive for 15 s (+40% speed, ignore lights).
 function TrafficService:Gunshot(pos: Vector3)
 	local now = os.clock()
 	local n = 0
 	for _, a in agents do
 		if (positionOf(a) - pos).Magnitude <= Traffic.panicRadius then
-			a.panicUntil = now + Traffic.panicSeconds
+			a.panicUntil = math.max(a.panicUntil, now + Traffic.panicSeconds)
 			n += 1
 		end
 	end
@@ -1168,6 +1458,7 @@ function TrafficService:Start()
 	if graph == nil then
 		return
 	end
+	task.spawn(NpcRig.warm) -- the first R6 build yields; promotions wait for it
 	updateLights()
 	local tickEvery = 1 / Traffic.logicalHz
 	local snapshotEvery = 1 / Traffic.snapshotHz
