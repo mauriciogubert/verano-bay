@@ -26,6 +26,7 @@ local Workspace = game:GetService("Workspace")
 local Economy = require(ReplicatedStorage.Shared.Config.Economy)
 local WeaponsConfig = require(ReplicatedStorage.Shared.Config.Weapons)
 local WeaponsLogic = require(ReplicatedStorage.Shared.Logic.Weapons)
+local Net = require(ReplicatedStorage.Shared.Net.Net)
 local ArrestService = require(script.Parent.ArrestService)
 local BagService = require(script.Parent.BagService)
 local EconomyService = require(script.Parent.EconomyService)
@@ -268,6 +269,9 @@ local function down(player: Player, source: string, attacker: Player?)
 	end
 	print(`[Health] {player.Name} downed ({source}){if s.policeDown then ", jail next" else ""}`)
 	Notify.send(player, "You're down", "bad")
+	if attacker ~= nil and attacker ~= player and attacker.Parent == Players then
+		Net.fireClient("DownedFeed", attacker, player.DisplayName)
+	end
 	task.delay(DOWNED_SECONDS, function()
 		if player.Character ~= character or player.Parent ~= Players then
 			return

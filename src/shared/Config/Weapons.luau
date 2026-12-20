@@ -19,6 +19,7 @@ export type WeaponDef = {
 	stun: boolean?, -- hits stun instead of damaging
 	cooldown: number?, -- seconds between shots, checked strictly
 	policeOnly: boolean?, -- only in the police kit
+	recoilDeg: number, -- pitch kick per shot, degrees
 }
 
 local Weapons = {}
@@ -39,6 +40,7 @@ Weapons.list = {
 		reloadSeconds = 1.4,
 		color = Color3.fromRGB(45, 45, 50),
 		size = Vector3.new(0.4, 0.9, 1.4),
+		recoilDeg = 1.2,
 	},
 	MX = {
 		id = "MX",
@@ -55,6 +57,7 @@ Weapons.list = {
 		reloadSeconds = 2,
 		color = Color3.fromRGB(60, 60, 70),
 		size = Vector3.new(0.45, 1, 2.2),
+		recoilDeg = 0.7,
 	},
 	R12 = {
 		id = "R12",
@@ -71,6 +74,7 @@ Weapons.list = {
 		reloadSeconds = 2.6,
 		color = Color3.fromRGB(90, 60, 40),
 		size = Vector3.new(0.45, 0.8, 3.4),
+		recoilDeg = 3.5,
 	},
 	K7 = {
 		id = "K7",
@@ -87,6 +91,7 @@ Weapons.list = {
 		reloadSeconds = 2.2,
 		color = Color3.fromRGB(70, 75, 55),
 		size = Vector3.new(0.45, 1, 3.2),
+		recoilDeg = 0.9,
 	},
 	STUN = {
 		id = "STUN",
@@ -103,6 +108,7 @@ Weapons.list = {
 		reloadSeconds = 0.1,
 		color = Color3.fromRGB(230, 200, 40),
 		size = Vector3.new(0.4, 0.8, 1.1),
+		recoilDeg = 1.0,
 		stun = true,
 		cooldown = 6,
 		policeOnly = true,
@@ -129,6 +135,24 @@ Weapons.headshot = 1.5
 Weapons.originTolerance = 6 -- studs from the Head
 Weapons.rateTolerance = 0.8 -- a shot may come this fraction of the interval early (lag)
 Weapons.shopDistance = 14 -- studs from a ShopCounter to buy
+
+-- Physical aim (client side, see Logic/Aim). Angles are degrees unless noted.
+Weapons.aim = {
+	stiffness = 22, -- spring natural frequency, rad/s
+	damping = 0.8, -- damping ratio
+	swayWalk = 0.6, -- sway amplitude
+	swaySprint = 1.6,
+	swayProne = 0.2,
+	swayMinSpeed = 0.5, -- studs/s below which there is no sway
+	recoilYawFraction = 0.3, -- yaw kick is up to this fraction of recoilDeg, either way
+	recoilDecay = 9, -- recoil falls off as exp(-recoilDecay * t)
+	fov = 50, -- right mouse / L2
+	scopeFov = 18, -- K7 only
+	offset = { x = 1.6, y = 0.6, z = 0 }, -- Humanoid.CameraOffset with a gun out
+	aimOffset = { x = 1.2, y = 0.5, z = 0 }, -- while aiming
+	maxZoom = 10, -- studs, Player.CameraMaxZoomDistance
+	crosshairBase = 14, -- pixels
+}
 
 -- Heat from gunfire.
 Weapons.policeHearing = 300 -- studs: firing this close to police is FireNearPolice

@@ -1,13 +1,19 @@
 --!strict
--- WeaponController (GAME_PROMPT 7.6): fires the equipped weapon through the Input
--- Action System. The client casts for instant feedback (muzzle flash, tracer, hit
--- marker) and sends FireWeapon; the server re-casts and applies the damage.
+-- WeaponController (GAME_PROMPT 7.6, combat-movement plan Group B): fires the equipped weapon
+-- through the Input Action System with a physical aim. The client casts for instant feedback
+-- (muzzle flash, tracer, blood, hit marker) and sends FireWeapon; the server re-casts and applies
+-- the damage.
 --   Fire: left mouse, R2, or the touch FIRE button. Reload: R, X, or the touch button.
---   Aim: right mouse or L2, an over-the-shoulder camera aimed at the screen centre.
---   Touch: shots go to the screen centre with a 6 degree aim assist. Mouse: no assist.
+--   Aim: right mouse or L2 tightens the shot (FOV 50); the K7 rifle gets a scope (FOV 18).
+--   Camera: with a gun out (and not seated) the camera sits over the shoulder, the mouse is
+--   locked, the character faces the camera yaw, and the crosshair is drawn where the barrel
+--   really points. The barrel springs toward the camera ray's hit point and carries sway and recoil.
+--   Touch: the target gets a 6 degree aim assist. Mouse and gamepad: no assist.
+-- Player attributes written here (client only): LocalAimPitch (barrel pitch, radians), Aiming
+-- (boolean) and LocalShotAt (os.clock of the last shot, read by PoseController).
 
 local CollectionService = game:GetService("CollectionService")
-local Debris = game:GetService("Debris")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -16,11 +22,21 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config.Weapons)
 local Logic = require(ReplicatedStorage.Shared.Logic.Weapons)
+local Aim = require(ReplicatedStorage.Shared.Logic.Aim)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
+local Tracer = require(ReplicatedStorage.Shared.Fx.Tracer)
+local Muzzle = require(ReplicatedStorage.Shared.Fx.Muzzle)
+local Blood = require(ReplicatedStorage.Shared.Fx.Blood)
 
-local AIM_OFFSET = Vector3.new(1.75, 0.4, 0)
-local AIM_FOV = 55
 local ASSIST_DEGREES = 6
+local SCOPE_WEAPON = "K7"
+local AIM_SEND_INTERVAL = 0.1 -- seconds; at most 10 AimPitch messages a second
+local AIM_SEND_DELTA = 0.02 -- radians
+local FOV_SPEED = 14
+local OFFSET_SPEED = 12
+local SWAY_SPEED = 6
+-- MovementController's AlignOrientation owns the body in these states.
+local BODY_OWNED: { [string]: boolean } = { Slide = true, Dive = true, Prone = true, Vault = true }
 
 local WeaponController = {}
 
@@ -34,11 +50,40 @@ local lastShot = -math.huge
 local firing = false
 local aiming = false
 local normalFov = 70
+local fovCustom = false -- we have moved the camera's FieldOfView
 
-local gui: ScreenGui -- crosshair and hit marker; ignores insets so it lines up with the camera ray
+-- Aim state (alive only while a gun is out).
+local camActive = false
+local camHumanoid: Humanoid? = nil
+local prevAutoRotate = true
+local prevMouseIcon = true
+local savedZoom: number? = nil
+local spring: Aim.Spring? = nil
+local recoil = Aim.newRecoil()
+local swayAmp = 0
+local barrelDir: Vector3? = nil
+local lastAimSent = 0
+local lastAimSentAt = -math.huge
+local lastPitchAttr = 0
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+local rayChar: Model? = nil
+local rng = Random.new()
+local hudShown = false
+local lastViewport = Vector2.zero
+
+local gui: ScreenGui -- crosshair, scope and hit marker; ignores insets so it lines up with the camera ray
 local controlsGui: ScreenGui -- ammo label and touch buttons; default safe insets
 local ammoLabel: TextLabel
 local crosshair: Frame
+local scope: Frame
+local scopeTop: Frame
+local scopeBottom: Frame
+local scopeLeft: Frame
+local scopeRight: Frame
+local scopeRing: Frame
+local scopeLineH: Frame
+local scopeLineV: Frame
 local hitMarker: TextLabel
 local touchFire: TextButton
 local touchReload: TextButton
@@ -52,16 +97,26 @@ local function isTouch(): boolean
 	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
 end
 
-local function centerAim(): boolean
-	return aiming or UserInputService.PreferredInput ~= Enum.PreferredInput.KeyboardAndMouse
+local function isMouse(): boolean
+	return UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
+end
+
+local function isScoped(): boolean
+	return aiming and def ~= nil and (def :: Config.WeaponDef).id == SCOPE_WEAPON
+end
+
+local function rand(): number
+	return rng:NextNumber()
 end
 
 local function refreshHud()
 	local tool = equipped
 	local d = def
 	local show = tool ~= nil and d ~= nil
+	hudShown = show
 	ammoLabel.Visible = show
-	crosshair.Visible = show and centerAim()
+	crosshair.Visible = show and camActive and not isScoped()
+	scope.Visible = show and camActive and isScoped()
 	touchFire.Visible = show and isTouch()
 	touchReload.Visible = show and isTouch()
 	if tool and d then
@@ -98,17 +153,33 @@ local function assistTargets(): { BasePart }
 	return list
 end
 
--- Where the shot should go, as a world point.
-local function aimPoint(params: RaycastParams): Vector3
-	local camera = Workspace.CurrentCamera
-	local screen = if centerAim() then camera.ViewportSize / 2 else UserInputService:GetMouseLocation()
-	local ray = camera:ViewportPointToRay(screen.X, screen.Y)
-	if isTouch() and def then
+local function paramsFor(char: Model): RaycastParams
+	if rayChar ~= char then
+		rayChar = char
+		rayParams.FilterDescendantsInstances = { char }
+	end
+	return rayParams
+end
+
+local function muzzleOf(tool: Tool): Attachment?
+	local handle = tool:FindFirstChild("Handle")
+	local muzzle = handle and handle:FindFirstChild("Muzzle")
+	if muzzle and muzzle:IsA("Attachment") then
+		return muzzle
+	end
+	return nil
+end
+
+-- Where the camera ray through the screen centre lands, as a world point (touch: with assist).
+local function aimPoint(camera: Camera, d: Config.WeaponDef, params: RaycastParams): Vector3
+	local size = camera.ViewportSize
+	local ray = camera:ViewportPointToRay(size.X / 2, size.Y / 2)
+	if isTouch() then
 		local best: BasePart? = nil
 		local bestAngle = math.rad(ASSIST_DEGREES)
 		for _, root in assistTargets() do
 			local to = root.Position - ray.Origin
-			if to.Magnitude <= (def :: Config.WeaponDef).range then
+			if to.Magnitude <= d.range then
 				local angle = math.acos(math.clamp(to.Unit:Dot(ray.Direction.Unit), -1, 1))
 				if angle < bestAngle then
 					best, bestAngle = root, angle
@@ -123,38 +194,241 @@ local function aimPoint(params: RaycastParams): Vector3
 	return if result then result.Position else ray.Origin + ray.Direction.Unit * 1000
 end
 
-local function tracer(from: Vector3, to: Vector3)
-	local length = (to - from).Magnitude
-	if length < 0.5 then
-		return
-	end
-	local part = Instance.new("Part")
-	part.Name = "Tracer"
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.CastShadow = false
-	part.Material = Enum.Material.Neon
-	part.Color = Color3.fromRGB(255, 220, 140)
-	part.Size = Vector3.new(0.08, 0.08, length)
-	part.CFrame = CFrame.lookAt(from, to) * CFrame.new(0, 0, -length / 2)
-	part.Parent = Workspace
-	Debris:AddItem(part, 0.06)
+local function isFlesh(inst: Instance): boolean
+	local model = inst:FindFirstAncestorOfClass("Model")
+	return model ~= nil and model:FindFirstChildOfClass("Humanoid") ~= nil
 end
 
-local function muzzleFlash(tool: Tool)
-	local handle = tool:FindFirstChild("Handle")
-	local muzzle = handle and handle:FindFirstChild("Muzzle")
-	if muzzle == nil then
+local function layoutScope(viewport: Vector2)
+	local side = math.floor(math.min(viewport.X, viewport.Y) * 0.9)
+	local x0 = math.floor((viewport.X - side) / 2)
+	local y0 = math.floor((viewport.Y - side) / 2)
+	scopeTop.Position = UDim2.fromOffset(0, 0)
+	scopeTop.Size = UDim2.fromOffset(viewport.X, y0)
+	scopeBottom.Position = UDim2.fromOffset(0, y0 + side)
+	scopeBottom.Size = UDim2.fromOffset(viewport.X, viewport.Y - y0 - side + 1)
+	scopeLeft.Position = UDim2.fromOffset(0, y0)
+	scopeLeft.Size = UDim2.fromOffset(x0, side)
+	scopeRight.Position = UDim2.fromOffset(x0 + side, y0)
+	scopeRight.Size = UDim2.fromOffset(viewport.X - x0 - side + 1, side)
+	scopeRing.Position = UDim2.fromOffset(viewport.X / 2, viewport.Y / 2)
+	scopeRing.Size = UDim2.fromOffset(side, side)
+	local stroke = scopeRing:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Thickness = math.ceil(side * 0.25) -- the ring has to cover the square's corners
+	end
+	scopeLineH.Position = UDim2.fromOffset(viewport.X / 2, viewport.Y / 2)
+	scopeLineH.Size = UDim2.fromOffset(side, 2)
+	scopeLineV.Position = UDim2.fromOffset(viewport.X / 2, viewport.Y / 2)
+	scopeLineV.Size = UDim2.fromOffset(2, side)
+end
+
+local function sendAimPitch(pitch: number)
+	lastAimSent = pitch
+	lastAimSentAt = os.clock()
+	Net.fireServer("AimPitch", math.clamp(pitch, -1.6, 1.6))
+end
+
+-- Puts the camera, mouse, rotation and aim attributes back the way they were.
+local function releaseCamera()
+	if not camActive then
 		return
 	end
-	local light = Instance.new("PointLight")
-	light.Color = Color3.fromRGB(255, 200, 120)
-	light.Range = 10
-	light.Brightness = 4
-	light.Parent = muzzle
-	Debris:AddItem(light, 0.05)
+	camActive = false
+	local humanoid = camHumanoid
+	camHumanoid = nil
+	if humanoid then
+		humanoid.CameraOffset = Vector3.zero
+		humanoid.AutoRotate = prevAutoRotate
+	end
+	if savedZoom then
+		player.CameraMaxZoomDistance = savedZoom
+		savedZoom = nil
+	end
+	if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
+	UserInputService.MouseIconEnabled = prevMouseIcon
+	local camera = Workspace.CurrentCamera
+	if fovCustom and camera then
+		camera.FieldOfView = normalFov
+	end
+	fovCustom = false
+	spring = nil
+	barrelDir = nil
+	swayAmp = 0
+	recoil = Aim.newRecoil()
+	player:SetAttribute("LocalAimPitch", nil)
+	player:SetAttribute("Aiming", false)
+	lastPitchAttr = 0
+	if lastAimSent ~= 0 then
+		sendAimPitch(0)
+	end
+	crosshair.Visible = false
+	scope.Visible = false
+end
+
+-- True while a click-driven panel (shop, dealer, phone) is showing: the mouse must stay free for it.
+local PANEL_GUIS = { "ShopPanel", "Dealer", "Phone" }
+
+local function panelOpen(): boolean
+	local playerGui = player:FindFirstChildOfClass("PlayerGui")
+	if playerGui == nil then
+		return false
+	end
+	for _, name in PANEL_GUIS do
+		local screen = playerGui:FindFirstChild(name)
+		if screen then
+			for _, child in screen:GetChildren() do
+				if child:IsA("Frame") and child.Visible then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+-- Once a frame while a gun is out: camera, body yaw, the spring-driven barrel, the crosshair.
+local function update(dt: number)
+	local camera = Workspace.CurrentCamera
+	local char = character()
+	local tool, d = equipped, def
+	local humanoid = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	local root = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	if
+		camera == nil
+		or char == nil
+		or tool == nil
+		or d == nil
+		or humanoid == nil
+		or root == nil
+		or not root:IsA("BasePart")
+		or humanoid.Health <= 0
+		or humanoid.SeatPart ~= nil
+		or player:GetAttribute("Downed") == true
+	then
+		releaseCamera()
+		return
+	end
+
+	local cfg = Config.aim
+	if not camActive then
+		camActive = true
+		camHumanoid = humanoid
+		prevAutoRotate = humanoid.AutoRotate
+		prevMouseIcon = UserInputService.MouseIconEnabled
+		savedZoom = player.CameraMaxZoomDistance
+		if not fovCustom then
+			normalFov = camera.FieldOfView
+		end
+		refreshHud()
+	end
+
+	-- Camera.
+	local offset = if aiming then cfg.aimOffset else cfg.offset
+	local wantedOffset = Vector3.new(offset.x, offset.y, offset.z)
+	humanoid.CameraOffset = humanoid.CameraOffset:Lerp(wantedOffset, math.min(1, dt * OFFSET_SPEED))
+	local zoomCap = math.min(savedZoom or cfg.maxZoom, cfg.maxZoom)
+	if player.CameraMaxZoomDistance ~= zoomCap then
+		player.CameraMaxZoomDistance = zoomCap
+	end
+	if
+		isMouse()
+		and UserInputService:GetFocusedTextBox() == nil
+		and not GuiService.MenuIsOpen
+		and not panelOpen()
+	then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+		UserInputService.MouseIconEnabled = false
+	else
+		if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		end
+		UserInputService.MouseIconEnabled = prevMouseIcon
+	end
+	local fovTarget = if aiming then (if isScoped() then cfg.scopeFov else cfg.fov) else normalFov
+	if aiming or fovCustom then
+		local fov = camera.FieldOfView
+		if not aiming and math.abs(fovTarget - fov) < 0.1 then
+			camera.FieldOfView = normalFov
+			fovCustom = false
+		else
+			fovCustom = true
+			camera.FieldOfView = fov + (fovTarget - fov) * math.min(1, dt * FOV_SPEED)
+		end
+	end
+
+	-- The body faces the camera yaw, unless MovementController's AlignOrientation owns it.
+	local move = player:GetAttribute("LocalMove")
+	humanoid.AutoRotate = false
+	if not (type(move) == "string" and BODY_OWNED[move]) and not humanoid.PlatformStand then
+		local look = camera.CFrame.LookVector
+		local yaw = math.atan2(-look.X, -look.Z)
+		local forward = root.CFrame.LookVector
+		if math.abs(Aim.angleDiff(math.atan2(-forward.X, -forward.Z), yaw)) > 0.005 then
+			root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0)
+		end
+	end
+
+	-- Barrel: spring toward the camera ray's hit point, plus sway and recoil.
+	local params = paramsFor(char)
+	local muzzle = muzzleOf(tool)
+	local origin = if muzzle then muzzle.WorldPosition else root.Position + Vector3.new(0, 1.5, 0)
+	local camLook = camera.CFrame.LookVector
+	local target = aimPoint(camera, d, params)
+	local toTarget = target - origin
+	if toTarget.Magnitude < 1 or toTarget:Dot(camLook) < 0 then
+		toTarget = camLook -- the hit point is at or behind the muzzle: just point where the camera does
+	end
+	local targetYaw, targetPitch = Aim.dirToAngles(toTarget.X, toTarget.Y, toTarget.Z)
+	local barrel = spring
+	if barrel == nil then
+		barrel = Aim.newSpring(targetYaw, targetPitch)
+		spring = barrel
+	end
+	Aim.step(barrel, targetYaw, targetPitch, dt)
+	local velocity = root.AssemblyLinearVelocity
+	local speed = math.sqrt(velocity.X * velocity.X + velocity.Z * velocity.Z)
+	local ampTarget = Aim.swayAmplitude(if type(move) == "string" then move else "Walk", speed)
+	swayAmp += (ampTarget - swayAmp) * math.min(1, dt * SWAY_SPEED)
+	local swayYaw, swayPitch = Aim.sway(os.clock(), swayAmp)
+	Aim.decay(recoil, dt)
+	local yaw, pitch = Aim.compose(barrel, swayYaw, swayPitch, recoil)
+	local dx, dy, dz = Aim.anglesToDir(yaw, pitch)
+	local dir = Vector3.new(dx, dy, dz)
+	barrelDir = dir
+
+	-- Replicate the pose inputs.
+	if math.abs(pitch - lastPitchAttr) > 0.005 then
+		lastPitchAttr = pitch
+		player:SetAttribute("LocalAimPitch", math.round(pitch * 100) / 100)
+	end
+	player:SetAttribute("Aiming", aiming)
+	if os.clock() - lastAimSentAt >= AIM_SEND_INTERVAL and math.abs(pitch - lastAimSent) > AIM_SEND_DELTA then
+		sendAimPitch(pitch)
+	end
+
+	-- Crosshair at the screen position of where the barrel really points.
+	local viewport = camera.ViewportSize
+	if viewport ~= lastViewport then
+		lastViewport = viewport
+		layoutScope(viewport)
+	end
+	local hit = Workspace:Raycast(origin, dir * 1000, params)
+	local point = if hit then hit.Position else origin + dir * 500
+	local screen = camera:WorldToViewportPoint(point)
+	local scoped = isScoped()
+	if screen.Z > 0 and hudShown and not scoped then
+		local pixelsPerDegree = viewport.Y / camera.FieldOfView
+		local size = math.min(80, Aim.crosshairSize(cfg.crosshairBase, pixelsPerDegree, swayAmp, recoil.pitch))
+		crosshair.Position = UDim2.fromOffset(screen.X, screen.Y)
+		crosshair.Size = UDim2.fromOffset(size, size)
+		crosshair.Visible = true
+	else
+		crosshair.Visible = false
+	end
+	scope.Visible = hudShown and scoped
 end
 
 local function reload()
@@ -179,7 +453,8 @@ local function shoot()
 	end
 	local humanoid = char:FindFirstChildOfClass("Humanoid")
 	local head = char:FindFirstChild("Head") :: BasePart?
-	if humanoid == nil or head == nil or humanoid.SeatPart ~= nil or humanoid.Health <= 0 then
+	local camera = Workspace.CurrentCamera
+	if humanoid == nil or head == nil or camera == nil or humanoid.SeatPart ~= nil or humanoid.Health <= 0 then
 		return
 	end
 	if player:GetAttribute("Downed") == true or player:GetAttribute("Jailed") == true then
@@ -196,36 +471,48 @@ local function shoot()
 	lastShot = now
 	localMag -= 1
 
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { char }
-	local origin = head.Position
-	local target = aimPoint(params)
-	local dir = (target - origin).Unit
-	Net.fireServer("FireWeapon", d.id, origin, dir)
-
-	muzzleFlash(tool)
-	local handle = tool:FindFirstChild("Handle")
-	local muzzle = handle and handle:FindFirstChild("Muzzle") :: Attachment?
-	local from = if muzzle then muzzle.WorldPosition else origin
-	local dirs = if d.pellets > 1 then Logic.spread(dir, d.pellets, d.spreadDeg, Random.new()) else { dir }
-	for _, pellet in dirs do
-		local result = Workspace:Raycast(origin, pellet * d.range, params)
-		tracer(from, if result then result.Position else origin + pellet * d.range)
+	local params = paramsFor(char)
+	local muzzle = muzzleOf(tool)
+	local from = head.Position
+	if muzzle then
+		from = muzzle.WorldPosition
+		-- A muzzle poking through a wall would fail the server's origin check: shoot from the head.
+		if Workspace:Raycast(head.Position, from - head.Position, params) then
+			from = head.Position
+		end
 	end
+	-- The server accepts origins within Config.originTolerance of the head: keep the sent origin
+	-- close to the head (the head-to-netFrom line lies on the wall-checked head-to-muzzle line).
+	local netFrom = from
+	local off = from - head.Position
+	if off.Magnitude > 2 then
+		netFrom = head.Position + off.Unit * 2
+	end
+	local dir = barrelDir or camera.CFrame.LookVector
+	Net.fireServer("FireWeapon", d.id, netFrom, dir)
+	player:SetAttribute("LocalShotAt", now)
+
+	Muzzle.flash(muzzle, from)
+	local dirs = if d.pellets > 1 then Logic.spread(dir, d.pellets, d.spreadDeg, rng) else { dir }
+	for _, pellet in dirs do
+		local result = Workspace:Raycast(netFrom, pellet * d.range, params)
+		Tracer.draw(from, if result then result.Position else netFrom + pellet * d.range)
+		if result and d.stun ~= true and isFlesh(result.Instance) then
+			Blood.burst(result.Position, result.Normal)
+		end
+	end
+	Aim.kick(recoil, d.recoilDeg, rand)
 	refreshHud()
 end
 
 local function setAiming(on: boolean)
+	local was = aiming
 	aiming = on and equipped ~= nil
-	local humanoid = character() and (character() :: Model):FindFirstChildOfClass("Humanoid")
-	if humanoid then
-		humanoid.CameraOffset = if aiming then AIM_OFFSET else Vector3.zero
+	local camera = Workspace.CurrentCamera
+	if aiming and not was and not fovCustom and camera then
+		normalFov = camera.FieldOfView
 	end
-	Workspace.CurrentCamera.FieldOfView = if aiming then AIM_FOV else normalFov
-	if not aiming then
-		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-	end
+	player:SetAttribute("Aiming", aiming)
 	refreshHud()
 end
 
@@ -273,6 +560,7 @@ local function equip(tool: Tool?)
 	context.Enabled = equipped ~= nil
 	if equipped == nil then
 		setAiming(false)
+		releaseCamera()
 	end
 	refreshHud()
 end
@@ -323,6 +611,48 @@ local function touchButton(name: string, text: string, pos: UDim2, size: number)
 	return b
 end
 
+local function blackFrame(name: string, parent: Instance): Frame
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.BackgroundColor3 = Color3.new(0, 0, 0)
+	f.BorderSizePixel = 0
+	f.Parent = parent
+	return f
+end
+
+local function buildScope()
+	scope = Instance.new("Frame")
+	scope.Name = "Scope"
+	scope.BackgroundTransparency = 1
+	scope.Size = UDim2.fromScale(1, 1)
+	scope.ZIndex = 1
+	scope.Visible = false
+	scope.Parent = gui
+	scopeTop = blackFrame("Top", scope)
+	scopeBottom = blackFrame("Bottom", scope)
+	scopeLeft = blackFrame("Left", scope)
+	scopeRight = blackFrame("Right", scope)
+	-- A transparent circle with a very thick black stroke blacks out the square's corners.
+	scopeRing = Instance.new("Frame")
+	scopeRing.Name = "Ring"
+	scopeRing.AnchorPoint = Vector2.new(0.5, 0.5)
+	scopeRing.BackgroundTransparency = 1
+	scopeRing.BorderSizePixel = 0
+	local ringCorner = Instance.new("UICorner")
+	ringCorner.CornerRadius = UDim.new(0.5, 0)
+	ringCorner.Parent = scopeRing
+	local ringStroke = Instance.new("UIStroke")
+	ringStroke.Color = Color3.new(0, 0, 0)
+	ringStroke.Thickness = 100
+	ringStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	ringStroke.Parent = scopeRing
+	scopeRing.Parent = scope
+	scopeLineH = blackFrame("LineH", scope)
+	scopeLineH.AnchorPoint = Vector2.new(0.5, 0.5)
+	scopeLineV = blackFrame("LineV", scope)
+	scopeLineV.AnchorPoint = Vector2.new(0.5, 0.5)
+end
+
 local function buildGui()
 	gui = Instance.new("ScreenGui")
 	gui.Name = "WeaponHud"
@@ -341,20 +671,33 @@ local function buildGui()
 	ammoLabel.TextXAlignment = Enum.TextXAlignment.Right
 	ammoLabel.Visible = false
 
+	buildScope()
+
+	-- A small ring with a centre dot; PlayerGui-space position and size are set every frame.
 	crosshair = Instance.new("Frame")
 	crosshair.Name = "Crosshair"
 	crosshair.AnchorPoint = Vector2.new(0.5, 0.5)
 	crosshair.Position = UDim2.fromScale(0.5, 0.5)
-	crosshair.Size = UDim2.fromOffset(6, 6)
-	crosshair.BackgroundColor3 = Color3.new(1, 1, 1)
+	crosshair.Size = UDim2.fromOffset(Config.aim.crosshairBase, Config.aim.crosshairBase)
+	crosshair.BackgroundTransparency = 1
 	crosshair.BorderSizePixel = 0
+	crosshair.ZIndex = 2
 	local cc = Instance.new("UICorner")
 	cc.CornerRadius = UDim.new(0.5, 0)
 	cc.Parent = crosshair
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 1
-	stroke.Color = Color3.new(0, 0, 0)
-	stroke.Parent = crosshair
+	local ring = Instance.new("UIStroke")
+	ring.Thickness = 2
+	ring.Color = Color3.new(1, 1, 1)
+	ring.Parent = crosshair
+	local dot = Instance.new("Frame")
+	dot.Name = "Dot"
+	dot.AnchorPoint = Vector2.new(0.5, 0.5)
+	dot.Position = UDim2.fromScale(0.5, 0.5)
+	dot.Size = UDim2.fromOffset(3, 3)
+	dot.BackgroundColor3 = Color3.new(1, 1, 1)
+	dot.BorderSizePixel = 0
+	dot.ZIndex = 2
+	dot.Parent = crosshair
 	crosshair.Visible = false
 	crosshair.Parent = gui
 
@@ -363,6 +706,7 @@ local function buildGui()
 	hitMarker.Size = UDim2.fromOffset(30, 30)
 	hitMarker.TextSize = 26
 	hitMarker.Text = "x"
+	hitMarker.ZIndex = 3
 	hitMarker.Visible = false
 
 	touchFire = touchButton("TouchFire", "FIRE", UDim2.new(1, -90, 1, -220), 86)
@@ -391,8 +735,8 @@ local function action(name: string, keys: { Enum.KeyCode }, button: GuiButton?):
 end
 
 local function showHit(_kind: string, headshot: boolean)
-	local pos = if centerAim() then Workspace.CurrentCamera.ViewportSize / 2 else UserInputService:GetMouseLocation()
-	hitMarker.Position = UDim2.fromOffset(pos.X, pos.Y)
+	-- On the crosshair (where the barrel points), or the screen centre when it is hidden.
+	hitMarker.Position = if crosshair.Visible then crosshair.Position else UDim2.fromScale(0.5, 0.5)
 	hitMarker.TextColor3 = if headshot then Color3.fromRGB(255, 80, 70) else Color3.new(1, 1, 1)
 	hitMarker.Visible = true
 	task.delay(0.15, function()
@@ -421,7 +765,6 @@ function WeaponController:Start()
 	end)
 	reloadAction.Pressed:Connect(reload)
 	aim.Pressed:Connect(function()
-		normalFov = if aiming then normalFov else Workspace.CurrentCamera.FieldOfView
 		setAiming(true)
 	end)
 	aim.Released:Connect(function()
@@ -431,12 +774,10 @@ function WeaponController:Start()
 	Net.onClientEvent("HitConfirm", showHit)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshHud)
 
-	RunService.RenderStepped:Connect(function()
+	RunService.RenderStepped:Connect(function(dt: number)
+		update(dt)
 		if firing and def and (def :: Config.WeaponDef).auto then
 			shoot()
-		end
-		if aiming then
-			UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 		end
 		if reloadingUntil > 0 and os.clock() > reloadingUntil + 1 and reloadPending then
 			reloadPending = false -- the server refused; stop waiting

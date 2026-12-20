@@ -90,3 +90,13 @@ Events record only on a published server.
 ## 2026-12-19 — The repository is public
 
 The Phase 0 plan called for a private repo. The repo is public on GitHub. Keep secrets, Open Cloud keys and personal data out of it.
+
+## 2026-12-19 — Combat and movement rework: light blood, shoulder camera, classic Humanoid
+
+The user's reference clips set the target feel for guns and movement (plan: `docs/plans/combat-movement.md`).
+
+- **Light blood.** Small blocky hit particles and a ground splat that fades in a few seconds. No pools and no gore. Roblox's questionnaire rates light realistic blood as Moderate, so the label target doesn't change. `Config.Fx.blood` turns it off.
+- **Over-the-shoulder camera whenever a gun is out**, with "physical aim": the crosshair is drawn where the barrel points, and the barrel follows the camera through a spring with sway and recoil.
+- **Moves:** sprint, slide, dive to prone, roll on landing, vault and mantle.
+- **Built on the classic Humanoid, not the Character Controller Library.** Roblox recommends CCL for new games, but it is a Studio beta the user must switch on, and cars (VehicleSeat), the downed ragdoll, pedestrians and police all rely on Humanoid. Revisit when CCL leaves beta.
+- Body tilt (slide, dive, prone) is physical (`AlignOrientation` on the root), so hitboxes match on every machine. Limb poses are procedural `Transform` offsets on each client, because there are no animation assets yet.

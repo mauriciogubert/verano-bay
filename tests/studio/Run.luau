@@ -30,6 +30,8 @@ local SPECS = {
 	"Weapons",
 	"Police",
 	"Robberies",
+	"Movement",
+	"Aim",
 }
 
 return function(Shared: Instance): { passed: number, failed: number, lines: { string } }

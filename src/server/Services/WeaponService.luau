@@ -24,6 +24,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config.Weapons)
+local FxConfig = require(Shared.Config.Fx)
 local Logic = require(Shared.Logic.Weapons)
 local Net = require(Shared.Net.Net)
 local RateLimiter = require(Shared.Net.RateLimiter)
@@ -45,6 +46,8 @@ type PlayerState = {
 	lastNearPolice: number,
 	lastPanic: number,
 }
+
+type FxHit = { pos: Vector3, kind: string }
 
 local WeaponService = {}
 
@@ -303,6 +306,30 @@ local function applyHit(player: Player, def: Config.WeaponDef, result: RaycastRe
 	return nil, false
 end
 
+-- One bullet's entry for the ShotFx payload, from the server's own re-cast: "flesh" when it
+-- hit a humanoid model, "world" for any other hit, "none" for a miss at full range. The
+-- stun gun never draws blood, so its humanoid hits count as "world".
+local function fxHit(def: Config.WeaponDef, origin: Vector3, dir: Vector3, result: RaycastResult?): FxHit
+	if result == nil then
+		return { pos = origin + dir * def.range, kind = "none" }
+	end
+	local flesh = not def.stun and humanoidModel(result.Instance) ~= nil
+	return { pos = result.Position, kind = if flesh then "flesh" else "world" }
+end
+
+-- ShotFx to every other player whose character is within fxRadius of the shot's origin.
+local function broadcastShotFx(shooter: Player, origin: Vector3, hits: { FxHit })
+	if #hits == 0 then
+		return
+	end
+	for _, other in Players:GetPlayers() do
+		local root = other.Character and other.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if other ~= shooter and root and (root.Position - origin).Magnitude <= FxConfig.fxRadius then
+			Net.fireClient("ShotFx", other, shooter.UserId, origin, hits)
+		end
+	end
+end
+
 -- Stunned players can't shoot or reload.
 local function isStunned(player: Player): boolean
 	local untilTime = player:GetAttribute("StunnedUntil")
@@ -376,8 +403,12 @@ local function onFire(player: Player, id: string, origin: Vector3, direction: Ve
 	local dirs = if def.pellets > 1 then Logic.spread(direction, def.pellets, def.spreadDeg, rng) else { direction }
 	local confirmed: string? = nil
 	local anyHead = false
+	local fxHits: { FxHit } = {}
 	for _, dir in dirs do
 		local result = Workspace:Raycast(origin, dir * def.range, params)
+		if #fxHits < FxConfig.maxHits then
+			table.insert(fxHits, fxHit(def, origin, dir, result))
+		end
 		if result then
 			local kind, headshot = applyHit(player, def, result, dir)
 			if kind then
@@ -406,6 +437,7 @@ local function onFire(player: Player, id: string, origin: Vector3, direction: Ve
 		PedestrianService:Gunshot(pos)
 		TrafficService:Gunshot(pos)
 	end
+	broadcastShotFx(player, origin, fxHits)
 end
 
 local function onReload(player: Player, id: string)

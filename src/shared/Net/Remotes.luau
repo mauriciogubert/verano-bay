@@ -90,6 +90,26 @@ local Remotes: { [string]: RemoteDef } = {
 	BuyCar = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 20 } }, ratePerSec = 1, burst = 2 },
 	SpawnCar = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 40 } }, ratePerSec = 1, burst = 2 },
 	BuyBagTier = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
+	-- Combat and movement rework. MoveState is one of Walk Sprint Slide Dive Prone Roll Vault;
+	-- AimPitch is the barrel pitch in radians (unreliable: only the newest value matters).
+	MoveState = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "string", maxLen = 8 } },
+		ratePerSec = 8,
+		burst = 12,
+	},
+	AimPitch = {
+		dir = "c2s",
+		reliable = false,
+		args = { { type = "number", min = -1.6, max = 1.6 } },
+		ratePerSec = 12,
+		burst = 16,
+	},
+	-- ShotFx(shooterUserId, origin, hits): hits = { { pos: Vector3, kind: "flesh" | "world" | "none" } }.
+	ShotFx = { dir = "s2c", reliable = false },
+	-- DownedFeed(victimName): sent to the attacker when their hit downs a player.
+	DownedFeed = { dir = "s2c", reliable = true },
 }
 
 return Remotes
