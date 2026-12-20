@@ -460,6 +460,10 @@ local function shoot()
 	if player:GetAttribute("Downed") == true or player:GetAttribute("Jailed") == true then
 		return
 	end
+	-- The server ignores shots in passive mode, so do not draw one or spend a round.
+	if player:GetAttribute("Passive") == true then
+		return
+	end
 	local now = os.clock()
 	if now < reloadingUntil or now - lastShot < Logic.interval(d) then
 		return
