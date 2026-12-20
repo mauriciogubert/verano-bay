@@ -13,7 +13,7 @@ The clips were studied frame by frame at 10 frames a second (nine analysts, 86 c
 - Dutch roll all the time: 5 to 15 degrees in turns, strafes and sprints, up to 20 to 25 in drops and hard turns, level again in 0.3 to 0.5 s.
 - It pushes in about 1.5x while firing, drops to hip height in a crouch or slide, and pulls back in climbs and drops.
 - A 1 to 2 degree kick per shot.
-- Heavy bloom, hazy low-contrast light, depth-of-field blur at the top and edges, motion blur in turns, radial speed lines only in a hard sprint.
+- Heavy bloom, hazy low-contrast light, depth-of-field blur at the top and edges, motion blur in turns and a little in a hard sprint. (Speed lines were built first and removed on 2026-12-20 at the user's request.)
 
 ### Body
 - A committed, gun-ready posture at all times, moving or not, and the user wants it with or without a gun.
@@ -25,7 +25,12 @@ The clips were studied frame by frame at 10 frames a second (nine analysts, 86 c
 - Crouch: down in 0.2 s, up in 0.3 s. Leaning round a corner rolls the torso about 10 degrees.
 - Climb: the gun arm goes straight up (about 170 degrees) for 0.3 s at the top of a wall; the drop after it pitches the torso 50 to 60 degrees and the player can fire in the air.
 - Moves chain with no pause, each phase 0.3 to 0.5 s, speed carried through.
-- Enemies run hunched 15 to 25 degrees with both hands in front of the chest, 3 to 4 steps a second; a walk or jog is about 2 steps a second.
+- Enemies run hunched 15 to 25 degrees, 3 to 4 steps a second; a walk or jog is about 2 steps a second.
+- Lean and stride, from a second frame study on 2026-12-20 (the first sheets cut the legs off; the new ones, `g_v*.jpg`, show the whole game picture):
+  - The whole body tips toward where it is going and pivots at the feet like a plank: 15 to 25 degrees in a run (up to about 35), 5 to 15 walking, sideways when strafing, close to upright standing and shooting.
+  - The run is a wide stiff-legged scissor: the back leg kicks up to about level behind the body, the front leg reaches about 35 degrees ahead, a step every 0.2 s or so.
+  - Arms do not pump. The gun hand is held up (forward at shoulder height walking, by the head sprinting); the other arm hangs loose and swings.
+  - Only a two-handed long gun holds both arms. The user pointed this out: both arms held is the heavy-weapon look, and the player carries a pistol for now.
 
 ### Feedback
 - Reticle: a thin hollow white ring, no dot, not attached to the gun. It grows when moving, tightens after a shot, turns dark red over an enemy.
@@ -57,4 +62,5 @@ The clips were studied frame by frame at 10 frames a second (nine analysts, 86 c
 | Q dive / roll, C crouch / slide | done, checked in a playtest (state log and screenshots) |
 | Still poses on test dummies | done: rifle idle, walk, sprint, crouch, rifle and pistol firing, unarmed idle, roll, vault, mantle. No broken limbs. |
 | Mantle and vault arms | fixed in the debug sweep: the clip's arms now win over the stance (they were being overwritten) |
+| Travel lean, new walk and run, pistol-style arms (2026-12-20) | done: `shared/Anim/Lean.luau`, new `Clips.Walk` / `Clips.Run` with a leg kick, left arm free with a pistol or empty hands, NPC run gaits the same; checked on dummy film strips and in a live playtest (sprint leans 33 degrees, walk 18, strafe 20 sideways, backing up leans back) |
 | Not yet checked by eye in motion | ground roll mid-spin, mantle with the new arm blend, hit feedback on a live target |

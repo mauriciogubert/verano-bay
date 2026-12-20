@@ -36,8 +36,8 @@ local Camera = {
 	kickDecay = 14, -- per second
 	fireHold = 0.35, -- how long after a shot the camera stays pushed in
 
-	speedLineSpeed = 23, -- studs/s
-	speedLineDelay = 0.4,
+	sprintBlurSpeed = 23, -- studs/s: a sprint at least this fast, held for sprintBlurDelay, adds blurSprint
+	sprintBlurDelay = 0.4,
 	blurPerYawRate = 1 / 60, -- blur size per degree/second of yaw rate
 	blurMax = 6,
 	blurSprint = 1.5,

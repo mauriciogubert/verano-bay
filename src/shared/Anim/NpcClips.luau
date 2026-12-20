@@ -39,10 +39,12 @@ type Gait = {
 	stride: number,
 	legFwd: number,
 	legBack: number,
+	kick: number?, -- the push-off leg one eighth after contact (0.75 * legBack when left out)
 	legPass: number,
 	armFwd: number,
 	armBack: number,
 	armRoll: number,
+	hold: number?, -- run gaits: the right arm is carried up at this pitch instead of swinging
 	rootPitch: number,
 	yawAmp: number,
 	rollAmp: number,
@@ -52,9 +54,12 @@ type Gait = {
 }
 
 local ARM_LAG = 0.06 -- cycles: the arms trail their legs
+local HOLD_PUMP = 5 -- degrees the carried right arm pumps either way with the stride
+local HOLD_ROLL = -6 -- a carried arm sits a little in toward the chest
 
 -- One walk or run cycle: 9 keys at i / 8 (contact, down, passing, up, then the mirror), last = first.
--- Arms swing opposite their own-side leg.
+-- Arms swing opposite their own-side leg. With `hold` the right arm is carried up, the way the player carries a
+-- pistol, and only the left arm swings.
 local function gait(g: Gait): Clip
 	local keys: { Key } = {}
 	for i = 0, 8 do
@@ -67,7 +72,7 @@ local function gait(g: Gait): Clip
 			lead, trail = g.legFwd, g.legBack
 			yaw = g.yawAmp
 		elseif half == 1 then
-			lead, trail = 0.55 * g.legFwd, 0.75 * g.legBack
+			lead, trail = 0.55 * g.legFwd, g.kick or 0.75 * g.legBack
 			yaw = 0.5 * g.yawAmp
 			roll = g.rollAmp
 			bob = -g.bobDown
@@ -86,11 +91,16 @@ local function gait(g: Gait): Clip
 		local phase = n / 8
 		local w = (1 - math.cos(2 * math.pi * (phase - ARM_LAG))) / 2 -- 0 at the right leg's contact + lag
 		local rightArm = g.armBack + (g.armFwd - g.armBack) * w
+		local rightRoll = g.armRoll
+		if g.hold ~= nil then
+			rightArm = g.hold + HOLD_PUMP * (2 * w - 1)
+			rightRoll = HOLD_ROLL
+		end
 		local leftArm = g.armFwd + (g.armBack - g.armFwd) * w
 		keys[i + 1] = key(i / 8, {
 			root = { pitch = g.rootPitch, roll = roll * sign, yaw = rootYaw, pos = up(bob) },
 			neck = ang(g.neckPitch, 0, -0.6 * rootYaw),
-			rightArm = ang(rightArm, g.armRoll, 0),
+			rightArm = ang(rightArm, rightRoll, 0),
 			leftArm = ang(leftArm, g.armRoll, 0),
 			rightLeg = ang(rightLeg, 0, 0),
 			leftLeg = ang(leftLeg, 0, 0),
@@ -149,18 +159,21 @@ clips.Slouch = gait({
 	neckPitch = NECK_RATIO * 15,
 })
 
--- Run gaits: both arms held in front of the chest (pitch 55, roll -14), pumping opposite their own-side leg.
-local RUN_ARM_PITCH = 55
-local RUN_ARM_ROLL = -14
+-- Run gaits carry themselves as the player does: the right hand up in front of the shoulder, the left arm
+-- swinging loose with the stride.
+local RUN_HOLD = 80
+local RUN_ARM_ROLL = 6
 local function jog(stride: number): Clip
 	return gait({
 		stride = stride,
-		legFwd = 50,
+		legFwd = 52,
 		legBack = -42,
-		legPass = 22,
-		armFwd = RUN_ARM_PITCH + 10,
-		armBack = RUN_ARM_PITCH - 10,
+		kick = -54, -- the back leg follows through behind the body, as the player's run does
+		legPass = 6,
+		armFwd = 42,
+		armBack = -32,
 		armRoll = RUN_ARM_ROLL,
+		hold = RUN_HOLD,
 		rootPitch = 20,
 		yawAmp = 6,
 		rollAmp = 2.5,
@@ -172,15 +185,17 @@ end
 clips.Jog = jog(RUN_SPEED / RUN_STEPS_DIVISOR)
 -- Officers run at their own speed with the jog's pose.
 clips.Chase = jog(OFFICER_RUN_SPEED / RUN_STEPS_DIVISOR)
--- Panic: a wider pump, a deeper lean and a shoulder swing.
+-- Panic: a wider swing, a deeper lean and a shoulder swing.
 clips.Flee = gait({
 	stride = RUN_SPEED / RUN_STEPS_DIVISOR,
 	legFwd = 58,
 	legBack = -48,
-	legPass = 26,
-	armFwd = RUN_ARM_PITCH + 18,
-	armBack = RUN_ARM_PITCH - 18,
+	kick = -60,
+	legPass = 0,
+	armFwd = 56,
+	armBack = -42,
 	armRoll = RUN_ARM_ROLL,
+	hold = RUN_HOLD,
 	rootPitch = 24,
 	yawAmp = 8,
 	rollAmp = 5,

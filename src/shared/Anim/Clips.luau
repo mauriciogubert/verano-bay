@@ -22,9 +22,12 @@ end
 -- An 8-phase gait cycle: 9 keys at the eighths (contact, down, passing, up, then the mirror), the last
 -- equal to the first. In the first half the right leg is forward at t = 0; the second half swaps the legs
 -- and negates the root yaw and roll. Arms swing opposite their own-side leg and lag it by armLag cycles.
+-- `kick` is the push-off leg one eighth after its contact: past legBack it follows through behind the body
+-- (the R6 leg has no knee, so the kick is the whole leg) before it whips forward through legPass.
 type Gait = {
 	legFwd: number,
 	legBack: number,
+	kick: number,
 	legPass: number,
 	legLift: number,
 	armFwd: number,
@@ -53,7 +56,7 @@ local function gait(g: Gait): { Key }
 		if phase == 0 then
 			lead, trail, yaw, roll, y = g.legFwd, g.legBack, g.yawAmp, 0, 0
 		elseif phase == 1 then
-			lead, trail, yaw, roll, y = g.legFwd * 0.55, g.legBack * 0.75, g.yawAmp * 0.6, g.rollAmp, -g.bobDown
+			lead, trail, yaw, roll, y = g.legFwd * 0.55, g.kick, g.yawAmp * 0.6, g.rollAmp, -g.bobDown
 		elseif phase == 2 then
 			lead, trail, yaw, roll, y = 0, g.legPass, 0, g.rollAmp * 0.5, 0
 		else
@@ -167,24 +170,27 @@ do
 	}
 end
 
+-- Walk and Run follow the reference footage: long stiff strides, the push-off leg kicking out behind, a quick
+-- step rate and a forward pitch that the travel lean (Lean.luau) deepens.
 Clips.Walk = {
 	length = 1,
 	loop = true,
 	stride = 10,
 	keys = gait({
-		legFwd = 30,
-		legBack = -30,
-		legPass = 12,
+		legFwd = 40,
+		legBack = -34,
+		kick = -40,
+		legPass = 4,
 		legLift = 6,
 		armFwd = 22,
 		armBack = -18,
 		armRoll = 4,
-		rootPitch = 13,
-		yawAmp = 5,
-		rollAmp = 2,
-		bobDown = 0.07,
-		bobUp = 0.05,
-		neckPitch = 9,
+		rootPitch = 14,
+		yawAmp = 6,
+		rollAmp = 3,
+		bobDown = 0.09,
+		bobUp = 0.06,
+		neckPitch = 10,
 		armLag = 0.06,
 	}),
 }
@@ -192,23 +198,24 @@ Clips.Walk = {
 Clips.Run = {
 	length = 1,
 	loop = true,
-	stride = 14,
+	stride = 11,
 	keys = gait({
-		legFwd = 55,
-		legBack = -45,
-		legPass = 25,
-		legLift = 12,
+		legFwd = 60,
+		legBack = -48,
+		kick = -62, -- with the body pitched forward this puts the back leg level with the ground
+		legPass = -12,
+		legLift = 10,
 		armFwd = 50,
 		armBack = -38,
 		armRoll = 7,
-		rootPitch = 24,
-		yawAmp = 8,
-		rollAmp = 3,
-		bobDown = 0.14,
-		bobUp = 0.12,
+		rootPitch = 27,
+		yawAmp = 9,
+		rollAmp = 4,
+		bobDown = 0.16,
+		bobUp = 0.14,
 		-- DEVIATION: the plan says -12, but a positive neck pitch looks up in Rig6: the head is raised against
 		-- the hunched lean so the eyes stay on the horizon.
-		neckPitch = 17,
+		neckPitch = 20,
 		armLag = 0.06,
 	}),
 }
@@ -220,6 +227,7 @@ Clips.WalkBack = {
 	keys = gait({
 		legFwd = -24,
 		legBack = 22,
+		kick = 16.5,
 		legPass = -8,
 		legLift = 0,
 		armFwd = 12,

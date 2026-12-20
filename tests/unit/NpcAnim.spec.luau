@@ -85,15 +85,23 @@ local function makeTests(): { [string]: () -> () }
 				expect.eq(#clip.keys, 9, name .. " key count")
 			end
 		end,
-		["NpcClips run gaits hold both arms in front of the chest"] = function()
+		["NpcClips run gaits carry the right hand up and swing the left arm"] = function()
 			for _, name in { "Jog", "Chase", "Flee" } do
 				expect.truthy(NpcClips.RUN_CLIPS[name] == true, name .. " is a run clip")
+				local low, high = math.huge, -math.huge
 				for i, k in clips[name].keys do
-					for _, arm in { "rightArm", "leftArm" } do
-						local pitch = k.pose[arm].pitch
-						expect.truthy(pitch >= 30 and pitch <= 80, `{name} key {i} {arm} pitch {pitch}`)
-					end
+					local held = k.pose.rightArm.pitch
+					expect.truthy(held >= 74 and held <= 86, `{name} key {i} right arm pitch {held}`)
+					low = math.min(low, k.pose.leftArm.pitch)
+					high = math.max(high, k.pose.leftArm.pitch)
 				end
+				expect.truthy(low < -20 and high > 30, `{name} left arm swings from {low} to {high}`)
+			end
+			-- The walks swing both arms.
+			for _, name in { "Stroll", "Brisk", "Slouch" } do
+				local keys = clips[name].keys
+				local right, left = keys[1].pose.rightArm.pitch, keys[5].pose.leftArm.pitch
+				expect.truthy(near(right, left, 1e-9), name .. " mirrored arms")
 			end
 		end,
 		["NpcClips walk gaits lean between 8 and 16 degrees"] = function()

@@ -1,8 +1,8 @@
 --!strict
 -- CameraFeelController (docs/plans/video-look.md): the on-foot camera feel. Owns the field of view and the zoom
 -- distance on foot, and bends the default camera's CFrame once a frame: dutch roll that follows turns, strafes
--- and slides, a camera that trails the body, a push-in and a small kick while firing. Speed lines show in a hard
--- sprint; a soft depth of field and a turn blur sit under the other post effects.
+-- and slides, a camera that trails the body, a push-in and a small kick while firing. A soft depth of field and a
+-- blur in turns and hard sprints sit under the other post effects.
 -- Reads Player attributes: LocalMove, Aiming, Scoped, LocalShotAt, Downed. Idle while seated, downed, dead or
 -- when another controller owns the camera (CameraType not Custom).
 
@@ -20,10 +20,6 @@ local CameraFeel = require(ReplicatedStorage.Shared.Logic.CameraFeel)
 local STEP_NAME = "VeranoCameraFeel"
 local YAW_RATE_TAU = 0.05
 local BLUR_TAU = 0.08
-local LINE_COUNT = 16
-local LINE_REFRESH = 0.08
-local LINES_IN = 0.25 -- seconds to fade the speed lines in
-local LINES_OUT = 0.2
 local MIN_DT = 1 / 240
 
 local CameraFeelController = {}
@@ -48,51 +44,9 @@ local appliedPitch = 0
 local appliedYaw = 0
 local lastShotAt: number? = nil
 local sprintTime = 0
-local linesAlpha = 0
-local linesShowing = false
-local lineClock = 0
 
-local speedGui: ScreenGui
-local lines: { Frame } = {}
-local lineTransparency: { number } = {}
 local dof: DepthOfFieldEffect
 local blur: BlurEffect
-
-local function buildSpeedLines()
-	speedGui = Instance.new("ScreenGui")
-	speedGui.Name = "SpeedLines"
-	speedGui.IgnoreGuiInset = true
-	speedGui.ResetOnSpawn = false
-	speedGui.DisplayOrder = -1
-	speedGui.Enabled = false
-	for i = 1, LINE_COUNT do
-		local line = Instance.new("Frame")
-		line.Name = `Line{i}`
-		line.AnchorPoint = Vector2.new(0.5, 0.5)
-		line.Size = UDim2.fromOffset(2, 150)
-		line.BackgroundColor3 = Color3.new(1, 1, 1)
-		line.BackgroundTransparency = 1
-		line.BorderSizePixel = 0
-		line.Parent = speedGui
-		lines[i] = line
-		lineTransparency[i] = 0.7
-	end
-end
-
--- New random placement for every line: on a ring around the screen centre, long axis pointing at the centre.
-local function scatterLines(viewport: Vector2)
-	local centre = viewport / 2
-	local span = math.min(viewport.X, viewport.Y)
-	for i, line in lines do
-		local angle = rng:NextNumber(0, 2 * math.pi)
-		local radius = span * rng:NextNumber(0.42, 0.52)
-		local length = rng:NextNumber(90, 220)
-		line.Position = UDim2.fromOffset(centre.X + math.cos(angle) * radius, centre.Y + math.sin(angle) * radius)
-		line.Size = UDim2.fromOffset(2, length)
-		line.Rotation = math.deg(angle) - 90
-		lineTransparency[i] = rng:NextNumber(0.55, 0.85)
-	end
-end
 
 local function buildEffects()
 	local existingDof = Lighting:FindFirstChild("FeelDof")
@@ -149,12 +103,9 @@ local function deactivate()
 	appliedPitch = 0
 	appliedYaw = 0
 	sprintTime = 0
-	linesAlpha = 0
-	linesShowing = false
 	player.CameraMaxZoomDistance = savedZoomMax
 	player.CameraMinZoomDistance = savedZoomMin
 	blur.Size = 0
-	speedGui.Enabled = false
 end
 
 local function equippedRecoil(char: Model): number
@@ -281,33 +232,14 @@ local function step(dt: number)
 			* CFrame.Angles(0, 0, -math.rad(roll))
 	end
 
-	-- Speed lines.
-	if state == "Sprint" and speed >= Config.speedLineSpeed then
+	-- Blur: in turns, and a little more once a hard sprint has held for a moment.
+	if state == "Sprint" and speed >= Config.sprintBlurSpeed then
 		sprintTime += dt
 	else
 		sprintTime = 0
 	end
-	linesShowing = sprintTime >= Config.speedLineDelay
-	if linesShowing then
-		linesAlpha = math.min(1, linesAlpha + dt / LINES_IN)
-	else
-		linesAlpha = math.max(0, linesAlpha - dt / LINES_OUT)
-	end
-	speedGui.Enabled = linesAlpha > 0.01
-	if speedGui.Enabled then
-		lineClock += dt
-		if lineClock >= LINE_REFRESH then
-			lineClock = 0
-			scatterLines(camera.ViewportSize)
-		end
-		for i, line in lines do
-			line.BackgroundTransparency = 1 - (1 - lineTransparency[i]) * linesAlpha
-		end
-	end
-
-	-- Turn blur.
 	local blurTarget = math.min(Config.blurMax, math.abs(yawRate) * Config.blurPerYawRate)
-	if linesShowing then
+	if sprintTime >= Config.sprintBlurDelay then
 		blurTarget += Config.blurSprint
 	end
 	blur.Size = CameraFeel.damp(blur.Size, blurTarget, dt, BLUR_TAU)
@@ -315,11 +247,6 @@ end
 
 function CameraFeelController:Start()
 	buildEffects()
-	buildSpeedLines()
-	lineClock = LINE_REFRESH
-	local camera = Workspace.CurrentCamera
-	scatterLines(if camera then camera.ViewportSize else Vector2.new(1280, 720))
-	speedGui.Parent = player:WaitForChild("PlayerGui")
 	RunService:BindToRenderStep(STEP_NAME, Enum.RenderPriority.Camera.Value + 2, step)
 end
 

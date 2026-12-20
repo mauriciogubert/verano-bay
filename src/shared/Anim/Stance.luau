@@ -10,6 +10,9 @@ export type Angles = Rig6.Angles
 
 local Stance = {}
 
+-- Classes: "pistol", "rifle" and "unarmed". Empty hands carry themselves exactly as the pistol does (the right
+-- hand up, the left arm loose), so the body moves the same with or without a gun. Only the rifle, a two-handed
+-- weapon, holds both arms.
 -- Torso twist (degrees, added to the root yaw). Pistol and unarmed turn left (the right shoulder leads),
 -- the rifle turns right.
 Stance.TWIST_PISTOL_MOVING = 12
@@ -30,13 +33,12 @@ Stance.PISTOL_AIM_LEFT = { pitch = 18, roll = 6 } -- the off hand hangs while th
 Stance.PISTOL_SPRINT = { pitch = 118, roll = -8, pump = 4 } -- held up beside the head, muzzle up
 -- Ready: the gun stays up at shoulder height, just under the line of sight, so it reads on screen from behind.
 Stance.PISTOL_LOW = { yaw = 4, pitch = -8, gain = 0.85 } -- armToward inputs, gain on the aim pitch
+-- The off hand of the pistol stance is not held: it keeps the base clip's own left arm (lowArms' `swing`), so it
+-- swings with the stride, sways in the idle and reaches in the air. With no clip arm it hangs here.
 Stance.PISTOL_LOW_LEFT = { pitch = 14, roll = 5 }
 Stance.RIFLE_AIM_LEFT = { yaw = -38, lift = 6 } -- the left arm reaches across to the fore-end
 Stance.RIFLE_LOW_RIGHT = { pitch = 55, roll = -12 }
 Stance.RIFLE_LOW_LEFT = { pitch = 70, roll = -40 }
-Stance.UNARMED_SPRINT = { pitch = 35, gain = 0.5, roll = -8 } -- plus gain * the base clip's arm pitch
-Stance.UNARMED_RIGHT = { pitch = 48, roll = -12 }
-Stance.UNARMED_LEFT = { pitch = 40, roll = -12 }
 
 -- Limb angles that point the arm toward `yawDeg` to the left of straight ahead and `pitchDeg` above the
 -- horizontal (0 = straight ahead, 90 = straight up, -90 = straight down), in torso space.
@@ -72,24 +74,36 @@ function Stance.twistFor(class: string, moving: boolean, aiming: boolean): numbe
 	return if moving then Stance.TWIST_PISTOL_MOVING else Stance.TWIST_PISTOL_STANDING
 end
 
--- Low-ready (or guard) arms: (right, left).
-function Stance.lowArms(class: string, aimDeg: number, tilt: number, twist: number): (Angles, Angles)
-	if class == "pistol" then
-		local low = Stance.PISTOL_LOW
-		local right = Stance.armToward("right", low.yaw - twist, low.pitch + low.gain * aimDeg + tilt)
-		local left = Stance.PISTOL_LOW_LEFT
-		return right, { pitch = left.pitch + tilt, roll = left.roll }
-	elseif class == "rifle" then
+-- The free off hand: the base clip's left arm as it is, or the hanging rest when the clip has none.
+function Stance.offArm(swing: Angles?, tilt: number): Angles
+	if swing ~= nil then
+		return swing
+	end
+	local rest = Stance.PISTOL_LOW_LEFT
+	return { pitch = rest.pitch + tilt, roll = rest.roll }
+end
+
+-- Low-ready arms: (right, left). `swing` is the base clip's left arm, which the pistol stance leaves free.
+function Stance.lowArms(class: string, aimDeg: number, tilt: number, twist: number, swing: Angles?): (Angles, Angles)
+	if class == "rifle" then
 		local right, left = Stance.RIFLE_LOW_RIGHT, Stance.RIFLE_LOW_LEFT
 		return { pitch = right.pitch + tilt, roll = right.roll }, { pitch = left.pitch + tilt, roll = left.roll }
 	end
-	local right, left = Stance.UNARMED_RIGHT, Stance.UNARMED_LEFT
-	return { pitch = right.pitch + tilt, roll = right.roll }, { pitch = left.pitch + tilt, roll = left.roll }
+	local low = Stance.PISTOL_LOW
+	local right = Stance.armToward("right", low.yaw - twist, low.pitch + low.gain * aimDeg + tilt)
+	return right, Stance.offArm(swing, tilt)
 end
 
 -- Aiming arms: (right, left). The right arm points where the camera looks (aimYaw is the barrel's yaw off the
--- camera, positive = left); unarmed never aims and gets the guard.
-function Stance.aimArms(class: string, aimYaw: number, aimDeg: number, tilt: number, twist: number): (Angles, Angles)
+-- camera, positive = left); unarmed never aims and gets the low ready.
+function Stance.aimArms(
+	class: string,
+	aimYaw: number,
+	aimDeg: number,
+	tilt: number,
+	twist: number,
+	swing: Angles?
+): (Angles, Angles)
 	if class == "pistol" then
 		local right = Stance.armToward("right", aimYaw - twist, aimDeg + tilt)
 		local left = Stance.PISTOL_AIM_LEFT
@@ -100,15 +114,7 @@ function Stance.aimArms(class: string, aimYaw: number, aimDeg: number, tilt: num
 		local left = Stance.armToward("left", aimYaw - twist + across.yaw, aimDeg + tilt + across.lift)
 		return right, left
 	end
-	return Stance.lowArms(class, aimDeg, tilt, twist)
-end
-
--- Unarmed sprint arms: a compact pump in front of the body, half of the base clip's own swing on top.
-function Stance.unarmedSprint(baseRight: Angles?, baseLeft: Angles?): (Angles, Angles)
-	local s = Stance.UNARMED_SPRINT
-	local r = if baseRight ~= nil then (baseRight.pitch or 0) else 0
-	local l = if baseLeft ~= nil then (baseLeft.pitch or 0) else 0
-	return { pitch = s.pitch + s.gain * r, roll = s.roll }, { pitch = s.pitch + s.gain * l, roll = s.roll }
+	return Stance.lowArms(class, aimDeg, tilt, twist, swing)
 end
 
 return Stance

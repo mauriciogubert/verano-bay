@@ -12,6 +12,8 @@
 --   Additive:    gun recoil (decays with a half-life of 0.035 s), then the "life" layer: turn lean, head lead,
 --                acceleration lean, skid stop, breathing (winded after a long sprint), idle weight shift and
 --                look-around, impact-scaled landing dip, jump stretch, armed sway and step bob.
+--   Travel lean: the body tips toward where it is going (forward, back or sideways; shared/Anim/Lean.luau),
+--                and on the ground the tilt turns about the feet, so the whole figure leans like a plank.
 --   Writing:     the Rig6 transform is blended with the default Animate script's own Transform by a master
 --                weight (lastWritten / lastBase detection, base:Lerp(ours, weight)); at weight 0 the base is
 --                put back once, so sitting, climbing and swimming stay with Animate.
@@ -19,7 +21,9 @@
 -- attributes); other players are read from their character's MoveState / AimPitch / FxShotAt. Models tagged
 -- "AnimDummy" (Studio only) read
 -- their own attributes MoveState, AimPitch (radians), Armed ("pistol" | "rifle" | ""), Speed (studs/s) and
--- ShotAt (os.clock), so clips can be previewed on R6 dummies without playing.
+-- ShotAt (os.clock), so clips can be previewed on R6 dummies without playing. Two more are optional:
+-- MoveAngle (degrees, 0 = forward, 90 = to its right) is the direction it counts as travelling, and Phase
+-- (0..1) freezes the stride cycle there.
 -- R6 only: a character without the R6 joints is skipped.
 
 local CollectionService = game:GetService("CollectionService")
@@ -30,6 +34,7 @@ local Workspace = game:GetService("Workspace")
 
 local Rig6 = require(ReplicatedStorage.Shared.Anim.Rig6)
 local Clips = require(ReplicatedStorage.Shared.Anim.Clips)
+local Lean = require(ReplicatedStorage.Shared.Anim.Lean)
 local Sampler = require(ReplicatedStorage.Shared.Anim.Sampler)
 local Stance = require(ReplicatedStorage.Shared.Anim.Stance)
 local Weapons = require(ReplicatedStorage.Shared.Config.Weapons)
@@ -69,6 +74,7 @@ type Actor = {
 	aimYaw: number, -- eased barrel yaw off the camera (degrees, positive = left)
 	camPitch: number, -- eased camera look pitch (degrees, up positive): an unarmed local head follows it
 	tilt: number, -- eased TILT for the current state
+	armLift: number, -- eased forward pitch of the body in the stride clips: the held arms are raised by it
 	gripWeld: Weld?, -- the RightGrip weld whose C0 the high port turns
 	gripC0: CFrame?, -- its C0 as the engine made it
 	-- Shots and landing.
@@ -86,6 +92,9 @@ type Actor = {
 	lastYaw: number?, -- root yaw (degrees) last frame
 	lastSpeed: number?,
 	leanRoll: number,
+	travelPitch: number, -- eased lean toward the direction of travel
+	travelRoll: number,
+	plantW: number, -- how far the tilt turns about the feet instead of the middle of the torso
 	headYaw: number,
 	accelPitch: number,
 	fallPitch: number, -- eased forward lean of a fast fall
@@ -142,7 +151,7 @@ local MAX_CAM_PITCH = 80 -- degrees
 local BREATH_DEG = 1.2
 local BREATH_HZ = 0.3
 local MAX_ROOT_YAW = 35 -- degrees
-local RUN_STRIDE = 14
+local RUN_STRIDE = 11 -- Clips.Run.stride: the sprint hold clips keep the run's step rate
 -- Rifle high port. The tool barrel runs along the arm (RightGrip C0 turns the handle -Z down the arm),
 -- so arm angles alone cannot carry a rifle diagonally across the chest: the sprint hold also turns the
 -- grip weld so the muzzle points up, left and forward (arm space; derived for the RifleSprint arm
@@ -171,11 +180,35 @@ local CYCLE_CLIPS: { [string]: boolean } = {
 	StrafeRight = true,
 	StrafeLeft = true,
 }
+-- How much of the travel lean each base clip takes (a clip left out takes none).
+local LEAN_SCALE: { [string]: number } = {
+	Walk = 1,
+	Run = 1,
+	WalkBack = 1,
+	StrafeRight = 1,
+	StrafeLeft = 1,
+	AirUp = 1,
+	AirDown = 1,
+	CrouchWalk = 0.5,
+}
+-- The clips that stand on their feet: their root tilt pivots at the soles.
+local PLANT_CLIPS: { [string]: boolean } = {
+	Idle = true,
+	Walk = true,
+	Run = true,
+	WalkBack = true,
+	StrafeRight = true,
+	StrafeLeft = true,
+}
+local LEAN_NECK = 0.5 -- the neck gives back this share of the lean, so the head stays nearer level
+local LEAN_OUT_TAU = 0.05 -- seconds: how fast the lean leaves a clip that takes none
 -- States whose clip owns the torso: no stance twist.
 local OWN_STATES: { [string]: boolean } = { Slide = true, Dive = true, Prone = true, Vault = true }
 -- The body reaches its tilt over time (MovementController's AlignOrientation), so the compensation eases too:
 -- a state change would otherwise jump the aiming arms by up to 90 degrees in one frame.
 local TILT_TAU = 0.08 -- seconds
+-- How much of the body's forward lean the sprint hold is raised by: the gun hand stays up by the head.
+local HOLD_LIFT = 0.6
 -- The upper layer's root yaw is only used where the body cannot face the camera.
 local YAW_STATES: { [string]: boolean } = { Slide = true, Dive = true }
 
@@ -247,6 +280,7 @@ local function buildActor(char: Model, owner: Player?, dummy: boolean, now: numb
 		aimYaw = 0,
 		camPitch = 0,
 		tilt = 0,
+		armLift = 0,
 		gripWeld = nil,
 		gripC0 = nil,
 		lastShotAttr = if type(shotAttr) == "number" then shotAttr else 0,
@@ -262,6 +296,9 @@ local function buildActor(char: Model, owner: Player?, dummy: boolean, now: numb
 		lastYaw = nil,
 		lastSpeed = nil,
 		leanRoll = 0,
+		travelPitch = 0,
+		travelRoll = 0,
+		plantW = 0,
 		headYaw = 0,
 		accelPitch = 0,
 		fallPitch = 0,
@@ -424,6 +461,9 @@ local function readInputs(actor: Actor, char: Model, root: BasePart): Inputs
 		end
 		local s = char:GetAttribute("Speed")
 		speed = if type(s) == "number" then s else 0
+		local angle: any = char:GetAttribute("MoveAngle")
+		local heading = if type(angle) == "number" then math.rad(angle) else 0
+		localVel = Vector3.new(math.sin(heading), 0, -math.cos(heading)) * math.max(speed, 1)
 	else
 		if actor.owner == player then
 			stateValue = player:GetAttribute("LocalMove")
@@ -568,7 +608,8 @@ end
 type ArmCtx = {
 	aimYaw: number, -- degrees, positive = left of the camera
 	aimDeg: number, -- the barrel's (or the camera's) pitch, degrees, up positive
-	tilt: number, -- the body's physical tilt, degrees
+	tilt: number, -- the body's physical tilt plus its forward lean, degrees
+	lift: number, -- the forward lean alone: the sprint hold is raised by HOLD_LIFT of it
 	twist: number, -- the torso twist currently applied, degrees
 	holdMix: number,
 	aimMix: number,
@@ -582,36 +623,36 @@ local function mixAngles(a: Angles, b: Angles?, w: number): Angles
 	return Sampler.blend({ rightArm = a }, { rightArm = b }, w).rightArm or a
 end
 
--- The sprint hold clip's pose for a class (nil for unarmed, which has none).
+-- The sprint hold clip's pose for a class. Empty hands sprint the way the pistol does.
 local function holdPose(class: string, phase: number): Pose?
-	local name = if class == "rifle" then "RifleSprint" elseif class == "pistol" then "PistolSprint" else nil
-	if name == nil then
+	local clip = Clips[if class == "rifle" then "RifleSprint" else "PistolSprint"]
+	if clip == nil then
 		return nil
 	end
-	local clip = Clips[name]
 	return Sampler.sample(clip, Sampler.phaseTime(clip, phase))
 end
 
 -- Both arms for one stance class: the low ready, blended toward the sprint hold by holdMix, then toward the aim
--- by aimMix (aiming wins over sprinting). `base` is the base clip's pose: the left arm of a sprinting pistol is
--- not driven (it keeps the run swing) and an unarmed sprint pumps half of the clip's own arm swing.
+-- by aimMix (aiming wins over sprinting). `base` is the base clip's pose: only the rifle holds its left arm.
+-- With a pistol or empty hands the left arm is the clip's own, so it swings with the stride and sways at rest.
 local function armsFor(class: string, ctx: ArmCtx, base: Pose, holdPhase: number): (Angles, Angles)
-	local right, left = Stance.lowArms(class, ctx.aimDeg, ctx.tilt, ctx.twist)
+	local right, left = Stance.lowArms(class, ctx.aimDeg, ctx.tilt, ctx.twist, base.leftArm)
 	if ctx.holdMix > 0.001 then
-		local sprintRight: Angles?
-		local sprintLeft: Angles?
-		if class == "unarmed" then
-			sprintRight, sprintLeft = Stance.unarmedSprint(base.rightArm, base.leftArm)
-		else
-			local hold = holdPose(class, holdPhase)
-			sprintRight = if hold ~= nil then hold.rightArm else nil
-			sprintLeft = if class == "rifle" and hold ~= nil then hold.leftArm else base.leftArm
+		local hold = holdPose(class, holdPhase)
+		local lift = HOLD_LIFT * ctx.lift
+		local holdRight = if hold ~= nil then hold.rightArm else nil
+		if holdRight ~= nil then
+			local raised = { pitch = (holdRight.pitch or 0) + lift, roll = holdRight.roll, yaw = holdRight.yaw }
+			right = mixAngles(right, raised, ctx.holdMix)
 		end
-		right = mixAngles(right, sprintRight, ctx.holdMix)
-		left = mixAngles(left, sprintLeft, ctx.holdMix)
+		local holdLeft = if hold ~= nil and class == "rifle" then hold.leftArm else nil
+		if holdLeft ~= nil then
+			local raised = { pitch = (holdLeft.pitch or 0) + lift, roll = holdLeft.roll, yaw = holdLeft.yaw }
+			left = mixAngles(left, raised, ctx.holdMix)
+		end
 	end
 	if ctx.aimMix > 0.001 then
-		local aimRight, aimLeft = Stance.aimArms(class, ctx.aimYaw, ctx.aimDeg, ctx.tilt, ctx.twist)
+		local aimRight, aimLeft = Stance.aimArms(class, ctx.aimYaw, ctx.aimDeg, ctx.tilt, ctx.twist, base.leftArm)
 		right = mixAngles(right, aimRight, ctx.aimMix)
 		left = mixAngles(left, aimLeft, ctx.aimMix)
 	end
@@ -646,6 +687,10 @@ local function resetLife(actor: Actor)
 	actor.lastYaw = nil
 	actor.lastSpeed = nil
 	actor.leanRoll = 0
+	actor.travelPitch = 0
+	actor.travelRoll = 0
+	actor.plantW = 0
+	actor.armLift = 0
 	actor.headYaw = 0
 	actor.accelPitch = 0
 	actor.fallPitch = 0
@@ -880,6 +925,29 @@ local function lifePose(actor: Actor, inputs: Inputs, now: number, dt: number): 
 	}
 end
 
+-- Eases the travel lean toward the direction the body is moving in, in its own frame.
+local function stepLean(actor: Actor, inputs: Inputs, dt: number)
+	local lv = inputs.localVel
+	local scale = LEAN_SCALE[actor.cur] or 0
+	local pitch, roll = Lean.target(-lv.Z, lv.X, scale)
+	-- A clip that takes no lean (a slide, a dive, a roll) sheds what is left of it quickly.
+	local tau = if scale > 0 then Lean.TAU else LEAN_OUT_TAU
+	actor.travelPitch = Sampler.damp(actor.travelPitch, pitch, dt, tau)
+	actor.travelRoll = Sampler.damp(actor.travelRoll, roll, dt, tau)
+end
+
+-- Moves the root so its tilt turns about the soles, by weight w.
+local function planted(pose: Pose, w: number): Pose
+	local r = pose.root
+	if r == nil then
+		return pose
+	end
+	local out = table.clone(pose)
+	local offset = Lean.plant(r.pitch or 0, r.roll or 0) * w
+	out.root = { pitch = r.pitch, roll = r.roll, yaw = r.yaw, pos = (r.pos or Vector3.zero) + offset }
+	return out
+end
+
 -- Frame -------------------------------------------------------------------------------------------
 
 local function suppressed(humanoid: Humanoid): boolean
@@ -964,6 +1032,13 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 	else
 		actor.holdPhase = Sampler.advancePhase(actor.holdPhase, inputs.speed, dt, RUN_STRIDE)
 	end
+	if actor.dummy then
+		local frozen: any = char:GetAttribute("Phase")
+		if type(frozen) == "number" then
+			actor.phase = frozen % 1
+			actor.holdPhase = actor.phase
+		end
+	end
 	actor.fade = math.min(1, actor.fade + dt / actor.fadeDur)
 	local pose = Sampler.filled(sampleClip(actor.cur, actor.curTime, actor.phase))
 	local prev = actor.prev
@@ -986,6 +1061,14 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 	local upperFade = if upperTarget > actor.upperW then UPPER_FADE else UPPER_FADE_OUT
 	actor.upperW = Sampler.stepWeight(actor.upperW, upperTarget, dt, upperFade)
 	actor.tilt += ((TILT[state] or 0) - actor.tilt) * (1 - math.exp(-dt / TILT_TAU))
+	-- The stride clips and the travel lean pitch the whole body forward. The held arms are aimed in world terms,
+	-- so they come up by the same amount: the pistol hand stays up however hard the body leans into a run.
+	local baseRoot = pose.root
+	local liftTarget = 0
+	if baseRoot ~= nil and (LEAN_SCALE[actor.cur] ~= nil or actor.cur == "Idle") then
+		liftTarget = (baseRoot.pitch or 0) + actor.travelPitch
+	end
+	actor.armLift = Sampler.damp(actor.armLift, liftTarget, dt, TILT_TAU)
 	if upperTarget > 0 then
 		if actor.upperClass ~= stanceClass then
 			if actor.upperClass ~= nil and actor.upperW > 0 then
@@ -1037,7 +1120,8 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 		local ctx: ArmCtx = {
 			aimYaw = actor.aimYaw,
 			aimDeg = aimDeg,
-			tilt = actor.tilt,
+			tilt = actor.tilt + actor.armLift,
+			lift = actor.armLift,
 			twist = actor.twist,
 			holdMix = actor.holdMix,
 			aimMix = actor.aimMix,
@@ -1093,6 +1177,20 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 	local life = lifePose(actor, inputs, now, dt)
 	if life ~= nil then
 		pose = Sampler.add(pose, life)
+	end
+
+	-- Travel lean, then the pivot at the feet for the clips that stand on them.
+	stepLean(actor, inputs, dt)
+	local leanPitch, leanRoll = actor.travelPitch, actor.travelRoll
+	if math.abs(leanPitch) > 0.01 or math.abs(leanRoll) > 0.01 then
+		pose = Sampler.add(pose, {
+			root = { pitch = leanPitch, roll = leanRoll },
+			neck = { pitch = LEAN_NECK * leanPitch, roll = -LEAN_NECK * leanRoll },
+		})
+	end
+	actor.plantW = Sampler.stepWeight(actor.plantW, if PLANT_CLIPS[actor.cur] then 1 else 0, dt, FADE)
+	if actor.plantW > 0 then
+		pose = planted(pose, actor.plantW)
 	end
 
 	local gripMix = if actor.upperClass == "rifle" then actor.holdMix * (1 - actor.aimMix) * actor.upperW else 0

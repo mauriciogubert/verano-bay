@@ -14,6 +14,8 @@
 --   Armed:    a rig holding a Tool with a "WeaponId" attribute carries it low-ready, runs the "Chase" gait,
 --             and raises the arm straight out (with a recoil flick) when "NpcShotAt" changes.
 --   Hit:      a change of "HitAt" adds a 0.35 s stagger (lean back, arms flung out) over any layer.
+--   Lean:     a rig on the move tips toward where it is going and pivots at the feet (shared/Anim/Lean.luau),
+--             the same way players do.
 --   Budget:  nothing beyond 130 studs from the camera, every second frame beyond 70, the 40 nearest at most.
 
 local CollectionService = game:GetService("CollectionService")
@@ -22,6 +24,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local Lean = require(ReplicatedStorage.Shared.Anim.Lean)
 local Rig6 = require(ReplicatedStorage.Shared.Anim.Rig6)
 local NpcClips = require(ReplicatedStorage.Shared.Anim.NpcClips)
 local Sampler = require(ReplicatedStorage.Shared.Anim.Sampler)
@@ -58,6 +61,9 @@ type Actor = {
 	glancing: boolean,
 	glanceLeft: number,
 	lean: number, -- 0..1, leaning back from an armed player
+	travelPitch: number, -- eased lean toward the direction of travel, degrees
+	travelRoll: number,
+	plantW: number, -- how far the root tilt turns about the feet
 	-- Driving.
 	steer: number,
 	headTurnAt: number,
@@ -199,6 +205,9 @@ local function buildActor(rig: Model, now: number): Actor?
 		glancing = true,
 		glanceLeft = GLANCE_SECONDS,
 		lean = 0,
+		travelPitch = 0,
+		travelRoll = 0,
+		plantW = 0,
 		steer = 0,
 		headTurnAt = now + rng:NextNumber(HEAD_TURN_MIN, HEAD_TURN_MAX),
 		headT = -1,
@@ -253,6 +262,9 @@ local function releaseActor(actor: Actor, now: number)
 	actor.basePose = nil
 	actor.fromPose = nil
 	actor.fidget = nil
+	actor.travelPitch = 0
+	actor.travelRoll = 0
+	actor.plantW = 0
 	for _, joint in actor.joints do
 		joint.Transform = CFrame.identity
 	end
@@ -443,6 +455,11 @@ local function writePose(actor: Actor, pose: Pose)
 		local pos: Vector3? = nil
 		if key == "root" and angles ~= nil then
 			pos = angles.pos
+			if actor.plantW > 0 then
+				-- The tilt turns about the soles, not the middle of the torso.
+				local offset = Lean.plant(angles.pitch or 0, angles.roll or 0) * actor.plantW
+				pos = (pos or Vector3.zero) + offset
+			end
 		end
 		actor.joints[key].Transform = Rig6.toTransform(key, angles, pos)
 	end
@@ -450,8 +467,9 @@ end
 
 -- Frame -------------------------------------------------------------------------------------------
 
--- Armed layer: the low-ready arms while standing or walking (runs already hold both arms in front)
--- and the arm straight out for FIRE_HOLD seconds after each NpcShotAt change, with a recoil flick.
+-- Armed layer: the low-ready gun arm while standing or walking (the run gaits already carry the right hand up)
+-- and the arm straight out for FIRE_HOLD seconds after each NpcShotAt change, with a recoil flick. On the move
+-- the left arm is left to the walk's own swing; standing, it hangs at READY_LEFT.
 local function applyArmed(actor: Actor, pose: Pose, state: string, armed: boolean, dt: number): Pose
 	local active = armed and state == ""
 	local shotAt = numberAttr(actor.rig, "NpcShotAt")
@@ -465,7 +483,11 @@ local function applyArmed(actor: Actor, pose: Pose, state: string, armed: boolea
 	actor.shotW = Sampler.stepWeight(actor.shotW, if firing then 1 else 0, dt, if firing then FIRE_IN else FIRE_OUT)
 	actor.recoil *= 0.5 ^ (dt / RECOIL_HALF_LIFE)
 	if actor.armW > 0 then
-		pose = Sampler.overlay(pose, { rightArm = READY_RIGHT, leftArm = READY_LEFT }, Sampler.ease("sine", actor.armW))
+		local held: Pose = { rightArm = READY_RIGHT }
+		if NpcClips.clips[actor.cur].stride == nil then
+			held.leftArm = READY_LEFT
+		end
+		pose = Sampler.overlay(pose, held, Sampler.ease("sine", actor.armW))
 	end
 	if actor.shotW > 0 then
 		pose = Sampler.overlay(pose, { rightArm = FIRE_RIGHT, leftArm = FIRE_LEFT }, Sampler.ease("sine", actor.shotW))
@@ -567,6 +589,15 @@ local function animate(actor: Actor, state: string, dt: number, now: number)
 	if leaning or actor.lean > 0.001 then
 		rootPitch -= LEAN_BACK_DEG * actor.lean
 	end
+	-- Travel lean: only the stride clips (walks, jog, chase, flee) take it and stand planted on their feet.
+	local striding = clip.stride ~= nil
+	local localV = actor.root.CFrame:VectorToObjectSpace(Vector3.new(v.X, 0, v.Z))
+	local leanPitch, leanRoll = Lean.target(-localV.Z, localV.X, if striding then 1 else 0)
+	actor.travelPitch = Sampler.damp(actor.travelPitch, leanPitch, dt, Lean.TAU)
+	actor.travelRoll = Sampler.damp(actor.travelRoll, leanRoll, dt, Lean.TAU)
+	actor.plantW = Sampler.stepWeight(actor.plantW, if striding then 1 else 0, dt, FADE)
+	rootPitch += actor.travelPitch
+	rootRoll += actor.travelRoll
 	if state == "cower" then
 		local shake = 1.5 * math.sin(2 * math.pi * 9 * now + actor.seed)
 		armPitchR += shake
