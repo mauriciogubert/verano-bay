@@ -143,7 +143,7 @@ local hit on a humanoid, `Fx/Blood.burst` (replace the current local tracer / mu
 Sprinting lowers the gun (pose only); firing is allowed in every state.
 
 PoseController (client): every PreSimulation, for each character within 150 studs of the
-camera (and skipping when `Animator.EvaluationThrottled` is true where the property exists),
+camera (superseded by AnimController, docs/plans/r6-animation.md),
 apply `Transform` offsets from: armed weapon class (one-handed P9 and STUN: right arm raised
 to the aim; two-handed MX, R12, K7: both arms toward a point ahead), aim pitch (the local
 player's `LocalAimPitch`, others' `AimPitch`), neck pitch at half the aim pitch, and the move

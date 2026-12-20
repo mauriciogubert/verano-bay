@@ -10,7 +10,7 @@
 --   really points. The barrel springs toward the camera ray's hit point and carries sway and recoil.
 --   Touch: the target gets a 6 degree aim assist. Mouse and gamepad: no assist.
 -- Player attributes written here (client only): LocalAimPitch (barrel pitch, radians), Aiming
--- (boolean) and LocalShotAt (os.clock of the last shot, read by PoseController).
+-- (boolean) and LocalShotAt (os.clock of the last shot, read by AnimController).
 
 local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
@@ -57,7 +57,8 @@ local camActive = false
 local camHumanoid: Humanoid? = nil
 local prevAutoRotate = true
 local prevMouseIcon = true
-local savedZoom: number? = nil
+local savedZoomMax: number? = nil
+local savedZoomMin: number? = nil
 local spring: Aim.Spring? = nil
 local recoil = Aim.newRecoil()
 local swayAmp = 0
@@ -241,10 +242,12 @@ local function releaseCamera()
 		humanoid.CameraOffset = Vector3.zero
 		humanoid.AutoRotate = prevAutoRotate
 	end
-	if savedZoom then
-		player.CameraMaxZoomDistance = savedZoom
-		savedZoom = nil
+	if savedZoomMax and savedZoomMin then
+		player.CameraMaxZoomDistance = savedZoomMax
+		player.CameraMinZoomDistance = savedZoomMin
 	end
+	savedZoomMax = nil
+	savedZoomMin = nil
 	if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
@@ -318,7 +321,8 @@ local function update(dt: number)
 		camHumanoid = humanoid
 		prevAutoRotate = humanoid.AutoRotate
 		prevMouseIcon = UserInputService.MouseIconEnabled
-		savedZoom = player.CameraMaxZoomDistance
+		savedZoomMax = player.CameraMaxZoomDistance
+		savedZoomMin = player.CameraMinZoomDistance
 		if not fovCustom then
 			normalFov = camera.FieldOfView
 		end
@@ -327,11 +331,19 @@ local function update(dt: number)
 
 	-- Camera.
 	local offset = if aiming then cfg.aimOffset else cfg.offset
-	local wantedOffset = Vector3.new(offset.x, offset.y, offset.z)
-	humanoid.CameraOffset = humanoid.CameraOffset:Lerp(wantedOffset, math.min(1, dt * OFFSET_SPEED))
-	local zoomCap = math.min(savedZoom or cfg.maxZoom, cfg.maxZoom)
-	if player.CameraMaxZoomDistance ~= zoomCap then
-		player.CameraMaxZoomDistance = zoomCap
+	local localMove = player:GetAttribute("LocalMove")
+	local lowY: number? = if type(localMove) == "string" then (cfg.lowOffsetY :: any)[localMove] else nil
+	local current = humanoid.CameraOffset
+	-- X and Z follow the aim offset; Y eases to the low-body height with a time constant (a Prone camera sits low).
+	local easeY = 1 - math.exp(-dt / cfg.offsetEaseSeconds)
+	local nextY = current.Y + ((lowY or offset.y) - current.Y) * easeY
+	local nextXZ = current:Lerp(Vector3.new(offset.x, current.Y, offset.z), math.min(1, dt * OFFSET_SPEED))
+	humanoid.CameraOffset = Vector3.new(nextXZ.X, nextY, nextXZ.Z)
+	if player.CameraMaxZoomDistance ~= cfg.maxZoom then
+		player.CameraMaxZoomDistance = cfg.maxZoom
+	end
+	if player.CameraMinZoomDistance ~= cfg.minZoom then
+		player.CameraMinZoomDistance = cfg.minZoom
 	end
 	if isMouse() and UserInputService:GetFocusedTextBox() == nil and not GuiService.MenuIsOpen and not panelOpen() then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter

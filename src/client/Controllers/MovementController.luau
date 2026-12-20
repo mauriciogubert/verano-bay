@@ -599,6 +599,10 @@ local function onPreSimulation(dt: number)
 
 	if machine.name ~= localMove then
 		localMove = machine.name
+		-- Set before LocalMove, so AnimController picks the Mantle clip on the same change.
+		if localMove == "Vault" then
+			player:SetAttribute("LocalVaultKind", machine.vaultKind)
+		end
 		player:SetAttribute("LocalMove", localMove)
 	end
 	-- Coalesced send: only the latest state, at most once per SEND_INTERVAL, never the same twice.

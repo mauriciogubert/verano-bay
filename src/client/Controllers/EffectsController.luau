@@ -51,7 +51,7 @@ local function onShotFx(shooterUserId: any, origin: any, hits: any)
 	local shooter = Players:GetPlayerByUserId(shooterUserId)
 	local shooterChar = shooter and shooter.Character
 	if shooterChar then
-		-- Client-only attribute: PoseController keeps a sprinting shooter's gun raised after a shot.
+		-- Client-only attribute: AnimController keeps a sprinting shooter's gun raised after a shot.
 		shooterChar:SetAttribute("FxShotAt", os.clock())
 	end
 	local muzzle = muzzleOf(shooterUserId)
