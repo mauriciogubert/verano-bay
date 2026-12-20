@@ -333,12 +333,7 @@ local function update(dt: number)
 	if player.CameraMaxZoomDistance ~= zoomCap then
 		player.CameraMaxZoomDistance = zoomCap
 	end
-	if
-		isMouse()
-		and UserInputService:GetFocusedTextBox() == nil
-		and not GuiService.MenuIsOpen
-		and not panelOpen()
-	then
+	if isMouse() and UserInputService:GetFocusedTextBox() == nil and not GuiService.MenuIsOpen and not panelOpen() then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 		UserInputService.MouseIconEnabled = false
 	else
