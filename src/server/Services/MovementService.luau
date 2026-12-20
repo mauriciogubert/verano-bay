@@ -14,6 +14,7 @@ local Net = require(Shared.Net.Net)
 
 type PlayerState = {
 	move: string?,
+	kind: string?, -- "mantle" while the Vault is a ledge climb
 	pitch: number?,
 }
 
@@ -38,11 +39,17 @@ local function reset(player: Player)
 	local character = player.Character
 	if character then
 		character:SetAttribute("MoveState", nil)
+		character:SetAttribute("VaultKind", nil)
 		character:SetAttribute("AimPitch", nil)
 	end
 end
 
 local function onMoveState(player: Player, state: string)
+	-- "Mantle" is a Vault whose clip is the ledge climb. The state stays Vault; the kind rides beside it.
+	local kind = if state == "Mantle" then "mantle" else nil
+	if kind ~= nil then
+		state = "Vault"
+	end
 	if not Logic.isValidName(state) then
 		return
 	end
@@ -53,16 +60,20 @@ local function onMoveState(player: Player, state: string)
 	-- A downed or jailed player can't be mid-move; the ragdoll or cell owns the body.
 	if player:GetAttribute("Downed") == true or player:GetAttribute("Jailed") == true then
 		state = "Walk"
+		kind = nil
 	end
 	local s = states[player]
 	if s == nil then
 		s = {}
 		states[player] = s
 	end
-	if s.move == state then
+	if s.move == state and s.kind == kind then
 		return
 	end
 	s.move = state
+	s.kind = kind
+	-- Kind first, so a client reading the new state already sees it.
+	character:SetAttribute("VaultKind", kind)
 	character:SetAttribute("MoveState", state)
 end
 

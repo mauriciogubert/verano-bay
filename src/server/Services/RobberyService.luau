@@ -152,7 +152,7 @@ local function refreshPrompts(run: Run)
 		local vanish = run.def.steps[s.kind].vanish and s.done
 		s.part.Transparency = if vanish then 1 else s.transparency
 		s.part.CanCollide = if vanish then false else s.collide
-		if not s.done and s.kind ~= "keypad" and s.kind ~= "drill" then
+		if not settled(run, s) and s.kind ~= "keypad" and s.kind ~= "drill" then
 			left += 1
 		end
 	end
@@ -211,9 +211,16 @@ local function finish(run: Run, why: string)
 	run.holdMult = 1
 	applyHolds(run)
 	print(`[Robbery] {run.label} ended ({why})`)
-	if run.def.opensEvery then
+	local every = run.def.opensEvery
+	if every then
 		run.closesAt = 0
 		run.model:SetAttribute("ClosesAt", 0)
+		-- A robbery that ran past the next opening time must not reopen the site the moment it ends.
+		local t = now()
+		while run.opensAt <= t do
+			run.opensAt += every
+		end
+		run.model:SetAttribute("OpensAt", run.opensAt)
 		setState(run, "CLOSED")
 		return
 	end

@@ -399,6 +399,7 @@ type Inputs = {
 	yawDeg: number, -- the root's yaw, degrees (positive = turned left)
 	aiming: boolean, -- the local player's "Aiming" attribute (false for everyone else)
 	aimYawDeg: number, -- local barrel yaw off the camera, degrees, positive = left (0 for everyone else)
+	mantle: boolean, -- a Vault that climbs a ledge
 }
 
 local function readInputs(actor: Actor, char: Model, root: BasePart): Inputs
@@ -411,6 +412,7 @@ local function readInputs(actor: Actor, char: Model, root: BasePart): Inputs
 	local localVel = Vector3.new(0, 0, -1) -- AnimDummy models count as moving forward
 	local aiming = false
 	local aimYawDeg = 0
+	local mantle = char:GetAttribute("VaultKind") == "mantle"
 	local v = root.AssemblyLinearVelocity
 	if actor.dummy then
 		stateValue = char:GetAttribute("MoveState")
@@ -425,6 +427,7 @@ local function readInputs(actor: Actor, char: Model, root: BasePart): Inputs
 	else
 		if actor.owner == player then
 			stateValue = player:GetAttribute("LocalMove")
+			mantle = player:GetAttribute("LocalVaultKind") == "mantle"
 			pitchValue = player:GetAttribute("LocalAimPitch")
 			shotValue = player:GetAttribute("LocalShotAt")
 			aiming = player:GetAttribute("Aiming") == true
@@ -459,6 +462,7 @@ local function readInputs(actor: Actor, char: Model, root: BasePart): Inputs
 		yawDeg = math.deg(yaw),
 		aiming = aiming,
 		aimYawDeg = aimYawDeg,
+		mantle = mantle,
 	}
 end
 
@@ -505,7 +509,7 @@ end
 local function chooseClip(actor: Actor, inputs: Inputs, airborne: boolean): string
 	local state, speed = inputs.state, inputs.speed
 	if state == "Vault" then
-		if actor.owner == player and player:GetAttribute("LocalVaultKind") == "mantle" then
+		if inputs.mantle then
 			return "Mantle"
 		end
 		return "Vault"
@@ -1044,6 +1048,12 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 			-- Eased in with the clip crossfade.
 			leftArm = mixAngles(leftArm, pose.leftArm, actor.fade)
 			if upperClass == "unarmed" then
+				rightArm = mixAngles(rightArm, pose.rightArm, actor.fade)
+			end
+		elseif state == "Vault" then
+			-- A vault plants the off hand on the obstacle. A mantle holds the ledge with both hands, gun or not.
+			leftArm = mixAngles(leftArm, pose.leftArm, actor.fade)
+			if upperClass == "unarmed" or inputs.mantle then
 				rightArm = mixAngles(rightArm, pose.rightArm, actor.fade)
 			end
 		end

@@ -97,24 +97,24 @@ local function buildGui()
 	gui.DisplayOrder = 5
 
 	local wash = newBand("HitWash", gui, HIT_WASH_COLOR, 90)
-	wash.Size = UDim2.new(1, 0, TOP_BAND, 0)
+	wash.Size = UDim2.fromScale(1, TOP_BAND)
 	hitWash = wash
 
 	local top = newBand("HurtTop", gui, HURT_COLOR, 90)
-	top.Size = UDim2.new(1, 0, HURT_BAND, 0)
+	top.Size = UDim2.fromScale(1, HURT_BAND)
 	hurtTop = top
 
 	local bottom = newBand("HurtBottom", gui, HURT_COLOR, 270)
 	bottom.AnchorPoint = Vector2.new(0, 1)
-	bottom.Position = UDim2.new(0, 0, 1, 0)
-	bottom.Size = UDim2.new(1, 0, HURT_BAND, 0)
+	bottom.Position = UDim2.fromScale(0, 1)
+	bottom.Size = UDim2.fromScale(1, HURT_BAND)
 	hurtBottom = bottom
 
 	local down = Instance.new("TextLabel")
 	down.Name = "TargetDown"
 	down.AnchorPoint = Vector2.new(0.5, 1)
-	down.Position = UDim2.new(0.5, 0, 0.86, 0)
-	down.Size = UDim2.new(0, 480, 0, 44)
+	down.Position = UDim2.fromScale(0.5, 0.86)
+	down.Size = UDim2.fromOffset(480, 44)
 	down.BackgroundTransparency = 1
 	down.Font = Enum.Font.GothamBlack
 	down.TextSize = 36

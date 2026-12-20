@@ -647,8 +647,10 @@ local function onPreSimulation(dt: number)
 	end
 	-- Coalesced send: only the latest state, at most once per SEND_INTERVAL, never the same twice.
 	local now = os.clock()
-	if machine.name ~= lastSent and now - lastSendTime >= SEND_INTERVAL then
-		lastSent = machine.name
+	-- A mantle goes out as "Mantle" so other players see the ledge climb, not the short vault.
+	local wire = if machine.name == "Vault" and machine.vaultKind == "mantle" then "Mantle" else machine.name
+	if wire ~= lastSent and now - lastSendTime >= SEND_INTERVAL then
+		lastSent = wire
 		lastSendTime = now
 		Net.fireServer("MoveState", lastSent)
 	end
@@ -748,7 +750,7 @@ local function buildTouchGui()
 	-- Bottom-right, above the default jump button and left of the weapon buttons.
 	local sprint = makeButton(gui, "Sprint", "SPRINT", UDim2.new(1, -250, 1, -210))
 	local crouch = makeButton(gui, "Crouch", "CROUCH", UDim2.new(1, -250, 1, -130))
-	local dive = makeButton(gui, "Dive", "DIVE", UDim2.new(1, -250, 1, -200))
+	local dive = makeButton(gui, "Dive", "DIVE", UDim2.new(1, -330, 1, -170))
 	sprintButton = sprint
 	sprint.Activated:Connect(function()
 		sprintToggle = not sprintToggle

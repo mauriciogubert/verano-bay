@@ -42,6 +42,10 @@ local haveYaw = false
 local smoothed = Vector3.zero
 local kickPitch = 0
 local kickYaw = 0
+-- The kick already turned into the camera. The default camera takes its next look direction from the camera
+-- CFrame, so a kick written whole every frame would pile up; only the change since last frame is written.
+local appliedPitch = 0
+local appliedYaw = 0
 local lastShotAt: number? = nil
 local sprintTime = 0
 local linesAlpha = 0
@@ -142,6 +146,8 @@ local function deactivate()
 	yawRate = 0
 	kickPitch = 0
 	kickYaw = 0
+	appliedPitch = 0
+	appliedYaw = 0
 	sprintTime = 0
 	linesAlpha = 0
 	linesShowing = false
@@ -179,6 +185,11 @@ local function step(dt: number)
 		or camera.CameraType ~= Enum.CameraType.Custom
 		or player:GetAttribute("Downed") == true
 	then
+		-- Downed, dead or seated: ease the field of view home. A scripted camera (driving) owns it itself.
+		if camera ~= nil and camera.CameraType == Enum.CameraType.Custom then
+			local ease = math.min(1, math.max(dt, MIN_DT) * Config.fovSpeed)
+			camera.FieldOfView += (Config.baseFov - camera.FieldOfView) * ease
+		end
 		deactivate()
 		return
 	end
@@ -259,11 +270,14 @@ local function step(dt: number)
 	kickPitch *= decay
 	kickYaw *= decay
 
-	-- (h) Apply once. The default camera rebuilds its CFrame every frame, so nothing accumulates. A scope only
-	-- gets the field of view.
+	-- (h) Apply once. The default camera rebuilds position and roll every frame but keeps the look direction, so
+	-- the kick goes in as its change since last frame: it climbs with the shot and settles back as it decays.
+	-- A scope only gets the field of view.
+	local kickDp, kickDy = kickPitch - appliedPitch, kickYaw - appliedYaw
+	appliedPitch, appliedYaw = kickPitch, kickYaw
 	if not scoped then
 		camera.CFrame = (camera.CFrame + Vector3.new(lagX, lagY, lagZ))
-			* CFrame.Angles(math.rad(kickPitch), math.rad(kickYaw), 0)
+			* CFrame.Angles(math.rad(kickDp), math.rad(kickDy), 0)
 			* CFrame.Angles(0, 0, -math.rad(roll))
 	end
 

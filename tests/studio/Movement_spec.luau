@@ -188,6 +188,23 @@ return function(Shared: Instance): { [string]: () -> () }
 			step(s, input({ sprint = true, moving = true, aiming = true }), sensors())
 			expect.eq(s.name, "Crouch")
 		end,
+		["sprint held since before the crouch does not end it"] = function()
+			local s = stateIn("Sprint")
+			step(s, input({ sprint = true, moving = true, crouchPressed = true }), sensors({ speed = 1 }))
+			expect.eq(s.name, "Crouch")
+			step(s, input(sprinting), sensors())
+			expect.eq(s.name, "Crouch", "still held")
+			step(s, input({ moving = true }), sensors())
+			expect.eq(s.name, "Crouch", "released")
+			step(s, input(sprinting), sensors())
+			expect.eq(s.name, "Sprint", "fresh press")
+		end,
+		["crouch in the air while sprinting does not slide"] = function()
+			local s = stateIn("Sprint")
+			local held = input({ sprint = true, moving = true, crouchPressed = true })
+			step(s, held, sensors({ speed = 25, grounded = false }))
+			expect.eq(s.name, "Sprint")
+		end,
 		["a crouch ends after 0.3 s without ground"] = function()
 			local s = stateIn("Crouch")
 			step(s, input(), sensors({ grounded = false }), 0.1)

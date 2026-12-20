@@ -64,6 +64,7 @@ type Ped = {
 	lastOrder: number,
 	orderedTo: Vector3,
 	persistent: boolean, -- a fled driver: never counted against the cap
+	resume: string?, -- the state a cower interrupted
 }
 
 local PedestrianService = {}
@@ -350,6 +351,9 @@ local function cower(p: Ped, now: number)
 	if p.state == "down" then
 		return
 	end
+	if p.state ~= "cower" then
+		p.resume = p.state
+	end
 	p.state = "cower"
 	setAnim(p.model, "cower")
 	p.until_ = now + COWER_SECONDS
@@ -468,9 +472,15 @@ local function tick(now: number)
 		elseif state == "cower" then
 			if now > p.until_ then
 				p.humanoid.WalkSpeed = WALK_SPEED
-				p.state = "walk"
 				setAnim(p.model, "")
-				moveTo(p, nodePos(p.node), now)
+				if p.resume == "wait" then
+					-- It was waiting at the kerb: wait again, and cross when the signal allows.
+					p.state = "wait"
+				else
+					p.state = "walk"
+					moveTo(p, nodePos(p.node), now)
+				end
+				p.resume = nil
 			end
 		elseif state == "wait" then
 			if walkAllowed(p.prev, p.node) then

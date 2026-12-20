@@ -512,7 +512,12 @@ end
 
 local function checkLot(now: number)
 	local viewers = PlayerPositions.all()
-	for model, record in cars do
+	-- A snapshot: the loop despawns cars and spawns their replacements.
+	for _, model in VehicleService:GetCars() do
+		local record = cars[model]
+		if record == nil then
+			continue
+		end
 		-- Stolen NPC cars left alone vanish 60 s after the last player saw them.
 		if record.stolen and isIntact(record) then
 			if
@@ -547,7 +552,10 @@ local function checkLot(now: number)
 		local root = record.chassis.root
 		local away = (root.Position - pad.Position).Magnitude > 30
 		local flipped = root.CFrame.UpVector.Y < 0.3
-		if away or (model:GetAttribute("Health") :: number) < record.spec.health then
+		-- Dented counts as damaged too: a crumple starts below the speed that costs health.
+		local damaged = (model:GetAttribute("Health") :: number) < record.spec.health
+			or model:GetAttribute("Crumple") ~= nil
+		if away or damaged then
 			record.idleSince = record.idleSince or now
 		else
 			record.idleSince = nil

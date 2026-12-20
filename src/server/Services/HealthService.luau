@@ -39,6 +39,9 @@ local REGEN_TO = 50
 local REGEN_DELAY = 8
 local REGEN_PER_SECOND = 10
 local DOWNED_SECONDS = 12
+local SPAWN_ATTEMPTS = 3
+local SPAWN_RETRY_SECONDS = 1
+local SPAWN_GIVE_UP_SECONDS = 5 -- after every attempt failed, the wait before the next round
 local DIED_SECONDS = 5
 local PROTECT_SECONDS = 20
 local HOSPITAL_FEE = Economy.hospitalFee
@@ -169,12 +172,22 @@ local function respawn(player: Player, where: string)
 	s.policeDown = false
 	s.downedBy = nil
 	s.armor = 0
-	local ok, err = pcall(function()
-		R6Character.spawn(player) -- always R6, built from the player's avatar
-	end)
+	-- Nothing else spawns characters (CharacterAutoLoads is off), so a failed build is tried again.
+	local ok = false
+	for attempt = 1, SPAWN_ATTEMPTS do
+		local err: any
+		ok, err = pcall(function()
+			R6Character.spawn(player) -- always R6, built from the player's avatar
+		end)
+		if ok or player.Parent ~= Players then
+			break
+		end
+		warn(`[Health] spawn failed for {player.Name} (try {attempt} of {SPAWN_ATTEMPTS}): {err}`)
+		task.wait(SPAWN_RETRY_SECONDS)
+	end
 	s.respawning = false
 	if not ok then
-		warn(`[Health] spawn failed for {player.Name}: {err}`)
+		task.delay(SPAWN_GIVE_UP_SECONDS, respawn, player, where)
 		return
 	end
 	if where == "hospital" then

@@ -52,7 +52,9 @@ The clips were studied frame by frame at 10 frames a second (nine analysts, 86 c
 |---|---|
 | Frame study | done |
 | Code map (camera, movement, effects) | done |
-| Build (camera feel, stance, crouch, feedback, NPC gaits) | done, 244 Studio tests pass |
+| Build (camera feel, stance, crouch, feedback, NPC gaits) | done, 253 Studio tests pass |
 | Camera framing against the clips | done in a playtest: close over the right shoulder, character lower-left, cut at the chest |
 | Q dive / roll, C crouch / slide | done, checked in a playtest (state log and screenshots) |
-| Not yet checked by eye | ground roll mid-spin, mantle arm, rifle stances, officer firing pose, hit feedback on a live target |
+| Still poses on test dummies | done: rifle idle, walk, sprint, crouch, rifle and pistol firing, unarmed idle, roll, vault, mantle. No broken limbs. |
+| Mantle and vault arms | fixed in the debug sweep: the clip's arms now win over the stance (they were being overwritten) |
+| Not yet checked by eye in motion | ground roll mid-spin, mantle with the new arm blend, hit feedback on a live target |

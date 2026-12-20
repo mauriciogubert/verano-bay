@@ -222,6 +222,9 @@ local function deploySpikes(player: Player)
 	end
 	lastSpikes[player] = now
 	local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	if look.Magnitude < 0.01 then
+		look = Vector3.zAxis -- facing straight up or down: any flat direction will do
+	end
 	local ahead = if root.AssemblyLinearVelocity.Magnitude > 20 then -20 else 12 -- moving: drop it behind
 	local point = Vector3.new(root.Position.X, 0.25, root.Position.Z) + look.Unit * ahead
 	PoliceAIService:PlaceSpikes(point, Vector3.new(-look.Z, 0, look.X))

@@ -55,7 +55,7 @@ type Clerk = {
 	prompt: ProximityPrompt?,
 	resetAt: number,
 	downAt: number,
-	nextTryAt: number, -- state "none" only: when a failed spawn is retried
+	nextTryAt: number, -- when a failed spawn is retried
 	spawning: boolean,
 }
 
@@ -143,6 +143,11 @@ local function onThreaten(clerk: Clerk, player: Player)
 		return
 	end
 	if not validThreat(clerk, player) then
+		return
+	end
+	-- A store that is cooling down has nothing to give up, and a threat there is no crime.
+	local storeState = clerk.store:GetAttribute("State")
+	if storeState == "COOLDOWN" or storeState == "CLOSED" then
 		return
 	end
 	local rig = clerk.rig :: Model
@@ -323,7 +328,8 @@ local function tick()
 		elseif clerk.state == "down" then
 			-- 90 s after the knockdown, and not while the store is being robbed or cooling down.
 			local storeState = clerk.store:GetAttribute("State")
-			if t - clerk.downAt >= RESPAWN_SECONDS and storeState ~= "COOLDOWN" and storeState ~= "IN_PROGRESS" then
+			local due = t - clerk.downAt >= RESPAWN_SECONDS and t >= clerk.nextTryAt and not clerk.spawning
+			if due and storeState ~= "COOLDOWN" and storeState ~= "IN_PROGRESS" then
 				task.spawn(spawn, clerk)
 			end
 		elseif rig ~= nil and rig.Parent == nil then

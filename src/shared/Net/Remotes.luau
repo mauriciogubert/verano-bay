@@ -90,7 +90,8 @@ local Remotes: { [string]: RemoteDef } = {
 	BuyCar = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 20 } }, ratePerSec = 1, burst = 2 },
 	SpawnCar = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 40 } }, ratePerSec = 1, burst = 2 },
 	BuyBagTier = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
-	-- Combat and movement rework. MoveState is one of Walk Sprint Slide Dive Prone Roll Vault;
+	-- Combat and movement rework. MoveState is one of Walk Sprint Slide Dive Prone Roll Vault Crouch, or
+	-- Mantle (a Vault that climbs a ledge);
 	-- AimPitch is the barrel pitch in radians (unreliable: only the newest value matters).
 	MoveState = {
 		dir = "c2s",

@@ -17,6 +17,7 @@ export type State = {
 	airTime: number, -- seconds since the last grounded step (Crouch ends after too long in the air)
 	diveCooldown: number, -- seconds until a dive or roll key press works again
 	diveKind: string, -- Dive only: "slide" (slide + jump) | "air" (dive key in the air)
+	sprintLatch: boolean, -- Crouch only: sprint has been held since the crouch began, so it does not end it
 }
 
 export type Input = {
@@ -66,6 +67,7 @@ function Movement.newState(): State
 		airTime = 0,
 		diveCooldown = 0,
 		diveKind = "slide",
+		sprintLatch = false,
 	}
 end
 
@@ -89,6 +91,8 @@ local function go(state: State, to: string, events: { string })
 	state.name = to
 	state.timer = 0
 	state.standing = false
+	-- Sprint still held from before the crouch must not end it: only a fresh press does.
+	state.sprintLatch = to == "Crouch"
 	table.insert(events, `enter:{to}`)
 end
 
@@ -163,16 +167,19 @@ function Movement.step(state: State, input: Input, sensors: Sensors, dt: number)
 			go(state, "Sprint", events)
 		end
 	elseif name == "Crouch" then
+		if not input.sprint then
+			state.sprintLatch = false
+		end
 		if canDive(state, input) then
 			diveKey(state, sensors, events)
-		elseif input.crouchPressed then
-			go(state, "Walk", events)
-		elseif input.jumpPressed then
-			go(state, "Walk", events)
-		elseif canStartSprint(input, sensors) then
-			go(state, "Sprint", events)
-		elseif state.airTime > Config.crouch.maxAirTime then
-			go(state, "Walk", events)
+		else
+			-- Crouch or jump stands up; failing that a fresh sprint press runs; failing that a long fall stands up.
+			local stand = input.crouchPressed or input.jumpPressed
+			if not stand and not state.sprintLatch and canStartSprint(input, sensors) then
+				go(state, "Sprint", events)
+			elseif stand or state.airTime > Config.crouch.maxAirTime then
+				go(state, "Walk", events)
+			end
 		end
 	elseif name == "Sprint" then
 		if fromGround(state, input, sensors, landed, events) then
@@ -180,7 +187,12 @@ function Movement.step(state: State, input: Input, sensors: Sensors, dt: number)
 		end
 		if canDive(state, input) then
 			diveKey(state, sensors, events)
-		elseif input.crouchPressed and sensors.speed >= Config.slide.minEntrySpeed and state.slideCooldown <= 0 then
+		elseif
+			input.crouchPressed
+			and sensors.grounded
+			and sensors.speed >= Config.slide.minEntrySpeed
+			and state.slideCooldown <= 0
+		then
 			go(state, "Slide", events)
 		elseif input.crouchPressed and sensors.grounded then
 			go(state, "Crouch", events)
