@@ -23,7 +23,12 @@ return {
 		wallReach = 7,
 		wallSquares = 4,
 	},
-	muzzle = { smoke = 2, smokeTime = 0.28 },
+	-- Smoke puffs per shot; the reference shows none after rifle, sniper and pistol shots.
+	muzzle = {
+		smoke = 2,
+		smokeTime = 0.28,
+		noSmoke = { rifle = true, sniper = true, pistol = true } :: { [string]: boolean },
+	},
 	tracer = { width = 0.07, time = 0.06 },
 	numbers = { pool = 24, rise = 2.2, time = 0.55 },
 	flash = { hit = 0.28, hitAlpha = 0.3, kill = 0.5, killAlpha = 0.5, hurt = 0.45, hurtAlpha = 0.4 },

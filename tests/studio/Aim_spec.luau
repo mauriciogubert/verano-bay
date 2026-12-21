@@ -196,7 +196,8 @@ return function(Shared: Instance): { [string]: () -> () }
 				expect.truthy(type(def.recoilDeg) == "number" and def.recoilDeg > 0, def.id)
 			end
 			expect.eq(Config.list.R12.recoilDeg, 3.5)
-			expect.eq(Config.list.MX.recoilDeg, 0.7)
+			expect.eq(Config.list.MX.recoilDeg, 1.2)
+			expect.eq(Config.list.K7.recoilDeg, 1.3)
 		end,
 	}
 end

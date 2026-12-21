@@ -33,6 +33,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config.Weapons)
 local FxConfig = require(Shared.Config.Fx)
+local GunModels = require(Shared.Config.GunModels)
 local Grenade = require(Shared.Logic.Grenade)
 local Logic = require(Shared.Logic.Weapons)
 local Crumple = require(Shared.Vehicles.Crumple)
@@ -147,8 +148,44 @@ local function ghost(part: BasePart)
 	part.Massless = true
 end
 
--- The real-model gun from ReplicatedStorage.Assets.Weapons (tools/studio/ImportSkins), when there is one.
+-- One blocky gun from Config.GunModels, built once at the origin with its pivot on the handle's centre.
+local blockyCache: { [string]: Model } = {}
+local function blockyOf(id: string): Model?
+	local cached = blockyCache[id]
+	if cached ~= nil then
+		return cached
+	end
+	local spec = GunModels[id]
+	if spec == nil then
+		return nil
+	end
+	local model = Instance.new("Model")
+	model.Name = id
+	for _, box in spec.boxes do
+		local part = Instance.new("Part")
+		part.Name = box.name
+		part.Size = box.size
+		part.CFrame = CFrame.new(box.pos) * CFrame.Angles(math.rad(box.pitch), 0, 0)
+		part.Color = box.color
+		part.Material = if box.neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		part.Anchored = true
+		part.Parent = model
+	end
+	model.WorldPivot = CFrame.identity
+	model:SetAttribute("Length", spec.length)
+	blockyCache[id] = model
+	return model
+end
+
+-- The gun's look: our blocky model when Config.GunModels has one, else the real-model gun from
+-- ReplicatedStorage.Assets.Weapons (tools/studio/ImportSkins), else nothing (the plain handle box shows).
 local function skinOf(id: string): Model?
+	local blocky = blockyOf(id)
+	if blocky ~= nil then
+		return blocky
+	end
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local weapons = if assets ~= nil then assets:FindFirstChild("Weapons") else nil
 	local skin = if weapons ~= nil then weapons:FindFirstChild(id) else nil

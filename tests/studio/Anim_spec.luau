@@ -71,6 +71,38 @@ return function(Shared: Instance): { [string]: () -> () }
 		return low, high
 	end
 
+	-- A clip's pose at t as Sampler.CHANNELS numbers.
+	local function channels(clip: any, t: number): { number }
+		return Sampler.flatten(Sampler.sample(clip, t))
+	end
+
+	-- Per channel, the fastest a clip moves over one cycle (central differences, units per clip second).
+	local function peakSpeeds(clip: any, eps: number): { number }
+		local peak = table.create(Sampler.CHANNELS, 0)
+		for i = 0, 399 do
+			local t = clip.length * i / 400
+			local ahead, behind = channels(clip, t + eps), channels(clip, t - eps)
+			for c = 1, Sampler.CHANNELS do
+				peak[c] = math.max(peak[c], math.abs(ahead[c] - behind[c]) / (2 * eps))
+			end
+		end
+		return peak
+	end
+
+	-- Clips with at least one "cubic" key, by name.
+	local function cubicClips(): { [string]: any }
+		local out: { [string]: any } = {}
+		for name, clip in Clips do
+			for _, k in clip.keys do
+				if k.ease == "cubic" then
+					out[name] = clip
+					break
+				end
+			end
+		end
+		return out
+	end
+
 	return {
 		["Rig6 right arm pitch 90 points the arm straight forward"] = function()
 			local transform = Rig6.toTransform("rightArm", { pitch = 90 })
@@ -111,7 +143,7 @@ return function(Shared: Instance): { [string]: () -> () }
 			end, "unknown pose key")
 		end,
 		["ease endpoints and midpoints"] = function()
-			for _, kind in { "linear", "sine", "out", "in" } do
+			for _, kind in { "linear", "sine", "out", "in", "cubic" } do
 				expect.eq(Sampler.ease(kind, 0), 0, kind)
 				expect.truthy(near(Sampler.ease(kind, 1), 1, 1e-9), kind)
 			end
@@ -119,6 +151,122 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.truthy(near(Sampler.ease("sine", 0.5), 0.5, 1e-9), "sine middle")
 			expect.truthy(near(Sampler.ease("out", 0.5), 0.875, 1e-9), "out")
 			expect.truthy(near(Sampler.ease("in", 0.5), 0.125, 1e-9), "in")
+			expect.truthy(near(Sampler.ease("cubic", 0.5), 0.5, 1e-9), "cubic middle")
+			expect.truthy(near(Sampler.ease("cubic", 0.25), 0.15625, 1e-9), "cubic is smoothstep by name")
+		end,
+		["smooth is a clamped smoothstep"] = function()
+			expect.eq(Sampler.smooth(0), 0)
+			expect.eq(Sampler.smooth(1), 1)
+			expect.truthy(near(Sampler.smooth(0.5), 0.5, 1e-12), "middle")
+			expect.eq(Sampler.smooth(-1), 0, "clamped below")
+			expect.eq(Sampler.smooth(2), 1, "clamped above")
+		end,
+		["extrapolate carries a velocity that halves every half-life"] = function()
+			local x, v, h = 12, 300, 0.03
+			expect.eq(Sampler.extrapolate(x, v, 0, h), x, "starts where it is")
+			local start = (Sampler.extrapolate(x, v, 1e-5, h) - x) / 1e-5
+			expect.truthy(near(start, v, 0.05), `starts at its own speed ({start})`)
+			expect.truthy(near(Sampler.extrapolate(x, v, 10, h), x + v * h / math.log(2), 1e-6), "comes to rest")
+			expect.eq(Sampler.extrapolate(x, v, 0.1, 0), x, "a zero half-life stops dead")
+		end,
+		["flatten and unflatten use the fixed channel order"] = function()
+			expect.eq(Sampler.CHANNELS, 21)
+			local neutral = Sampler.flatten(Sampler.neutral())
+			expect.eq(#neutral, Sampler.CHANNELS)
+			for c = 1, Sampler.CHANNELS do
+				expect.eq(neutral[c], 0, `neutral channel {c}`)
+			end
+			local back = Sampler.unflatten(neutral)
+			for _, joint in Rig6.KEYS do
+				expect.truthy(back[joint] ~= nil, joint .. " set")
+				expect.eq(back[joint].pitch, 0, joint)
+			end
+			local partial = { rightArm = { pitch = 30 }, root = { yaw = 7, pos = Vector3.new(0, -1, 0) } }
+			local flat = Sampler.flatten(partial)
+			expect.eq(flat[3], 7, "root yaw is channel 3")
+			expect.truthy(near(flat[5], -1, 1e-6), "root pos Y is channel 5")
+			expect.eq(flat[10], 30, "right arm pitch is channel 10")
+			expect.eq(flat[11], 0, "a missing field is 0")
+			expect.eq(flat[19], 0, "a missing joint is 0")
+			local pose = Sampler.unflatten(flat)
+			expect.eq(pose.rightArm.pitch, 30)
+			expect.eq(pose.rightArm.roll, 0)
+			expect.eq(pose.root.yaw, 7)
+			expect.truthy(near(pose.root.pos.Y, -1, 1e-6), "pos")
+			expect.eq(pose.leftLeg.pitch, 0)
+			local again = Sampler.flatten(pose)
+			for c = 1, Sampler.CHANNELS do
+				expect.truthy(near(again[c], flat[c], 1e-6), `round trip channel {c}`)
+			end
+		end,
+		["cubic clips pass exactly through every key"] = function()
+			for _, name in { "Walk", "Run", "CrouchWalk", "GrenadeThrow", "Roll" } do
+				local clip = Clips[name]
+				for i, k in clip.keys do
+					-- Every field the key sets, as channels; unset channels read 0 both ways.
+					local want, got = Sampler.flatten(k.pose), channels(clip, k.t)
+					for c = 1, Sampler.CHANNELS do
+						expect.truthy(near(got[c], want[c], 1e-9), `{name} key {i} channel {c}: {got[c]} vs {want[c]}`)
+					end
+				end
+			end
+		end,
+		["cubic gaits are C1 through every key and across the loop seam"] = function()
+			local eps = 1e-5
+			for _, name in { "Walk", "Run" } do
+				local clip = Clips[name]
+				local peak = peakSpeeds(clip, eps)
+				for i = 2, #clip.keys - 1 do
+					local t = clip.keys[i].t
+					local at, before, after = channels(clip, t), channels(clip, t - eps), channels(clip, t + eps)
+					for c = 1, Sampler.CHANNELS do
+						local left, right = (at[c] - before[c]) / eps, (after[c] - at[c]) / eps
+						local gap = math.abs(left - right)
+						expect.truthy(gap <= 0.01 * peak[c] + 1e-6, `{name} key {i} channel {c}: {left} vs {right}`)
+					end
+				end
+				local e1, e2 = channels(clip, 1 - eps), channels(clip, 1 - 2 * eps)
+				local s1, s2 = channels(clip, eps), channels(clip, 2 * eps)
+				for c = 1, Sampler.CHANNELS do
+					local ending, starting = (e1[c] - e2[c]) / eps, (s2[c] - s1[c]) / eps
+					local gap = math.abs(ending - starting)
+					expect.truthy(gap <= 0.01 * peak[c] + 1e-6, `{name} seam channel {c}: {ending} vs {starting}`)
+				end
+			end
+		end,
+		["cubic segments never overshoot their keys"] = function()
+			for name, clip in cubicClips() do
+				local keys = clip.keys
+				for i = 1, #keys - 1 do
+					local k0, k1 = keys[i], keys[i + 1]
+					if k0.ease ~= "cubic" or k1.t <= k0.t then
+						continue
+					end
+					local p0, p1 = Sampler.flatten(k0.pose), Sampler.flatten(k1.pose)
+					for j = 0, 19 do
+						local v = Sampler.flatten(Sampler.sample(clip, k0.t + (k1.t - k0.t) * j / 20))
+						for c = 1, Sampler.CHANNELS do
+							local low, high = math.min(p0[c], p1[c]), math.max(p0[c], p1[c])
+							expect.truthy(
+								v[c] >= low - 1e-6 and v[c] <= high + 1e-6,
+								`{name} segment {i} channel {c}: {v[c]} outside {low}..{high}`
+							)
+						end
+					end
+				end
+			end
+		end,
+		["cubic gaits do not stop dead mid-swing"] = function()
+			local function legSpeed(clip: any, t: number): number
+				local eps = 1e-5
+				local ahead = Sampler.sample(clip, t + eps).rightLeg.pitch
+				local behind = Sampler.sample(clip, t - eps).rightLeg.pitch
+				return math.abs(ahead - behind) / (2 * eps)
+			end
+			local walk = legSpeed(Clips.Walk, 2 / 8)
+			expect.truthy(walk > 60, `walk right leg at the passing key moves {walk} per cycle second`)
+			local run = legSpeed(Clips.Run, 6 / 8)
+			expect.truthy(run > 300, `run right leg mid whip moves {run} per cycle second`)
 		end,
 		["sampling at keys and between keys for each easing"] = function()
 			expect.eq(armPitch(linearClip("linear"), 0), 0, "first key")
@@ -140,15 +288,16 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(Sampler.advancePhase(0.3, 0, 1, 14), 0.3, "standing still")
 			expect.truthy(near(Sampler.phaseTime(Clips.Run, 0.25), 0.25 * Clips.Run.length, 1e-9), "phase time")
 			expect.eq(Clips.Walk.stride, 17)
-			expect.eq(Clips.Run.stride, 13)
+			expect.eq(Clips.Run.stride, 12.5)
 			expect.eq(Clips.Crawl.stride, 3)
 		end,
 		["gait cycles match the reference timing"] = function()
-			-- Seconds per cycle = stride / speed: walk 1.05 s at 16, sprint 0.52 s at 25, back-pedal 1.0 s at 16,
-			-- crouch-walk 0.9 s at 8.
+			-- Seconds per cycle = stride / speed: walk 1.05 s at 16, sprint 0.5 s at 25, back-pedal 1.0 s at 16,
+			-- backward sprint 0.5 s at 20, crouch-walk 0.9 s at 8.
 			expect.truthy(near(Clips.Walk.stride / 16, 1.05, 0.02), "walk")
-			expect.truthy(near(Clips.Run.stride / 25, 0.52, 0.01), "run")
+			expect.truthy(near(Clips.Run.stride / 25, 0.5, 0.01), "run")
 			expect.truthy(near(Clips.WalkBack.stride / 16, 1.0, 0.01), "walk back")
+			expect.truthy(near(Clips.RunBack.stride / 20, 0.5, 0.01), "run back")
 			expect.truthy(near(Clips.CrouchWalk.stride / 8, 0.9, 0.01), "crouch walk")
 		end,
 		["crossfade weights step linearly to the target"] = function()
@@ -198,26 +347,30 @@ return function(Shared: Instance): { [string]: () -> () }
 				PistolSprint = { 1, true },
 				RevolverSprint = { 1, true },
 				RifleSprint = { 1, true },
-				Air = { 0.45, false },
-				AirUp = { 0.45, false },
+				RunBack = { 1, true },
+				Air = { 0.7, false },
+				AirUp = { 0.7, false },
 				AirDown = { 0.6, true },
 				Fall = { 0.6, true },
 				Land = { 0.25, false },
 				Slide = { 0.4, true },
 				DiveStart = { 0.2, false },
-				Dive = { 1.2, true },
+				Dive = { 0.8, true },
+				DiveRecover = { 0.2, false },
 				Prone = { 2.5, true },
+				ProneBack = { 1.6, true },
+				GetUpBack = { 0.45, false },
 				Crawl = { 1, true },
-				Roll = { 0.5, false },
+				Roll = { 0.6, false },
 				Vault = { 0.35, false },
-				Mantle = { 0.9, false },
+				Mantle = { 0.7, false },
 				Crouch = { 2.4, true },
 				CrouchWalk = { 1, true },
 				WallRunRight = { 0.5, true },
 				WallRunLeft = { 0.5, true },
 				SidestepRight = { 0.3, false },
 				SidestepLeft = { 0.3, false },
-				PistolDraw = { 0.3, false },
+				PistolDraw = { 0.4, false },
 				RevolverDraw = { 0.4, false },
 				RevolverIdle = { 2.4, true },
 				GrenadeThrow = { 1.15, false },
@@ -235,6 +388,7 @@ return function(Shared: Instance): { [string]: () -> () }
 				"Walk",
 				"Run",
 				"WalkBack",
+				"RunBack",
 				"StrafeRight",
 				"StrafeLeft",
 				"AirUp",
@@ -243,7 +397,10 @@ return function(Shared: Instance): { [string]: () -> () }
 				"Slide",
 				"DiveStart",
 				"Dive",
+				"DiveRecover",
 				"Prone",
+				"ProneBack",
+				"GetUpBack",
 				"Crawl",
 				"Roll",
 				"Vault",
@@ -273,7 +430,7 @@ return function(Shared: Instance): { [string]: () -> () }
 				expect.eq(#keys, 9, name)
 				for i = 1, 9 do
 					expect.eq(keys[i].t, (i - 1) / 8, name .. " key time")
-					expect.eq(keys[i].ease, "sine", name .. " easing")
+					expect.eq(keys[i].ease, "cubic", name .. " easing")
 				end
 				expect.eq(keys[9].pose.rightLeg.pitch, keys[1].pose.rightLeg.pitch, name .. " loop closes")
 				expect.eq(keys[9].pose.leftLeg.pitch, keys[1].pose.leftLeg.pitch, name .. " left leg closes")
@@ -344,7 +501,7 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(Clips.WalkBack.stride, 16)
 			expect.eq(Clips.StrafeRight.stride, 8)
 			expect.eq(Clips.StrafeLeft.stride, 8)
-			for _, name in { "WalkBack", "StrafeRight", "StrafeLeft" } do
+			for _, name in { "WalkBack", "RunBack", "StrafeRight", "StrafeLeft" } do
 				local clip = Clips[name]
 				expect.eq(clip.length, 1, name .. " length")
 				expect.eq(clip.loop, true, name .. " loop")
@@ -364,21 +521,31 @@ return function(Shared: Instance): { [string]: () -> () }
 		end,
 		["air clips: the jump arms run from takeoff, a fall throws the arms out"] = function()
 			expect.truthy(Clips.Air == Clips.AirUp, "Air is AirUp")
-			local takeoff = Sampler.sample(Clips.AirUp, 0.1)
-			expect.eq(takeoff.rightArm.pitch, 140, "right arm forward-up")
-			expect.eq(takeoff.rightArm.roll, 30)
-			expect.eq(takeoff.leftArm.pitch, -30, "left arm back")
-			expect.eq(takeoff.leftLeg.pitch, -15, "one leg back at takeoff")
-			for _, t in { 0.3, 0.45 } do
+			local reach = Sampler.sample(Clips.AirUp, 0.07)
+			expect.eq(reach.rightArm.pitch, 120, "right arm forward-up, the hand just above the shoulder")
+			expect.eq(reach.rightArm.roll, 30)
+			expect.eq(reach.leftArm.pitch, -30, "left arm back")
+			expect.eq(reach.rightLeg.pitch, -30, "the right leg trails at takeoff")
+			expect.eq(reach.leftLeg.pitch, 0)
+			local held = Sampler.sample(Clips.AirUp, 0.1)
+			expect.eq(held.rightArm.pitch, 120, "the reach holds")
+			expect.eq(held.rightArm.roll, 30)
+			expect.truthy(near(held.leftArm.pitch, -30, 2), "left arm still back")
+			expect.truthy(held.rightLeg.pitch < -25, "the right leg still trails")
+			for _, t in { 0.25, 0.3, 0.38 } do
 				local apex = Sampler.sample(Clips.AirUp, t)
-				for _, arm in { apex.rightArm, apex.leftArm } do
-					expect.eq(arm.pitch, 15, `T arms at {t}`)
-					expect.eq(arm.roll, 85, `T arms at {t}`)
-				end
+				expect.eq(apex.rightArm.pitch, 80, `T at {t}: the right arm about 20 forward`)
+				expect.eq(apex.rightArm.roll, 70, `T at {t}`)
+				expect.eq(apex.leftArm.pitch, -30, `T at {t}: the left arm a little back`)
+				expect.eq(apex.leftArm.roll, 78, `T at {t}`)
 				expect.eq(apex.rightLeg.pitch, apex.leftLeg.pitch, "legs together")
 			end
+			local landing = Sampler.sample(Clips.AirUp, 0.6)
+			expect.eq(landing.rightArm.roll, 25, "touchdown: arms 25 out")
+			expect.eq(landing.leftArm.roll, 25)
 			local down = Sampler.sample(Clips.AirDown, 0)
-			expect.eq(down.rightArm.roll, 25, "descent: arms down to roll 25")
+			expect.eq(down.rightArm.roll, 70, "long air time: the arms stay spread")
+			expect.eq(down.leftArm.roll, 78)
 			local fall = Sampler.sample(Clips.Fall, 0)
 			expect.eq(fall.rightArm.pitch, 10, "stepping off a ledge: T arms")
 			expect.eq(fall.rightArm.roll, 80)
@@ -398,21 +565,22 @@ return function(Shared: Instance): { [string]: () -> () }
 		["roll somersaults forward and ends in a crouch"] = function()
 			local roll = Clips.Roll
 			expect.truthy(near(Sampler.sample(roll, 0).root.pitch, 0), "start")
-			local inverted = Sampler.sample(roll, 0.2).root.pitch
-			expect.truthy(inverted > 160 and inverted < 200, `upside down at 0.2 s ({inverted})`)
-			expect.truthy(near(Sampler.sample(roll, 0.5).root.pitch, 390), "a full turn into a 30 degree crouch")
+			local inverted = Sampler.sample(roll, 0.33).root.pitch
+			expect.truthy(inverted > 180 and inverted < 230, `upside down at 0.33 s ({inverted})`)
+			expect.truthy(near(Sampler.sample(roll, 0.55).root.pitch, 360), "a full turn by 0.55 s")
+			expect.truthy(near(Sampler.sample(roll, 0.6).root.pitch, 390), "a full turn into a 30 degree crouch")
 			local previous = -1
-			for i = 0, 10 do
-				local pitch = Sampler.sample(roll, i * 0.05).root.pitch
+			for i = 0, 30 do
+				local pitch = Sampler.sample(roll, i / 50).root.pitch
 				expect.truthy(pitch > previous, "always turning forward")
 				previous = pitch
 			end
-			expect.truthy(near(Sampler.sample(roll, 0.25).root.pos.Y, -1.5), "sinks 1.5 at mid-roll")
-			expect.truthy(near(Sampler.sample(roll, 0.5).root.pos.Y, -0.8), "low crouch at the end")
-			expect.truthy(near(Sampler.sample(roll, 0.1).rightArm.roll, 80), "arms out to the sides at entry")
-			expect.truthy(near(Sampler.sample(roll, 0.25).rightArm.pitch, 170), "arms beside the head inverted")
-			expect.truthy(near(Sampler.sample(roll, 0.25).rightLeg.pitch, 0), "legs straight inverted")
-			expect.truthy(near(Sampler.sample(roll, 0.5).rightArm.pitch, 30), "arms forward at the exit")
+			expect.truthy(near(Sampler.sample(roll, 0.38).root.pos.Y, -2.05), "on the shoulders inverted")
+			expect.truthy(near(Sampler.sample(roll, 0.6).root.pos.Y, -0.2), "a low crouch at the end")
+			expect.truthy(near(Sampler.sample(roll, 0.08).rightArm.roll, 85), "arms out to the sides at entry")
+			expect.truthy(near(Sampler.sample(roll, 0.38).rightArm.pitch, 120), "forearms flat beside the head")
+			expect.truthy(near(Sampler.sample(roll, 0.38).rightLeg.pitch, 20), "legs straight up inverted")
+			expect.truthy(near(Sampler.sample(roll, 0.6).rightArm.pitch, 40), "arms forward at the exit")
 		end,
 		["land dips the root and settles"] = function()
 			expect.truthy(near(Sampler.sample(Clips.Land, 0.06).root.pos.Y, -0.5), "dip")
@@ -458,9 +626,9 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(Stance.twistFor("pistol", true, true), 30)
 			expect.eq(Stance.twistFor("revolver", false, false), 24)
 			expect.eq(Stance.twistFor("rifle", true, false), -10)
-			expect.eq(Stance.twistFor("rifle", false, false), -18)
-			expect.eq(Stance.twistFor("rifle", true, true), -18)
-			expect.eq(Stance.twistFor("sniper", false, false), -18)
+			expect.eq(Stance.twistFor("rifle", false, false), -12)
+			expect.eq(Stance.twistFor("rifle", true, true), -12)
+			expect.eq(Stance.twistFor("sniper", false, false), -12)
 			expect.eq(Stance.twistFor("shotgun", true, false), -10)
 			expect.eq(Stance.twistFor("grenade", false, false), 0)
 			expect.eq(Stance.twistFor("unarmed", true, false), 0, "empty hands do not twist")
@@ -491,14 +659,14 @@ return function(Shared: Instance): { [string]: () -> () }
 		end,
 		["Stance holds per class"] = function()
 			local swing = { pitch = -18, roll = 4 }
-			-- pistol: right arm straight forward (pitch 90 plus the aim), 10 inward of the camera; left arm free.
+			-- pistol: right arm straight forward (pitch 90 plus the aim), at the camera; left arm free.
 			local right, left = Stance.lowArms("pistol", 0, 0, 24, swing)
 			local world = CFrame.Angles(0, math.rad(24), 0):VectorToWorldSpace(armDown("right", right))
-			expect.truthy(degreesBetween(world, aimDir(10, 0)) < 1, "ready points level, 10 inward")
+			expect.truthy(degreesBetween(world, aimDir(0, 0)) < 1, "ready points level, at the camera")
 			expect.eq(left, swing, "the left arm keeps the stride swing")
 			local upRight = Stance.lowArms("pistol", 20, 0, 24, swing)
 			local upWorld = CFrame.Angles(0, math.rad(24), 0):VectorToWorldSpace(armDown("right", upRight))
-			expect.truthy(degreesBetween(upWorld, aimDir(10, 20)) < 1, "it follows the aim pitch")
+			expect.truthy(degreesBetween(upWorld, aimDir(0, 20)) < 1, "it follows the aim pitch")
 			expect.eq(Stance.offArm(swing, 30), swing, "a clip arm takes no tilt")
 			expect.eq(Stance.offArm(nil, 10).pitch, 10, "the rest takes the tilt")
 			-- revolver: up beside the head, the free left arm spread 15.
@@ -509,8 +677,8 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(revLeft.roll, 15, "spread")
 			-- rifle: low ready right arm, the left arm hangs free a little out and swings.
 			local rifleRight, rifleLeft = Stance.lowArms("rifle", 0, 0, -18, swing)
-			expect.eq(rifleRight.pitch, 60)
-			expect.eq(rifleRight.roll, 30)
+			expect.eq(rifleRight.pitch, 80)
+			expect.eq(rifleRight.roll, -15)
 			expect.eq(rifleLeft.pitch, swing.pitch, "the rifle's left arm swings with the stride")
 			expect.eq(rifleLeft.roll, 8)
 			local _, hanging = Stance.lowArms("rifle", 0, 0, -18, nil)
@@ -587,10 +755,10 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(Stance.gripDir("pistol", 0, 0, 0), nil, "the pistol continues the arm line")
 			expect.eq(Stance.gripDir("revolver", 1, 0, 0), nil, "so does the revolver, barrel up the arm")
 			local rifle = Stance.gripDir("rifle", 0, 0, 0)
-			expect.truthy(near(elevation(rifle), -65, 1), "rifle low ready: muzzle 65 below the horizontal")
+			expect.truthy(near(elevation(rifle), -6, 1), "rifle low ready: level across the chest, 6 below")
 			expect.truthy(rifle.Z < 0, "in front")
 			local carry = Stance.gripDir("rifle", 1, 0, 0)
-			expect.truthy(carry.Y > 0 and carry.Z < 0 and carry.X < 0, "sprint: up, forward and across the chest")
+			expect.truthy(math.abs(carry.Y) < 0.05 and carry.Z < 0 and carry.X < 0, "sprint: level, across the chest")
 			expect.truthy(near(elevation(Stance.gripDir("sniper", 0, 0, 0)), 12, 1), "sniper 12 above")
 			expect.truthy(near(elevation(Stance.gripDir("shotgun", 0, 0, 0)), 55, 1), "shotgun 55 above")
 			local pumped = Stance.gripDir("shotgun", 0, 0, 1)
@@ -612,48 +780,73 @@ return function(Shared: Instance): { [string]: () -> () }
 			for _, k in Clips.Idle.keys do
 				expect.eq(k.pose.root.pitch, 0, "idle root pitch 0")
 				expect.eq(k.pose.neck.pitch, 0, "idle neck 0")
-				expect.eq(k.pose.rightArm.roll, 3, "arms barely off the body")
-				expect.truthy(math.abs(k.pose.rightArm.pitch) <= 2, "breathing +-2")
+				expect.eq(k.pose.rightArm.pitch, 0, "the breath moves no arm fore and aft")
+				expect.truthy(k.pose.rightArm.roll >= 3 and k.pose.rightArm.roll <= 4.5, "arms barely off the body")
 				expect.truthy(k.pose.root.pos.Y >= 0 and k.pose.root.pos.Y <= 0.05 + 1e-6, "chest rise 0.05")
 			end
+			local exhale, inhale = Clips.Idle.keys[1].pose, Clips.Idle.keys[2].pose
+			expect.truthy(inhale.rightArm.roll < exhale.rightArm.roll, "the arms come in on the inhale")
 			expect.eq(Clips.Walk.keys[1].pose.root.pitch, 0)
 			expect.eq(Clips.Walk.keys[1].pose.neck.pitch, 0)
 			expect.eq(Clips.Walk.keys[1].pose.rightArm.roll, 0, "no spread")
 			local walkLow, walkHigh = armRange(Clips.Walk, "rightArm", "pitch")
-			expect.truthy(walkLow >= -32 and walkLow < -28 and walkHigh <= 32 and walkHigh > 28, "arms +-32")
+			expect.truthy(near(walkLow, -36, 1e-9) and near(walkHigh, 32, 1e-9), "arms +32 / -36 on the keys")
 			local legLow, legHigh = armRange(Clips.Walk, "rightLeg", "pitch")
 			expect.truthy(legLow >= -28 and legHigh <= 28, "legs +-28")
 			expect.eq(Clips.Run.keys[1].pose.root.pitch, 12)
 			expect.eq(Clips.Run.keys[1].pose.neck.pitch, 12)
-			expect.eq(Clips.Run.keys[1].pose.rightArm.roll, 15, "the sprint arms spread 15")
+			-- t = 0: the right arm is back (spread 30), the left forward (spread 15).
+			expect.truthy(near(Clips.Run.keys[1].pose.rightArm.roll, 30, 1e-9), "the back arm spreads 30")
+			expect.truthy(near(Clips.Run.keys[1].pose.leftArm.roll, 15, 1e-9), "the forward arm spreads 15")
 			local runLow, runHigh = armRange(Clips.Run, "rightArm", "pitch")
-			expect.truthy(runHigh > 90 and runLow < -65, `sprint arms pump from {runLow} to {runHigh}`)
+			expect.truthy(near(runLow, -50, 1e-9) and near(runHigh, 130, 1e-9), `sprint arms {runLow} to {runHigh}`)
+			-- The twist follows the arms: with the right arm back (t = 0) the root turns right (negative yaw).
+			expect.truthy(Clips.Run.keys[1].pose.root.yaw < 0, "the back arm's shoulder comes back")
 			expect.eq(Clips.WalkBack.keys[1].pose.root.pitch, 0)
 			local backLow, backHigh = armRange(Clips.WalkBack, "rightArm", "pitch")
-			expect.truthy(backLow >= -30 and backHigh <= 30 and backHigh > 26, "walk back arms +-30")
+			expect.truthy(near(backLow, -30, 1e-9) and near(backHigh, 30, 1e-9), "walk back arms +-30")
+			for _, name in { "WalkBack", "RunBack" } do
+				local first = Clips[name].keys[1].pose
+				expect.truthy(first.rightLeg.pitch < 0 and first.rightArm.pitch > 0, name .. ": arm opposite its leg")
+			end
+			local runBackLow, runBackHigh = armRange(Clips.RunBack, "rightArm", "pitch")
+			expect.truthy(near(runBackLow, -50, 1e-9) and near(runBackHigh, 115, 1e-9), "back sprint: the full pump")
+			expect.truthy(near(Clips.RunBack.keys[5].pose.rightArm.roll, 30, 1e-9), "the arm swung back spreads 30")
 			expect.eq(Clips.StrafeLeft.keys[1].pose.root.pitch, 0)
 			expect.eq(Clips.StrafeRight.keys[5].pose.root.pitch, 0)
 		end,
 		["sprint holds: the pistol pumps forward, the revolver stays up, the rifle carries high"] = function()
+			local pistol = Stance.PISTOL_SPRINT
 			local keys = Clips.PistolSprint.keys
-			expect.eq(keys[1].pose.rightArm.pitch, 70, "pumping between 70")
-			expect.eq(keys[2].pose.rightArm.pitch, 95, "and 95")
-			expect.eq(keys[1].pose.rightArm.roll, -10)
+			expect.eq(keys[1].pose.rightArm.pitch, pistol.pitch - pistol.pump, "bobbing down")
+			expect.eq(keys[2].pose.rightArm.pitch, pistol.pitch + pistol.pump, "and up with the steps")
+			expect.eq(keys[1].pose.rightArm.roll, pistol.roll)
+			-- The free left arm swings small and low (never the run's full pump), forward while the right leg is.
+			local leftLow, leftHigh = armRange(Clips.PistolSprint, "leftArm", "pitch")
+			expect.eq(leftLow, -30, "the free arm swings back to -30")
+			expect.eq(leftHigh, 25, "and forward to 25")
+			expect.eq(keys[1].pose.leftArm.pitch, 25, "forward at t = 0")
 			for _, k in keys do
-				expect.eq(k.pose.leftArm, nil, "left arm not driven")
+				expect.eq(k.pose.leftArm.roll, 18, "spread 18")
 			end
 			local revLow, revHigh = armRange(Clips.RevolverSprint, "rightArm", "pitch")
-			expect.eq(revLow, 125)
-			expect.eq(revHigh, 135)
+			expect.eq(revLow, Stance.REVOLVER_SPRINT.pitch - Stance.REVOLVER_SPRINT.rock)
+			expect.eq(revHigh, Stance.REVOLVER_SPRINT.pitch + Stance.REVOLVER_SPRINT.rock)
 			local rifle = Clips.RifleSprint.keys
-			expect.eq(rifle[1].pose.rightArm.roll, -15, "across the chest")
-			local leftLow, leftHigh = armRange(Clips.RifleSprint, "leftArm", "pitch")
-			expect.eq(leftLow, -35, "the left arm pumps")
-			expect.eq(leftHigh, 20)
+			expect.eq(rifle[1].pose.rightArm.roll, Stance.RIFLE_SPRINT.roll, "across the chest")
+			local rifleLow, rifleHigh = armRange(Clips.RifleSprint, "leftArm", "pitch")
+			expect.eq(rifleLow, Stance.RIFLE_SPRINT.leftBack, "the left arm pumps")
+			expect.eq(rifleHigh, Stance.RIFLE_SPRINT.leftFwd)
 		end,
 		["draws end on the hold and the revolver idle wobbles"] = function()
-			expect.eq(Sampler.sample(Clips.PistolDraw, 0.1).rightArm.pitch, 150, "muzzle-up flick")
-			expect.eq(Sampler.sample(Clips.PistolDraw, 0.3).rightArm.pitch, 90, "then level")
+			-- The pistol rises low and forward to just past level; the arm never goes up beside the head.
+			local top = Sampler.sample(Clips.PistolDraw, 0.27).rightArm.pitch
+			expect.truthy(top >= 100 and top < 110, `the top of the rise is {top}`)
+			for i = 0, 40 do
+				local pitch = Sampler.sample(Clips.PistolDraw, i / 100).rightArm.pitch
+				expect.truthy(pitch < 110, `no vertical arm at {i / 100} ({pitch})`)
+			end
+			expect.eq(Sampler.sample(Clips.PistolDraw, 0.4).rightArm.pitch, 90, "then level")
 			local revolver = Clips.RevolverDraw
 			expect.eq(Sampler.sample(revolver, 0).rightArm.pitch, 30)
 			expect.eq(Sampler.sample(revolver, 0.15).rightArm.pitch, 90)
@@ -685,14 +878,15 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(crouch.loop, true)
 			expect.eq(#crouch.keys, 3)
 			for _, k in crouch.keys do
-				expect.eq(k.ease, "sine")
-				expect.eq(k.pose.root.pitch, 40)
+				expect.eq(k.ease, "cubic")
+				expect.eq(k.pose.root.pitch, 50, "a hip hinge, torso 50 forward")
 				expect.eq(k.pose.root.yaw, -20, "turned 20 to the right of the camera")
-				expect.eq(k.pose.rightArm.pitch, 40, "arms hang world-vertical")
-				expect.truthy(k.pose.rightLeg.pitch > 80 and k.pose.leftLeg.pitch > 80, "legs folded forward")
-				-- The head drops about 1.3: the root drop plus the pitch's own 1.5 * (1 - cos 40).
-				local drop = -k.pose.root.pos.Y + 1.5 * (1 - math.cos(math.rad(40)))
-				expect.truthy(near(drop, 1.3, 0.05), `head drop {drop}`)
+				expect.eq(k.pose.neck.pitch, -5, "the head droops with the torso")
+				expect.eq(k.pose.rightArm.pitch, 50, "arms hang world-vertical")
+				expect.truthy(k.pose.rightLeg.pitch < 45 and k.pose.leftLeg.pitch < 45, "legs hang nearly straight")
+				-- The head drops about 0.96: the root drop plus the pitch's own 1.5 * (1 - cos 50).
+				local drop = -k.pose.root.pos.Y + 1.5 * (1 - math.cos(math.rad(50)))
+				expect.truthy(near(drop, 0.96, 0.05), `head drop {drop}`)
 			end
 			local low, high = crouch.keys[1].pose.root.pos.Y, crouch.keys[2].pose.root.pos.Y
 			expect.truthy(high > low, "rises at the top of the breath")
@@ -702,16 +896,16 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(#walk.keys, 5)
 			for i, t in { 0, 0.25, 0.5, 0.75, 1 } do
 				expect.eq(walk.keys[i].t, t, "key time")
-				expect.eq(walk.keys[i].ease, "sine")
-				expect.eq(walk.keys[i].pose.root.pitch, 40)
-				expect.eq(walk.keys[i].pose.neck.pitch, 30)
+				expect.eq(walk.keys[i].ease, "cubic")
+				expect.eq(walk.keys[i].pose.root.pitch, 50)
+				expect.eq(walk.keys[i].pose.neck.pitch, -5)
 			end
-			expect.eq(walk.keys[1].pose.rightLeg.pitch, 105)
-			expect.eq(walk.keys[1].pose.leftLeg.pitch, 75)
-			expect.eq(walk.keys[3].pose.rightLeg.pitch, 75)
-			expect.eq(walk.keys[3].pose.leftLeg.pitch, 105)
+			expect.eq(walk.keys[1].pose.rightLeg.pitch, 56)
+			expect.eq(walk.keys[1].pose.leftLeg.pitch, 12)
+			expect.eq(walk.keys[3].pose.rightLeg.pitch, 12)
+			expect.eq(walk.keys[3].pose.leftLeg.pitch, 56)
 			local armLow, armHigh = armRange(walk, "rightArm", "pitch")
-			expect.eq(armHigh - armLow, 12, "arms swing +-6")
+			expect.eq(armHigh - armLow, 16, "arms swing +-8")
 			expect.truthy(walk.keys[2].pose.root.pos.Y > walk.keys[1].pose.root.pos.Y, "higher at the passing keys")
 			expect.eq(walk.keys[5].pose.rightLeg.pitch, walk.keys[1].pose.rightLeg.pitch, "loop closes")
 			expect.eq(walk.keys[5].pose.root.yaw, walk.keys[1].pose.root.yaw, "yaw closes")
@@ -723,37 +917,74 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(slide.leftArm.pitch, 150, "left arm out by the head")
 			expect.eq(slide.leftArm.roll, 40)
 			expect.truthy(math.abs(slide.rightLeg.pitch - slide.leftLeg.pitch) <= 2, "legs together")
+			expect.eq(slide.rightLeg.roll, 3, "a small gap at the feet")
+			expect.eq(slide.leftLeg.roll, 3)
 			local start = Sampler.sample(Clips.DiveStart, 0.2)
-			expect.eq(start.rightArm.pitch, 140, "takeoff: the right arm reaches")
-			expect.eq(start.leftArm.roll, 80, "the left out to the side")
+			expect.eq(start.rightArm.pitch, 0, "takeoff: no arm overhead")
+			expect.eq(start.rightArm.roll, 90, "both arms open to the T")
+			expect.eq(start.leftArm.roll, 90)
+			expect.eq(Sampler.sample(Clips.DiveStart, 0).rightArm.roll, 70, "out and down at the press")
 			local wide = Sampler.sample(Clips.Dive, 0)
 			expect.eq(wide.rightArm.roll, 90, "flight: arms straight out to the sides")
-			local swept = Sampler.sample(Clips.Dive, 0.6)
-			expect.eq(swept.rightArm.pitch, 130, "then swept forward")
-			expect.eq(swept.rightArm.roll, 70)
+			local swept = Sampler.sample(Clips.Dive, 0.4)
+			expect.eq(swept.rightArm.pitch, 10, "then swept 40 toward the head")
+			expect.eq(swept.rightArm.roll, 130)
 			expect.eq(Stance.DIVE_LONG.pitch, 170, "a long gun reaches straight ahead")
 		end,
-		["ledge grab: hang, pull, over the top, crouch, stand in 0.9 s"] = function()
+		["dive outcomes: right itself, lie on the back, get up"] = function()
+			local recover = Clips.DiveRecover
+			expect.eq(Sampler.sample(recover, 0).root.pitch, 80, "starts as the plank")
+			expect.eq(Sampler.sample(recover, 0.12).root.pitch, 10, "nearly upright by 0.12 s")
+			expect.eq(Sampler.sample(recover, 0.2).root.pitch, 0, "upright to land on its feet")
+			local back = Sampler.sample(Clips.ProneBack, 0)
+			expect.eq(back.rightArm.pitch, 90, "face-up: the arms point at the sky")
+			expect.eq(back.rightLeg.pitch, 0, "legs straight")
+			local sag = Sampler.sample(Clips.ProneBack, 0.8)
+			expect.truthy(sag.rightArm.pitch < back.rightArm.pitch, "the arms sag")
+			local getUp = Clips.GetUpBack
+			local lying = Sampler.sample(getUp, 0)
+			expect.eq(lying.root.pitch, -90, "starts lying on the back")
+			expect.truthy(near(lying.root.pos.Y, -2.4, 1e-6), "at floor height")
+			local sitting = Sampler.sample(getUp, 0.15)
+			expect.eq(sitting.root.pitch, -15, "sits up")
+			expect.eq(sitting.rightLeg.pitch, 100, "legs flat forward")
+			local crouched = Sampler.sample(getUp, 0.3)
+			expect.eq(crouched.root.pitch, 40, "a crouch by 0.3 s")
+			local standing = Sampler.sample(getUp, 0.45)
+			expect.eq(standing.root.pitch, 0, "standing by 0.45 s")
+			expect.eq(standing.root.pos.Y, 0)
+			local previous = -math.huge
+			for i = 0, 45 do
+				local y = Sampler.sample(getUp, i / 100).root.pos.Y
+				expect.truthy(y >= previous - 1e-6, "rises without dipping back")
+				previous = y
+			end
+		end,
+		["ledge grab: hang, pull, over the top, crouch, stand in 0.7 s"] = function()
 			local mantle = Clips.Mantle
-			expect.eq(mantle.length, 0.9)
+			expect.eq(mantle.length, 0.7)
 			expect.eq(mantle.loop, false)
-			for _, t in { 0, 0.1, 0.15 } do
+			for _, t in { 0, 0.05, 0.1 } do
 				local hang = Sampler.sample(mantle, t)
 				expect.truthy(near(hang.rightArm.pitch, 175, 1e-9), `both arms straight up at {t}`)
 				expect.truthy(near(hang.leftArm.pitch, 175, 1e-9), `both arms straight up at {t}`)
+				expect.truthy(near(hang.rightArm.roll, 10, 1e-9), "a little out from the head")
 				expect.truthy(near(hang.root.pitch, 0, 1e-9), "body straight against the wall")
 			end
-			local pull = Sampler.sample(mantle, 0.35)
-			expect.eq(pull.root.pitch, 70)
-			expect.eq(pull.rightArm.pitch, 90, "forearm on the top")
-			expect.eq(pull.leftArm.pitch, 120)
-			local over = Sampler.sample(mantle, 0.5)
-			expect.eq(over.rightArm.pitch, 30, "arms 30 down")
-			expect.eq(over.rightLeg.pitch, 70, "legs tucked")
-			local crouch = Sampler.sample(mantle, 0.6)
+			local pull = Sampler.sample(mantle, 0.17)
+			expect.eq(pull.root.pitch, 25)
+			expect.eq(pull.rightArm.pitch, 110, "forearm on the top")
+			expect.eq(pull.leftArm.roll, 55, "the left arm swings out")
+			local over = Sampler.sample(mantle, 0.24)
+			expect.eq(over.root.pitch, 65, "over the top")
+			expect.eq(over.rightArm.pitch, 15, "the arms push down on the cap")
+			expect.eq(over.rightLeg.pitch, 90, "the right knee up")
+			expect.eq(over.leftLeg.pitch, -25, "the left leg trails")
+			local crouch = Sampler.sample(mantle, 0.38)
 			expect.eq(crouch.root.pitch, 35)
-			expect.truthy(near(crouch.root.pos.Y, -0.8, 1e-6), "crouched 0.8 down")
-			local stand = Sampler.sample(mantle, 0.9)
+			expect.truthy(near(crouch.root.pos.Y, -1.0, 1e-6), "a low crouch on the top")
+			expect.eq(crouch.rightArm.roll, 30, "arms 30 out")
+			local stand = Sampler.sample(mantle, 0.7)
 			expect.eq(stand.root.pitch, 0, "standing")
 			expect.eq(stand.root.pos.Y, 0)
 		end,
@@ -762,8 +993,10 @@ return function(Shared: Instance): { [string]: () -> () }
 			local left = Sampler.sample(Clips.WallRunLeft, 0)
 			expect.eq(right.root.roll, -35, "wall on the right: feet to the right, head away")
 			expect.eq(left.root.roll, 35)
-			expect.eq(right.root.pitch, 10)
+			expect.eq(right.root.pitch, 22, "leaning like the sprint")
+			expect.eq(right.neck.pitch, 18, "the head counters the lean")
 			expect.eq(right.leftArm.roll, 35, "the outside arm hangs world-vertical")
+			expect.eq(right.leftArm.pitch, 30, "pitch 22 + 8 against the lean")
 			expect.eq(right.rightArm.pitch, 30, "the wall-side arm")
 			expect.eq(left.rightArm.roll, 35)
 			expect.eq(right.rightLeg.pitch, 40, "legs +-40")

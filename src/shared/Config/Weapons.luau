@@ -100,7 +100,7 @@ Weapons.list = {
 		reloadSeconds = 2,
 		color = Color3.fromRGB(60, 60, 70),
 		size = Vector3.new(0.45, 1, 2.2),
-		recoilDeg = 0.7,
+		recoilDeg = 1.2, -- the reference view climbs about 1.2-1.3 degrees a shot
 	},
 	R12 = {
 		id = "R12",
@@ -138,7 +138,7 @@ Weapons.list = {
 		reloadSeconds = 2.2,
 		color = Color3.fromRGB(70, 75, 55),
 		size = Vector3.new(0.45, 1, 3.2),
-		recoilDeg = 0.9,
+		recoilDeg = 1.3,
 	},
 	STUN = {
 		id = "STUN",
@@ -255,13 +255,18 @@ Weapons.aim = {
 	swayMinSpeed = 0.5, -- studs/s below which there is no sway
 	recoilYawFraction = 0.3, -- yaw kick is up to this fraction of recoilDeg, either way
 	recoilDecay = 9, -- recoil falls off as exp(-recoilDecay * t)
-	offset = { x = 2.3, y = 1.45, z = 0 }, -- Humanoid.CameraOffset on foot (the shoulder camera is always on)
-	aimOffset = { x = 2.0, y = 1.25, z = 0 }, -- while aiming
-	offsetEaseSeconds = 0.12, -- time constant of the low-camera Y ease
-	lowOffsetY = { Prone = -0.9, Slide = -1.6, Dive = 0.9, Crouch = 0.1 }, -- CameraOffset Y while the body is low
+	-- Camera offset on foot, in camera space (WeaponController): x studs right of the view, y studs up (world up)
+	-- from the camera module's head height, z studs back. It does not turn or tilt with the body.
+	offset = { x = 3.1, y = 0.05, z = 0 }, -- shoulder top at about 0.565 of the frame height, as the reference
+	aimOffset = { x = 1.9, y = 0.05, z = 0 }, -- while aiming: the head stays where it is at the hip and grows
+	offsetEaseSeconds = 0.07, -- time constant of the Y ease (a crouch drop takes about 0.2 s)
+	offsetLeaveLowSeconds = 0.035, -- the Y time constant coming up out of a slide or prone (back in 0.1 s)
+	-- Offset Y while the body is low, world up. A lying body's camera stays well above the floor.
+	lowOffsetY = { Prone = 1.0, Slide = 1.0, Crouch = -0.9 },
 	crosshairRefWidth = 480, -- Crosshair numbers are pixels of a frame this wide
 	shoulderSwapTap = 0.35, -- seconds: Q pressed twice within this swaps the camera shoulder
-	shoulderSwapTau = 0.12, -- time constant of the shoulder swap ease (about 0.45 s to settle)
+	shoulderSwapTau = 0.16, -- time constant of the shoulder swap ease (70% in 0.2 s, about 0.5 s to settle)
+	aimOffsetTau = 0.08, -- time constant of the X ease on aim in and out, so X lands with the zoom
 }
 
 -- Heat from gunfire.

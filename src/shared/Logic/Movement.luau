@@ -119,8 +119,10 @@ local function go(state: State, to: string, events: { string })
 	table.insert(events, `exit:{from}`)
 	if from == "Slide" then
 		state.slideCooldown = Config.slide.cooldown
-	elseif from == "Roll" or (from == "Dive" and to == "Prone") then
+	elseif from == "Roll" then
 		state.diveCooldown = Config.roll.cooldown
+	elseif from == "Dive" and to == "Prone" then
+		state.diveCooldown = Config.dive.cooldown
 	elseif from == "WallRun" then
 		state.wallRunCooldown = Config.wallRun.cooldown
 	elseif from == "Sidestep" then
@@ -309,9 +311,13 @@ function Movement.step(state: State, input: Input, sensors: Sensors, dt: number)
 		if sensors.grounded and state.timer >= Config.dive.minAirTime then
 			if input.diveHeld == true then
 				go(state, "Roll", events)
-			else
+			elseif state.timer < Config.dive.flopBefore then
+				-- Hit the ground almost at once: flops onto its back, then gets up by itself.
 				go(state, "Prone", events)
 				state.autoStand = true
+			else
+				-- A real air dive rights itself and lands on its feet.
+				go(state, if canKeepSprint(input) then "Sprint" else "Walk", events)
 			end
 		end
 	elseif name == "Prone" then
@@ -330,10 +336,13 @@ function Movement.step(state: State, input: Input, sensors: Sensors, dt: number)
 		end
 	elseif name == "Roll" then
 		if state.timer >= Config.roll.duration then
-			go(state, "Walk", events)
+			-- Straight into Sprint when it is held: one crossfade, not Roll -> Walk -> Sprint.
+			go(state, if canStartSprint(input, sensors) then "Sprint" else "Walk", events)
 		end
 	elseif name == "Vault" then
-		if state.timer >= Movement.vaultDuration() then
+		-- A move key held frees the player once the body is over the top; Sprint re-enters next step.
+		local early = input.moving and state.timer >= Config.vault.moveAfter
+		if state.timer >= Movement.vaultDuration() or early then
 			go(state, "Walk", events)
 		end
 	elseif name == "WallRun" then

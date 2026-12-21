@@ -9,7 +9,9 @@
 --             left to the server's C0 pose (the joints are released).
 --   NpcSeed:  per-NPC variation (walk style, idle style, arm swing amplitude, tempo).
 --   NpcDown / PlatformStand (outside drive, sit, slump): ragdoll or tumble owns the rig, so it is released.
---   Layers:   base clip crossfaded over 0.22 s (stride clips advance by distance), an idle fidget on top,
+--   Layers:   base clip crossfaded over 0.22 s as a dead blend (the outgoing pose carries on at its last
+--             velocity, decaying, so no limb stops dead on the switch; stride clips advance by distance), an idle
+--             fidget on top,
 --             head awareness of the local player, tremble, steering and breathing as additive offsets.
 --   Armed:    a rig holding a Tool with a "WeaponId" attribute (or a police officer) uses the player's pistol
 --             hold: the right arm straight forward, the left arm free. It runs the "Chase" gait (pistol forward)
@@ -17,7 +19,8 @@
 --   Hit:      a change of "HitAt" adds a 0.35 s stagger (lean back, arms flung out) over any layer.
 --   Lean:     a rig on the move tips toward where it is going and pivots at the feet (shared/Anim/Lean.luau),
 --             the same way players do.
---   Budget:  nothing beyond 130 studs from the camera, every second frame beyond 70, the 40 nearest at most.
+--   Budget:  nothing beyond 130 studs from the camera, the 40 nearest at most (every frame: a half-rate rig
+--             reads as 30 fps).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -41,7 +44,6 @@ type Actor = {
 	idleName: string,
 	amp: number, -- arm swing and torso twist scale of the walk styles
 	tempo: number, -- speed of the time-driven clips
-	lastTime: number,
 	dist: number, -- from the camera, this frame
 	released: boolean,
 	-- Base layer.
@@ -49,8 +51,11 @@ type Actor = {
 	curTime: number,
 	phase: number, -- stride cycle 0..1, shared by the walk, jog and flee clips
 	fade: number,
-	basePose: Pose?, -- last blended base pose, the source of the next crossfade
-	fromPose: Pose?, -- frozen snapshot the current crossfade starts from
+	fadeT: number, -- seconds into the current crossfade
+	outPrev: { number }?, -- last frame's base pose, flattened (Sampler.flatten)
+	outVel: { number }, -- its velocity per channel (degrees or studs per second)
+	deadFrom: { number }?, -- the crossfade's source: the base pose on the switch frame (nil: no blend)
+	deadVel: { number }?, -- and its velocity then
 	-- Fidgets.
 	fidget: string?,
 	fidgetT: number,
@@ -81,11 +86,15 @@ type Actor = {
 
 local TAG = "AnimNpc"
 local RANGE = 130 -- studs from the camera: beyond it the rig is released
-local HALF_RATE_RANGE = 70 -- beyond it the rig updates every second frame
 local MAX_ANIMATED = 40
 local RETRY_SECONDS = 1 -- between joint searches for a rig that lacks them
 local MAX_DT = 0.1
 local FADE = 0.22
+-- Dead blend: the outgoing pose keeps moving at its last velocity, which halves every DEAD_HALF_LIFE seconds.
+local DEAD_HALF_LIFE = 0.03
+local DEAD_MAX_TURN = 720 -- degrees/s: the measured velocity is clamped to this (angle channels)
+local DEAD_MAX_MOVE = 8 -- studs/s (root position channels)
+local MIN_DT = 1 / 240 -- floor for divisions by dt
 local WALK_MAX = 11 -- studs/s: faster than this is a jog
 local IDLE_SPEED = 0.6
 local FIDGET_MIN, FIDGET_MAX = 6, 14 -- seconds between fidgets
@@ -187,15 +196,17 @@ local function buildActor(rig: Model, now: number): Actor?
 		idleName = NpcClips.idleStyle(seed),
 		amp = 0.88 + ((seed // 9) % 25) / 100,
 		tempo = 0.9 + (seed % 21) / 100,
-		lastTime = now,
 		dist = 0,
 		released = true,
 		cur = "",
 		curTime = 0,
 		phase = 0,
 		fade = 1,
-		basePose = nil,
-		fromPose = nil,
+		fadeT = 0,
+		outPrev = nil,
+		outVel = table.create(Sampler.CHANNELS, 0),
+		deadFrom = nil,
+		deadVel = nil,
 		fidget = nil,
 		fidgetT = 0,
 		fidgetW = 0,
@@ -252,15 +263,18 @@ local function actorFor(rig: Model, now: number): Actor?
 end
 
 -- Identity on all six joints, once; the next animated frame starts the clips afresh.
-local function releaseActor(actor: Actor, now: number)
-	actor.lastTime = now
+local function releaseActor(actor: Actor)
 	if actor.released then
 		return
 	end
 	actor.released = true
 	actor.cur = ""
-	actor.basePose = nil
-	actor.fromPose = nil
+	actor.outPrev = nil
+	actor.deadFrom = nil
+	actor.deadVel = nil
+	for c = 1, Sampler.CHANNELS do
+		actor.outVel[c] = 0
+	end
 	actor.fidget = nil
 	actor.travelPitch = 0
 	actor.travelRoll = 0
@@ -317,10 +331,38 @@ local function chooseClip(actor: Actor, state: string, speed: number, armed: boo
 end
 
 local function switchClip(actor: Actor, name: string)
-	actor.fromPose = actor.basePose
+	actor.deadFrom = actor.outPrev
+	actor.deadVel = table.clone(actor.outVel)
 	actor.cur = name
 	actor.curTime = 0
 	actor.fade = 0
+	actor.fadeT = 0
+end
+
+-- The base pose's velocity per channel, measured from last frame's (angle steps wrapped), for the next switch.
+local function trackOutput(actor: Actor, pose: Pose, dt: number)
+	local flat = Sampler.flatten(pose)
+	local last = actor.outPrev
+	local inv = 1 / math.max(dt, MIN_DT)
+	for c = 1, Sampler.CHANNELS do
+		local isPos = c >= 4 and c <= 6
+		local step = 0
+		if last ~= nil then
+			step = if isPos then flat[c] - last[c] else Sampler.wrapDeg(flat[c] - last[c])
+		end
+		local limit = if isPos then DEAD_MAX_MOVE else DEAD_MAX_TURN
+		actor.outVel[c] = math.clamp(step * inv, -limit, limit)
+	end
+	actor.outPrev = flat
+end
+
+-- The crossfade's source pose `t` seconds after the switch: the outgoing pose carried on at its velocity.
+local function deadPose(from: { number }, vel: { number }, t: number): Pose
+	local values = table.create(Sampler.CHANNELS, 0)
+	for c = 1, Sampler.CHANNELS do
+		values[c] = Sampler.extrapolate(from[c], vel[c], t, DEAD_HALF_LIFE)
+	end
+	return Sampler.unflatten(values)
 end
 
 -- Fidgets: one clip at a time, only over an idle, ramped in and out.
@@ -521,11 +563,7 @@ local function updateStagger(actor: Actor, state: string, dt: number): (number, 
 end
 
 local function animate(actor: Actor, state: string, dt: number, now: number)
-	if actor.released then
-		actor.released = false
-		actor.lastTime = now
-		return -- start next frame with a clean dt
-	end
+	actor.released = false -- the clips start afresh (cur is "" after a release)
 	local v = actor.root.AssemblyLinearVelocity
 	local speed = math.sqrt(v.X * v.X + v.Z * v.Z)
 
@@ -545,19 +583,21 @@ local function animate(actor: Actor, state: string, dt: number, now: number)
 		time = actor.curTime
 	end
 	actor.fade = math.min(1, actor.fade + dt / FADE)
+	actor.fadeT += dt
 	local pose = Sampler.filled(Sampler.sample(clip, time))
 	if actor.cur == actor.walkName then
 		pose = scaleWalk(pose, actor.amp)
 	end
-	local from = actor.fromPose
-	if from ~= nil then
+	local deadFrom, deadVel = actor.deadFrom, actor.deadVel
+	if deadFrom ~= nil and deadVel ~= nil then
 		if actor.fade >= 1 then
-			actor.fromPose = nil
+			actor.deadFrom = nil
+			actor.deadVel = nil
 		else
-			pose = Sampler.blend(from, pose, Sampler.ease("sine", actor.fade))
+			pose = Sampler.blend(deadPose(deadFrom, deadVel, actor.fadeT), pose, Sampler.ease("sine", actor.fade))
 		end
 	end
-	actor.basePose = pose
+	trackOutput(actor, pose, dt)
 
 	-- Fidget over an idle.
 	pose = updateFidget(actor, pose, state, dt, now)
@@ -625,19 +665,14 @@ local function animate(actor: Actor, state: string, dt: number, now: number)
 	writePose(actor, pose)
 end
 
-local function step(actor: Actor, now: number)
+local function step(actor: Actor, now: number, dt: number)
 	local stateValue: any = actor.rig:GetAttribute("NpcAnim")
 	local state = if type(stateValue) == "string" then stateValue else ""
 	if state == "slump" then
-		releaseActor(actor, now) -- the server's slump C0 pose shows as it is
+		releaseActor(actor) -- the server's slump C0 pose shows as it is
 		return
 	end
-	local dt = math.clamp(now - actor.lastTime, 0, MAX_DT)
-	local released = actor.released
 	animate(actor, state, dt, now)
-	if not released then
-		actor.lastTime = now
-	end
 end
 
 local function byDistance(a: Actor, b: Actor): boolean
@@ -665,13 +700,15 @@ local function readLocalPlayer()
 	localArmed = tool ~= nil and tool:GetAttribute("WeaponId") ~= nil
 end
 
-local function onFrame(frame: number)
+local function onFrame(frameDt: number)
 	local camera = Workspace.CurrentCamera
 	if camera == nil then
 		return
 	end
 	local camPos = camera.CFrame.Position
-	local now = os.clock()
+	local now = os.clock() -- clock for the fidget and head-turn timers
+	-- The engine's frame step (not an os.clock difference), so the clips advance with the frame.
+	local dt = math.min(frameDt, MAX_DT)
 	table.clear(candidates)
 	for rig in rigs do
 		local actor = actorFor(rig, now)
@@ -688,7 +725,7 @@ local function onFrame(frame: number)
 			or actor.humanoid.Health <= 0
 			or (actor.humanoid.PlatformStand and not seated)
 		if skip then
-			releaseActor(actor, now)
+			releaseActor(actor)
 		else
 			table.insert(candidates, actor)
 		end
@@ -697,10 +734,10 @@ local function onFrame(frame: number)
 	readLocalPlayer()
 	for i, actor in candidates do
 		if i > MAX_ANIMATED then
-			releaseActor(actor, now)
-		elseif actor.dist <= HALF_RATE_RANGE or (frame + actor.seed) % 2 == 0 then
+			releaseActor(actor)
+		else
 			-- One broken rig must not stop the others, or the next frame's poses.
-			local ok, err = pcall(step, actor, now)
+			local ok, err = pcall(step, actor, now, dt)
 			if not ok and not warned then
 				warned = true
 				warn(`[NpcAnimController] {actor.rig.Name}: {err}`)
@@ -730,11 +767,7 @@ function NpcAnimController:Start()
 	CollectionService:GetInstanceAddedSignal(TAG):Connect(addRig)
 	CollectionService:GetInstanceRemovedSignal(TAG):Connect(removeRig)
 
-	local frame = 0
-	RunService.PreSimulation:Connect(function()
-		frame += 1
-		onFrame(frame)
-	end)
+	RunService.PreSimulation:Connect(onFrame)
 end
 
 return NpcAnimController

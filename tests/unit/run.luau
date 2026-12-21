@@ -33,6 +33,7 @@ local specs: { Spec } = {
 	{ name = "CameraFeel", tests = require("./CameraFeel.spec") },
 	{ name = "Crumple", tests = require("./Crumple.spec") },
 	{ name = "Island", tests = require("./Island.spec") },
+	{ name = "GunModels", tests = require("./GunModels.spec") },
 }
 
 local passed, failed = 0, 0

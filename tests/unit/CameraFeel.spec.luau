@@ -105,27 +105,40 @@ local function makeTests(): { [string]: () -> () }
 			expect.eq(CameraFeel.scopeFov({}, 1), nil, "empty scope")
 		end,
 		["camera distances by situation"] = function()
-			expect.eq(CameraFeel.zoomDistance("Normal"), 3.6, "normal")
-			expect.eq(CameraFeel.zoomDistance("Sprint"), 5.0, "sprint")
-			expect.eq(CameraFeel.zoomDistance("Aim"), 1.9, "aim")
-			expect.eq(CameraFeel.zoomDistance("Dive"), 6.0, "dive")
-			expect.eq(CameraFeel.zoomDistance("WallRun"), 3.0, "wall run")
-			expect.eq(CameraFeel.zoomDistance("Climb"), 4.5, "climb")
-			expect.eq(CameraFeel.zoomDistance("Nope"), 3.6, "unknown key")
+			expect.eq(CameraFeel.zoomDistance("Normal"), 5.2, "normal")
+			expect.eq(CameraFeel.zoomDistance("Sprint"), 6.2, "sprint")
+			expect.eq(CameraFeel.zoomDistance("Aim"), 3.7, "aim")
+			expect.eq(CameraFeel.zoomDistance("Crouch"), 3.7, "crouch comes in")
+			expect.eq(CameraFeel.zoomDistance("WallRun"), 4.1, "wall run")
+			expect.eq(CameraFeel.zoomDistance("Climb"), 6.5, "climb")
+			expect.eq(Camera.zoom.Dive, nil, "no dive pull-back")
+			expect.eq(CameraFeel.zoomDistance("Dive"), 5.2, "a dive key falls back to normal")
+			expect.eq(CameraFeel.zoomDistance("Nope"), 5.2, "unknown key")
 		end,
-		["zoom priority is dive, climb, wall run, fast fall, aim, sprint, normal"] = function()
-			expect.eq(CameraFeel.zoomKey("Dive", -40, true), "Dive", "dive")
-			expect.eq(CameraFeel.zoomKey("Vault", 0, true), "Climb", "vault")
-			expect.eq(CameraFeel.zoomKey("WallRun", 0, true), "WallRun", "wall run")
-			expect.eq(CameraFeel.zoomKey("Walk", -31, true), "Climb", "falling")
+		["zoom priority is wall run, fast fall, aim, roll, crouch, forward sprint, normal"] = function()
+			local fast = -Camera.climbFallSpeed - 1
+			expect.eq(CameraFeel.zoomKey("WallRun", fast, true), "WallRun", "wall run")
+			expect.eq(CameraFeel.zoomKey("Walk", fast, true), "Climb", "falling")
+			expect.eq(CameraFeel.zoomKey("Dive", fast, false), "Climb", "a dive falling fast")
+			expect.truthy(Camera.climbFallSpeed > 53, "a jump landing (53 studs/s) does not pull back")
+			expect.eq(CameraFeel.zoomKey("Walk", -53, false), "Normal", "jump landing")
 			expect.eq(CameraFeel.zoomKey("Sprint", 0, true), "Aim", "aiming over sprint")
-			expect.eq(CameraFeel.zoomKey("Roll", 0, true), "Aim", "aiming in a roll")
+			expect.eq(CameraFeel.zoomKey("Roll", 0, true, "Sprint"), "Aim", "aiming in a roll")
+			expect.eq(CameraFeel.zoomKey("Crouch", 0, true), "Aim", "aiming over crouch")
 			expect.eq(CameraFeel.zoomKey("Walk", 0, true), "Aim", "aiming")
+			expect.eq(CameraFeel.zoomKey("Crouch", 0, false), "Crouch", "crouch")
 			expect.eq(CameraFeel.zoomKey("Sprint", 0, false), "Sprint", "sprint")
-			expect.eq(CameraFeel.zoomKey("Roll", 0, false), "Sprint", "roll")
-			for _, state in { "Walk", "Crouch", "Slide", "Prone", "Sidestep", "Unknown" } do
+			expect.eq(CameraFeel.zoomKey("Sprint", 0, false, "Normal", false), "Sprint", "forward sprint")
+			expect.eq(CameraFeel.zoomKey("Sprint", 0, false, "Sprint", true), "Normal", "backward sprint")
+			for _, state in { "Walk", "Slide", "Dive", "Prone", "Vault", "Sidestep", "Unknown" } do
 				expect.eq(CameraFeel.zoomKey(state, 0, false), "Normal", state)
 			end
+		end,
+		["a roll keeps the distance it started with"] = function()
+			expect.eq(CameraFeel.zoomKey("Roll", 0, false, "Sprint"), "Sprint", "out of a sprint")
+			expect.eq(CameraFeel.zoomKey("Roll", 0, false, "Normal"), "Normal", "out of a walk")
+			expect.eq(CameraFeel.zoomKey("Roll", 0, false, "Crouch"), "Crouch", "out of a crouch")
+			expect.eq(CameraFeel.zoomKey("Roll", 0, false), "Normal", "no distance before it")
 		end,
 		["hip fire does not push the camera in"] = function()
 			expect.eq(Camera.zoomFiring, nil, "no fire zoom")
@@ -136,12 +149,20 @@ local function makeTests(): { [string]: () -> () }
 			expect.truthy(near(CameraFeel.zoomTau("Normal", "Sprint"), 0.15 / s), "sprint out")
 			expect.truthy(near(CameraFeel.zoomTau("Sprint", "Normal"), 0.35 / s), "sprint back in")
 			expect.truthy(near(CameraFeel.zoomTau("Normal", "Aim"), 0.25 / s), "aim in")
-			expect.truthy(near(CameraFeel.zoomTau("Aim", "Normal"), 0.3 / s), "aim out")
+			expect.truthy(near(CameraFeel.zoomTau("Aim", "Normal"), 0.35 / s), "aim out")
 			expect.truthy(near(CameraFeel.zoomTau("Sprint", "Aim"), 0.25 / s), "aim from a sprint")
 			expect.truthy(near(CameraFeel.zoomTau("Aim", "Sprint"), 0.15 / s), "sprint from aiming")
-			expect.eq(CameraFeel.zoomTau("Dive", "Normal"), Camera.zoom.Dive.leave / s, "dive landing")
+			expect.truthy(near(CameraFeel.zoomTau("Normal", "Crouch"), 0.15 / s), "crouch in")
+			expect.truthy(near(CameraFeel.zoomTau("Crouch", "Normal"), 0.2 / s), "stand up")
+			expect.truthy(near(CameraFeel.zoomTau("Climb", "Normal"), 0.6 / s), "catch-up after a drop")
 			expect.eq(CameraFeel.zoomTau("Normal", "WallRun"), Camera.zoom.WallRun.enter / s, "wall run")
 			expect.eq(CameraFeel.zoomTau("Normal", "Climb"), Camera.zoom.Climb.enter / s, "climb")
+		end,
+		["the zoom settle time is the enter time, or the leave time going back to normal"] = function()
+			expect.eq(CameraFeel.zoomSettle("Normal", "Sprint"), 0.15, "sprint out")
+			expect.eq(CameraFeel.zoomSettle("Sprint", "Normal"), 0.35, "sprint back in")
+			expect.eq(CameraFeel.zoomSettle("Sprint", "Aim"), 0.25, "aim from a sprint")
+			expect.eq(CameraFeel.zoomSettle("Normal", "Normal"), 0, "nothing to time")
 		end,
 		["the sprint pull-back settles in 0.15 s and comes back slower"] = function()
 			local gap = 5.0 - 3.6
@@ -151,6 +172,35 @@ local function makeTests(): { [string]: () -> () }
 			expect.truthy((back - 3.6) / gap > 0.2, "still on the way back after 0.15 s")
 			back = CameraFeel.damp(5.0, 3.6, 0.35, CameraFeel.zoomTau("Sprint", "Normal"))
 			expect.truthy((back - 3.6) / gap < 0.051, "95% back after 0.35 s")
+		end,
+		["the spring settles 95% in its time, starts gently and never overshoots"] = function()
+			local dt = 1 / 60
+			local x, v = 5.2, 0
+			x, v = CameraFeel.spring(x, v, 6.2, dt, 0.15)
+			local firstOrder = CameraFeel.damp(5.2, 6.2, dt, 0.15 / 3)
+			expect.truthy(x > 5.2 and x - 5.2 < 0.15, "first frame moves under 15%")
+			expect.truthy(x < firstOrder, "gentler than the first-order ease")
+			for _ = 2, 9 do
+				x, v = CameraFeel.spring(x, v, 6.2, dt, 0.15)
+			end
+			expect.truthy(6.2 - x < 0.051, "95% there after 0.15 s")
+			local peak = x
+			for _ = 1, 120 do
+				x, v = CameraFeel.spring(x, v, 6.2, dt, 0.15)
+				peak = math.max(peak, x)
+			end
+			expect.truthy(peak <= 6.2 + 1e-9, "no overshoot")
+			expect.truthy(math.abs(x - 6.2) < 1e-6 and math.abs(v) < 1e-4, "at rest on the target")
+		end,
+		["the spring keeps its speed through a change of target and jumps with no settle time"] = function()
+			local x, v = CameraFeel.spring(0, 10, 0, 0.001, 0.2)
+			expect.truthy(x > 0 and v > 0, "keeps moving the way it was going")
+			local whole = CameraFeel.spring(1, 0, 3, 0.1, 0.3)
+			local a, va = CameraFeel.spring(1, 0, 3, 0.05, 0.3)
+			local b = CameraFeel.spring(a, va, 3, 0.05, 0.3)
+			expect.truthy(math.abs(whole - b) < 1e-9, "two half steps equal one whole step")
+			x, v = CameraFeel.spring(1, 5, 3, 0.1, 0)
+			expect.truthy(x == 3 and v == 0, "settle 0 jumps")
 		end,
 		["shot kick is one degree per recoil degree, capped at 8"] = function()
 			expect.truthy(near(CameraFeel.kick(1), 1.0), "scales")

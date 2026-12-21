@@ -1,19 +1,25 @@
 --!strict
--- Muzzle.flash(attachment, at): a white glow blob (a neon ball about 0.4 of a torso width, with a
--- white PointLight) for one frame, Config.Fx.muzzleSeconds, and a couple of grey smoke puffs, at
--- the attachment's world position when it is given and still in the world, otherwise at `at`.
--- The smoke lasts Config.Fx.muzzle.smokeTime. Client only. Every part is anchored, non-colliding
--- and animated by one RenderStepped loop.
+-- Muzzle.flash(attachment, at, class?): a white glow blob (a neon ball about 0.3 of a torso width,
+-- with a faint short-range white PointLight) for one frame, Config.Fx.muzzleSeconds, and a couple
+-- of grey smoke puffs, at the attachment's world position when it is given and still in the world,
+-- otherwise at `at`. The light stays small so the flash does not wash the shooter and the ground
+-- white. `class` is the weapon class (Config.Weapons); without it the class is read from the
+-- attachment's Tool (its WeaponId). Classes in Config.Fx.muzzle.noSmoke get no smoke. The smoke
+-- lasts Config.Fx.muzzle.smokeTime. Client only. Every part is anchored, non-colliding and
+-- animated by one RenderStepped loop.
 
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require("../Config/Fx")
+local Weapons = require("../Config/Weapons")
 
 local FOLDER_NAME = "Fx"
 local MAX_ACTIVE = 40
 local MAX_SMOKE = 60
-local FLASH_SIZE = 0.8 -- studs: about 0.4 of a 2-stud torso
+local FLASH_SIZE = 0.6 -- studs: about 0.3 of a 2-stud torso
+local LIGHT_BRIGHTNESS = 0.6
+local LIGHT_RANGE = 4 -- studs
 local FLASH_TRANSPARENCY = 0.1
 local COLOR = Color3.new(1, 1, 1)
 local SMOKE_COLOR = Color3.fromRGB(150, 150, 150)
@@ -87,10 +93,20 @@ local function step(dt: number)
 	end
 end
 
-function Muzzle.flash(attachment: Attachment?, at: Vector3)
+-- The weapon class of the Tool holding this attachment (Handle.Muzzle), or nil.
+local function classOf(attachment: Attachment?): string?
+	local tool = if attachment then attachment:FindFirstAncestorOfClass("Tool") else nil
+	local id = if tool then tool:GetAttribute("WeaponId") else nil
+	local def = if type(id) == "string" then Weapons.list[id] else nil
+	return if def then def.class else nil
+end
+
+function Muzzle.flash(attachment: Attachment?, at: Vector3, class: string?)
 	if not RunService:IsClient() then
 		return
 	end
+	local weaponClass = class or classOf(attachment)
+	local smokeCount = if weaponClass and Config.muzzle.noSmoke[weaponClass] then 0 else Config.muzzle.smoke
 	local cframe = CFrame.new(at)
 	if attachment and attachment.Parent and attachment:IsDescendantOf(Workspace) then
 		cframe = attachment.WorldCFrame
@@ -105,13 +121,13 @@ function Muzzle.flash(attachment: Attachment?, at: Vector3)
 	part.CFrame = cframe
 	local light = Instance.new("PointLight")
 	light.Color = COLOR
-	light.Range = 10
-	light.Brightness = 4
+	light.Range = LIGHT_RANGE
+	light.Brightness = LIGHT_BRIGHTNESS
 	light.Parent = part
 	part.Parent = folder
 	table.insert(flashes, { part = part, age = 0 })
 
-	for _ = 1, Config.muzzle.smoke do
+	for _ = 1, smokeCount do
 		while #smokes >= MAX_SMOKE do
 			smokes[1].part:Destroy()
 			table.remove(smokes, 1)

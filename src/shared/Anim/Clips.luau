@@ -2,9 +2,11 @@
 -- R6 keyframe clips (docs/plans/reference-video-2.md section 1, measured from the reference video).
 -- All angles are degrees in Rig6's anatomical space. A clip is { length, loop, stride?, keys }, where a key
 -- is { t, ease, pose } and `ease` shapes the segment that starts at the key. A joint a clip leaves out is
--- not driven by it. Cycles (Walk, Run, WalkBack, Strafe*, CrouchWalk, the *Sprint holds, Crawl) have length 1:
--- the player maps a distance-driven phase 0..1 onto it, and `stride` is the studs travelled per cycle
+-- not driven by it. Cycles (Walk, Run, WalkBack, RunBack, Strafe*, CrouchWalk, the *Sprint holds, Crawl) have
+-- length 1: the player maps a distance-driven phase 0..1 onto it, and `stride` is the studs travelled per cycle
 -- (stride = speed * cycle seconds).
+-- Most keys use the "cubic" ease (Sampler: a spline through the neighbouring keys), so a limb only stops at
+-- a real extreme or hold. "out" and "linear" keys are deliberate snaps (draws, takeoffs, the landing dip).
 -- Notes on how the plan's wording maps to joint fields:
 --   * An arm "yaw inward" is a sideways swing of the raised arm: a negative roll (roll + = out).
 --   * "Right" in a cycle's first key means the right leg is the forward one.
@@ -23,24 +25,13 @@ local function key(t: number, ease: string, pose: Pose): Key
 	return { t = t, ease = ease, pose = pose }
 end
 
--- Piecewise-linear value of { { t, value }, ... } at t (clamped at both ends).
-local function track(points: { { number } }, t: number): number
-	for i = 1, #points - 1 do
-		local a, b = points[i], points[i + 1]
-		if t <= b[1] then
-			local span = b[1] - a[1]
-			local w = if span > 0 then math.clamp((t - a[1]) / span, 0, 1) else 1
-			return a[2] + (b[2] - a[2]) * w
-		end
-	end
-	return points[#points][2]
-end
-
 -- An 8-phase gait cycle: 9 keys at the eighths (contact, down, passing, up, then the mirror), the last
 -- equal to the first. In the first half the right leg is forward at t = 0; the second half swaps the legs
--- and negates the root yaw and roll. Arms swing opposite their own-side leg and lag it by armLag cycles.
+-- and negates the root yaw and roll. Arms swing opposite their own-side leg and lag it by armLag cycles (keep
+-- it 0: a lag puts the arm extremes between keys, which clips the swing and flattens its peaks).
 -- `kick` is the push-off leg one eighth after its contact: past legBack it follows through behind the body
 -- (the R6 leg has no knee, so the kick is the whole leg) before it whips forward through legPass.
+-- The arms spread armRoll, plus armRollBack scaled by how far back the arm is (most at the back peak).
 type Gait = {
 	legFwd: number,
 	legBack: number,
@@ -50,6 +41,7 @@ type Gait = {
 	armFwd: number,
 	armBack: number,
 	armRoll: number,
+	armRollBack: number,
 	rootPitch: number,
 	yawAmp: number,
 	rollAmp: number,
@@ -60,6 +52,13 @@ type Gait = {
 }
 
 local function gait(g: Gait): { Key }
+	-- "Back" is the lower arm pitch, so RunBack (whose armFwd / armBack names are swapped) splays the arm that
+	-- really swings back.
+	local high, low = math.max(g.armFwd, g.armBack), math.min(g.armFwd, g.armBack)
+	local function armRoll(pitch: number): number
+		local back = if high > low then (high - pitch) / (high - low) else 0
+		return g.armRoll + g.armRollBack * back
+	end
 	local function at(i: number): Key
 		local j = i % 8
 		local half = j // 4
@@ -86,13 +85,13 @@ local function gait(g: Gait): { Key }
 		local swing = (1 - math.cos(2 * math.pi * (j / 8 - g.armLag))) / 2
 		local rightArm = g.armBack + (g.armFwd - g.armBack) * swing
 		local leftArm = g.armFwd + (g.armBack - g.armFwd) * swing
-		return key(i / 8, "sine", {
+		return key(i / 8, "cubic", {
 			root = { pitch = g.rootPitch, roll = roll * sign, yaw = rootYaw, pos = Vector3.new(0, y, 0) },
 			neck = { pitch = g.neckPitch, yaw = -0.6 * rootYaw },
 			rightLeg = { pitch = rightLeg },
 			leftLeg = { pitch = leftLeg },
-			rightArm = { pitch = rightArm, roll = g.armRoll },
-			leftArm = { pitch = leftArm, roll = g.armRoll },
+			rightArm = { pitch = rightArm, roll = armRoll(rightArm) },
+			leftArm = { pitch = leftArm, roll = armRoll(leftArm) },
 		})
 	end
 	local keys: { Key } = {}
@@ -127,7 +126,7 @@ local function strafeKeys(mirror: boolean): { Key }
 		local leftArm = { pitch = -arm, roll = 3 }
 		table.insert(
 			keys,
-			key(i / 8, "sine", {
+			key(i / 8, "cubic", {
 				-- Upright like the walk; the travel lean adds the bank into the step.
 				root = { pitch = 0, roll = 4 * sign, yaw = -10 * sign, pos = Vector3.new(0, STRAFE_BOB[j + 1], 0) },
 				neck = { yaw = 6 * sign },
@@ -149,7 +148,7 @@ local function holdKeys(right: Rig6.Angles, left: Rig6.Angles?, bob: number): { 
 		if left ~= nil then
 			leftArm = { pitch = (left.pitch or 0) + delta, roll = left.roll, yaw = left.yaw }
 		end
-		return key(t, "sine", {
+		return key(t, "cubic", {
 			rightArm = { pitch = (right.pitch or 0) + delta, roll = right.roll, yaw = right.yaw },
 			leftArm = leftArm,
 		})
@@ -160,26 +159,26 @@ end
 local Clips: { [string]: Clip } = {}
 
 do
-	-- Idle: torso and neck exactly upright, the arms hanging barely off the body (roll 3). A 2 s breath: the arms
-	-- move +-2 degrees and the chest rises 0.05 studs.
+	-- Idle: torso and neck exactly upright, the arms hanging barely off the body. A 2 s breath seen from behind:
+	-- the chest rises 0.05 studs and the arms come in 1.5 degrees on the inhale (roll 4.5 -> 3), no fore-aft.
 	local function idleKey(t: number, arm: number, rise: number): Key
-		return key(t, "sine", {
+		return key(t, "cubic", {
 			root = { pitch = 0, pos = Vector3.new(0, rise, 0) },
 			neck = { pitch = 0 },
 			rightLeg = { pitch = 0, roll = 3 },
 			leftLeg = { pitch = 0, roll = 3 },
-			rightArm = { pitch = arm, roll = 3 },
-			leftArm = { pitch = arm, roll = 3 },
+			rightArm = { pitch = 0, roll = arm },
+			leftArm = { pitch = 0, roll = arm },
 		})
 	end
 	Clips.Idle = {
 		length = 2,
 		loop = true,
-		keys = { idleKey(0, -2, 0), idleKey(1, 2, 0.05), idleKey(2, -2, 0) },
+		keys = { idleKey(0, 4.5, 0), idleKey(1, 3, 0.05), idleKey(2, 4.5, 0) },
 	}
 end
 
--- Walk: a 1.05 s cycle at walk speed 16, upright, arms swinging +-32 in opposition with no spread.
+-- Walk: a 1.05 s cycle at walk speed 16, upright, arms swinging +32 / -36 in opposition with no spread.
 Clips.Walk = {
 	length = 1,
 	loop = true,
@@ -191,44 +190,49 @@ Clips.Walk = {
 		legPass = 4,
 		legLift = 4,
 		armFwd = 32,
-		armBack = -32,
+		armBack = -36,
 		armRoll = 0,
+		armRollBack = 0,
 		rootPitch = 0,
 		yawAmp = 2,
 		rollAmp = 2,
 		bobDown = 0.05,
 		bobUp = 0.05,
 		neckPitch = 0,
-		armLag = 0.06,
+		armLag = 0,
 	}),
 }
 
--- Run (sprint): a 0.52 s cycle at sprint speed 25. The arms pump hard (the hand reaches head height), the
--- push-off leg kicks out nearly flat behind, and the torso leans 12 here plus the travel lean (about 18 in all).
+-- Run (sprint): a 0.5 s cycle at sprint speed 25. The arms pump hard (the forward hand reaches beside the head,
+-- the back arm points down-back), splaying 15 forward and 30 at the back peak; the torso twists with the arms (the
+-- shoulder of the back-swinging arm comes back), the push-off leg kicks out nearly flat behind, and the torso
+-- leans 12 here plus the travel lean (about 18 in all).
 Clips.Run = {
 	length = 1,
 	loop = true,
-	stride = 13,
+	stride = 12.5,
 	keys = gait({
 		legFwd = 45,
 		legBack = -60,
 		kick = -65, -- with the body pitched forward this puts the back leg near level with the ground
 		legPass = -10,
 		legLift = 10,
-		armFwd = 100,
-		armBack = -75,
+		armFwd = 130,
+		armBack = -50,
 		armRoll = 15,
+		armRollBack = 15,
 		rootPitch = 12,
-		yawAmp = 15,
-		rollAmp = 7,
+		yawAmp = -20, -- negative: the twist follows the arms, not the legs
+		rollAmp = 3,
 		bobDown = 0.12,
 		bobUp = 0.12,
 		neckPitch = 12, -- a positive neck pitch looks up: it gives the lean back so the head looks ahead
-		armLag = 0.06,
+		armLag = 0,
 	}),
 }
 
--- WalkBack: the walk backwards, a 1.0 s cycle at walk speed, arms +-30.
+-- WalkBack: the walk backwards, a 1.0 s cycle at walk speed, arms +-30. The arm names are swapped on purpose:
+-- at t = 0 the right leg is back, so the right arm must be forward (each arm opposite its own-side leg).
 Clips.WalkBack = {
 	length = 1,
 	loop = true,
@@ -239,16 +243,44 @@ Clips.WalkBack = {
 		kick = 21,
 		legPass = -6,
 		legLift = 0,
-		armFwd = 30,
-		armBack = -30,
+		armFwd = -30,
+		armBack = 30,
 		armRoll = 0,
+		armRollBack = 0,
 		rootPitch = 0,
 		yawAmp = 2,
 		rollAmp = 2,
 		bobDown = 0.05,
 		bobUp = 0.05,
 		neckPitch = 0,
-		armLag = 0.06,
+		armLag = 0,
+	}),
+}
+
+-- RunBack: the sprint pump while back-pedalling (reference r5a_041 49.6-50.9): a 0.5 s cycle at 20 studs/s.
+-- The arm names are swapped like WalkBack's (the right arm is forward while the right leg is back, t = 0); the
+-- positive yawAmp still brings the back-swinging arm's shoulder back.
+Clips.RunBack = {
+	length = 1,
+	loop = true,
+	stride = 10,
+	keys = gait({
+		legFwd = -35,
+		legBack = 40,
+		kick = 30,
+		legPass = 5,
+		legLift = 0,
+		armFwd = -50,
+		armBack = 115,
+		armRoll = 15,
+		armRollBack = 15,
+		rootPitch = 6,
+		yawAmp = 22,
+		rollAmp = 3,
+		bobDown = 0.1,
+		bobUp = 0.1,
+		neckPitch = 6,
+		armLag = 0,
 	}),
 }
 
@@ -257,16 +289,21 @@ Clips.StrafeRight = { length = 1, loop = true, stride = 8, keys = strafeKeys(fal
 Clips.StrafeLeft = { length = 1, loop = true, stride = 8, keys = strafeKeys(true) }
 
 -- Sprint holds (arms only, played on the run's phase).
-Clips.PistolSprint = {
-	length = 1,
-	loop = true,
-	-- The pistol stays forward, pumping 70..95 with the steps; the left arm keeps the base clip's run swing.
-	keys = holdKeys(
+do
+	-- The pistol stays forward, bobbing by the stance's pump with the steps. The free left arm swings small and
+	-- low (a one-handed sidearm run: +25 / -30, spread 18), never the run clip's full pump; it is forward at
+	-- t = 0, when the right leg is.
+	local LEFT_PITCH = { 25, -2, -30, -2, 25 } -- at t 0, 0.25, 0.5, 0.75, 1
+	local keys = holdKeys(
 		{ pitch = Stance.PISTOL_SPRINT.pitch, roll = Stance.PISTOL_SPRINT.roll },
 		nil,
 		Stance.PISTOL_SPRINT.pump
-	),
-}
+	)
+	for i, k in keys do
+		k.pose.leftArm = { pitch = LEFT_PITCH[i], roll = 18 }
+	end
+	Clips.PistolSprint = { length = 1, loop = true, keys = keys }
+end
 
 Clips.RevolverSprint = {
 	length = 1,
@@ -284,7 +321,7 @@ do
 	-- the stride, forward while the right leg is (t = 0, as the run's left arm).
 	local hold = Stance.RIFLE_SPRINT
 	local function rifleKey(t: number, bob: number, left: number): Key
-		return key(t, "sine", {
+		return key(t, "cubic", {
 			rightArm = { pitch = hold.pitch + bob, roll = hold.roll },
 			leftArm = { pitch = left, roll = hold.leftRoll },
 		})
@@ -305,23 +342,26 @@ end
 
 -- Gun draws (right arm only, laid over the hold; the last key is the hold itself).
 Clips.PistolDraw = {
-	length = 0.3,
+	length = 0.4,
 	loop = false,
+	-- A low-forward rise, not the revolver's arm overhead: the arm comes out low (45), rises to just past level
+	-- (104 at 0.27) and settles on the hold. The muzzle flick is the gun on the wrist (Stance), not the arm.
 	keys = {
-		key(0, "out", { rightArm = { pitch = 60, roll = 0 } }),
-		key(0.07, "linear", { rightArm = { pitch = 150, roll = -5 } }),
-		key(0.15, "sine", { rightArm = { pitch = 150, roll = -5 } }),
-		key(0.3, "linear", { rightArm = { pitch = 90, roll = -10 } }),
+		key(0, "out", { rightArm = { pitch = 15, roll = 5 } }),
+		key(0.1, "sine", { rightArm = { pitch = 45, roll = 0 } }),
+		key(0.2, "out", { rightArm = { pitch = 82, roll = -6 } }),
+		key(0.27, "sine", { rightArm = { pitch = 104, roll = -8 } }),
+		key(0.4, "linear", { rightArm = { pitch = 90, roll = -10 } }),
 	},
 }
 
 Clips.RevolverDraw = {
 	length = 0.4,
 	loop = false,
-	-- The arm sweeps 30 -> 90 -> 150 with a small overshoot, then settles beside the head.
+	-- The arm sweeps 30 -> 90 -> 150 in one arc with a small overshoot, then settles beside the head.
 	keys = {
-		key(0, "linear", { rightArm = { pitch = 30, roll = 5 } }),
-		key(0.15, "linear", { rightArm = { pitch = 90, roll = 8 } }),
+		key(0, "cubic", { rightArm = { pitch = 30, roll = 5 } }),
+		key(0.15, "cubic", { rightArm = { pitch = 90, roll = 8 } }),
 		key(0.3, "sine", { rightArm = { pitch = 156, roll = 9 } }),
 		key(0.4, "linear", { rightArm = { pitch = Stance.REVOLVER_UP.pitch, roll = Stance.REVOLVER_UP.roll } }),
 	},
@@ -333,9 +373,9 @@ Clips.RevolverIdle = {
 	length = 2.4,
 	loop = true,
 	keys = {
-		key(0, "sine", { rightArm = { pitch = -5, roll = -5 } }),
-		key(0.9, "sine", { rightArm = { pitch = 5, roll = 5 } }),
-		key(2.4, "sine", { rightArm = { pitch = -5, roll = -5 } }),
+		key(0, "cubic", { rightArm = { pitch = -5, roll = -5 } }),
+		key(0.9, "cubic", { rightArm = { pitch = 5, roll = 5 } }),
+		key(2.4, "cubic", { rightArm = { pitch = -5, roll = -5 } }),
 	},
 }
 
@@ -343,7 +383,7 @@ do
 	-- Grenade throw, an underarm windmill of 1.15 s from LocalThrowAt / ThrowAt. The grenade leaves the hand at
 	-- 0.65 s (Stance.THROW_RELEASE). Root yaw is the torso twist of the follow-through (added to the stance).
 	local function throwKey(t: number, right: { number }, left: { number }, yaw: number): Key
-		return key(t, "sine", {
+		return key(t, "cubic", {
 			root = { yaw = yaw },
 			rightArm = { pitch = right[1], roll = right[2] },
 			leftArm = { pitch = left[1], roll = left[2] },
@@ -369,39 +409,56 @@ do
 end
 
 -- Jump: timed from takeoff (AnimController samples it at the time since the jump). The right arm swings up
--- forward with the left back, both open into a T over the apex; legs straight and together, one 15 back.
-local function airKey(t: number, right: Rig6.Angles, left: Rig6.Angles, backLeg: number): Key
-	return key(t, "sine", {
+-- forward (hand just above the shoulder) with the left back and the right leg trailing, both arms open into a T
+-- by 0.25 s (the right arm about 20 forward and level, the left about 10 low and slightly back), the right arm
+-- leads the drop before touchdown (0.47) and a plain jump lands at about 0.54 with the arms 25 out. The pose then
+-- holds to 0.7 so AirDown only shows on longer air time. "out" keys snap into the reach and into the T.
+local function airKey(
+	t: number,
+	ease: string,
+	right: Rig6.Angles,
+	left: Rig6.Angles,
+	rightLeg: number,
+	leftLeg: number
+): Key
+	return key(t, ease, {
 		root = { pitch = 2 },
 		neck = { pitch = 0 },
 		rightArm = right,
 		leftArm = left,
-		rightLeg = { pitch = 0 },
-		leftLeg = { pitch = backLeg },
+		rightLeg = { pitch = rightLeg },
+		leftLeg = { pitch = leftLeg },
 	})
 end
 
-local T_ARMS: Rig6.Angles = { pitch = 15, roll = 85 }
+do
+	local tRight: Rig6.Angles = { pitch = 80, roll = 70 }
+	local tLeft: Rig6.Angles = { pitch = -30, roll = 78 }
+	local landed: Rig6.Angles = { pitch = 10, roll = 25 }
+	Clips.AirUp = {
+		length = 0.7,
+		loop = false,
+		keys = {
+			airKey(0, "out", { pitch = 95, roll = 25 }, { pitch = -25, roll = 10 }, -30, 0), -- takeoff
+			airKey(0.07, "cubic", { pitch = 120, roll = 30 }, { pitch = -30, roll = 12 }, -30, 0), -- reach
+			airKey(0.16, "out", { pitch = 120, roll = 30 }, { pitch = -25, roll = 25 }, -15, 0), -- start opening
+			airKey(0.25, "cubic", tRight, tLeft, 0, 0), -- T
+			airKey(0.38, "cubic", tRight, tLeft, 0, 0), -- T held 0.13 s
+			airKey(0.47, "cubic", { pitch = 15, roll = 32 }, { pitch = 10, roll = 60 }, 2, -2), -- the right arm leads
+			airKey(0.55, "cubic", landed, landed, 2, -2), -- touchdown pose
+			airKey(0.7, "cubic", landed, landed, 2, -2),
+		},
+	}
+end
 
-Clips.AirUp = {
-	length = 0.45,
-	loop = false,
-	keys = {
-		airKey(0, { pitch = 100, roll = 20 }, { pitch = -20, roll = 8 }, -15),
-		airKey(0.1, { pitch = 140, roll = 30 }, { pitch = -30, roll = 10 }, -15),
-		airKey(0.18, { pitch = 140, roll = 30 }, { pitch = -30, roll = 10 }, -8),
-		airKey(0.28, T_ARMS, T_ARMS, 0),
-		airKey(0.45, T_ARMS, T_ARMS, 0),
-	},
-}
-
--- After the apex of a jump: the arms come down to roll 25, legs straight and together.
-local function airDownKey(t: number, roll: number): Key
-	return key(t, "sine", {
+-- Long air time (after AirUp's 0.7 s): the arms stay spread, the right a little forward, rocking 4 degrees;
+-- legs straight and together.
+local function airDownKey(t: number, rightRoll: number, leftRoll: number): Key
+	return key(t, "cubic", {
 		root = { pitch = 2 },
 		neck = { pitch = 0 },
-		rightArm = { pitch = 10, roll = roll },
-		leftArm = { pitch = 10, roll = roll },
+		rightArm = { pitch = 60, roll = rightRoll },
+		leftArm = { pitch = 10, roll = leftRoll },
 		rightLeg = { pitch = 2 },
 		leftLeg = { pitch = -2 },
 	})
@@ -410,12 +467,12 @@ end
 Clips.AirDown = {
 	length = 0.6,
 	loop = true,
-	keys = { airDownKey(0, 25), airDownKey(0.3, 29), airDownKey(0.6, 25) },
+	keys = { airDownKey(0, 70, 78), airDownKey(0.3, 66, 74), airDownKey(0.6, 70, 78) },
 }
 
 -- Falling with no jump (stepped off a ledge): the arms thrown out in a T.
 local function fallKey(t: number, roll: number, leg: number): Key
-	return key(t, "sine", {
+	return key(t, "cubic", {
 		root = { pitch = 0 },
 		neck = { pitch = 0 },
 		rightArm = { pitch = 10, roll = roll },
@@ -451,10 +508,11 @@ Clips.Land = {
 do
 	-- Slide on the back, feet first: MovementController tilts the body 80 back (AnimController TILT.Slide); here
 	-- the legs lie straight and together along the body, the right arm across the chest, the left out by the head.
+	-- The legs splay 3 each, leaving a small gap at the feet.
 	local function slideKey(t: number, leg: number): Key
-		return key(t, "sine", {
-			rightLeg = { pitch = leg, roll = 0 },
-			leftLeg = { pitch = leg + 2, roll = 0 },
+		return key(t, "cubic", {
+			rightLeg = { pitch = leg, roll = 3 },
+			leftLeg = { pitch = leg + 2, roll = 3 },
 			neck = { pitch = -50 },
 			rightArm = { pitch = 70, roll = -60 },
 			leftArm = { pitch = 150, roll = 40 },
@@ -467,33 +525,36 @@ do
 	}
 end
 
--- Dive takeoff (the first 0.2 s of a dive): the right arm reaches up-forward, the left out to the side.
+-- Dive takeoff (the first 0.2 s of a dive): both arms out to the sides, 20 below level, opening to the T the
+-- flight starts from as the body pitches over. (The jump itself carries the forward-up right arm.)
 Clips.DiveStart = {
 	length = 0.2,
 	loop = false,
 	keys = {
 		key(0, "out", {
 			neck = { pitch = 20 },
-			rightArm = { pitch = 120, roll = 10 },
-			leftArm = { pitch = 10, roll = 60 },
+			rightArm = { pitch = 0, roll = 70 },
+			leftArm = { pitch = 0, roll = 70 },
 			rightLeg = { pitch = 0 },
 			leftLeg = { pitch = -15 },
 		}),
 		key(0.2, "sine", {
-			neck = { pitch = 20 },
-			rightArm = { pitch = 140, roll = 10 },
-			leftArm = { pitch = 20, roll = 80 },
-			rightLeg = { pitch = 0 },
-			leftLeg = { pitch = -20 },
+			neck = { pitch = 15 },
+			rightArm = { pitch = 0, roll = 90 },
+			leftArm = { pitch = 0, roll = 90 },
+			rightLeg = { pitch = -2 },
+			leftLeg = { pitch = -10 },
 		}),
 	},
 }
 
 do
 	-- Dive flight: MovementController holds the body as a face-down plank. Head in line, legs straight back and
-	-- together, the arms wide, sweeping over 1.2 s between straight out to the sides and forward.
+	-- together, the arms in a T that sweeps 40 toward the head by 0.4 s (roll 130 in the plane of the back,
+	-- pitch 10 lifting them a little toward the sky), then back. Rig6 applies pitch outside roll, so on a
+	-- sideways arm the sweep has to be roll.
 	local function diveKey(t: number, armPitch: number, armRoll: number, leg: number): Key
-		return key(t, "sine", {
+		return key(t, "cubic", {
 			neck = { pitch = 10 },
 			rightArm = { pitch = armPitch, roll = armRoll },
 			leftArm = { pitch = armPitch, roll = armRoll },
@@ -502,14 +563,124 @@ do
 		})
 	end
 	Clips.Dive = {
-		length = 1.2,
+		length = 0.8,
 		loop = true,
-		keys = { diveKey(0, 0, 90, 2), diveKey(0.6, 130, 70, -2), diveKey(1.2, 0, 90, 2) },
+		keys = { diveKey(0, 0, 90, 2), diveKey(0.4, 10, 130, -2), diveKey(0.8, 0, 90, 2) },
+	}
+end
+
+-- A normal air dive rights itself in the air and lands on its feet (0.2 s, played from the state change Dive ->
+-- Walk/Sprint). Root pitch stands in for the physical tilt MovementController has just removed: it starts at the
+-- plank's 80 and comes upright by 0.12 s, the arms coming down from the T, the legs swinging under the body.
+Clips.DiveRecover = {
+	length = 0.2,
+	loop = false,
+	keys = {
+		key(0, "out", {
+			root = { pitch = 80 },
+			neck = { pitch = 10 },
+			rightArm = { pitch = 0, roll = 90 },
+			leftArm = { pitch = 0, roll = 90 },
+			rightLeg = { pitch = -4 },
+			leftLeg = { pitch = -4 },
+		}),
+		key(0.12, "cubic", {
+			root = { pitch = 10 },
+			neck = { pitch = 0 },
+			rightArm = { pitch = 40, roll = 30 },
+			leftArm = { pitch = 40, roll = 30 },
+			rightLeg = { pitch = 30 },
+			leftLeg = { pitch = 30 },
+		}),
+		key(0.2, "cubic", {
+			root = { pitch = 0 },
+			neck = { pitch = 0 },
+			rightArm = { pitch = 30, roll = 20 },
+			leftArm = { pitch = 30, roll = 20 },
+			rightLeg = { pitch = 20 },
+			leftLeg = { pitch = 20 },
+		}),
+	},
+}
+
+-- ProneBack: a dive that hit the ground almost at once lies on its BACK, feet first along the travel
+-- (MovementController tilts the body face-up). Both arms point at the sky and sag slowly; legs straight together.
+local function proneBackKey(t: number, sag: number): Key
+	return key(t, "cubic", {
+		root = { pos = Vector3.new() },
+		neck = { pitch = 5 },
+		rightArm = { pitch = 90 - sag, roll = 8 + sag / 2 },
+		leftArm = { pitch = 80 - sag, roll = 18 + sag / 2 },
+		rightLeg = { pitch = 0, roll = 3 },
+		leftLeg = { pitch = 0, roll = 3 },
+	})
+end
+
+Clips.ProneBack = {
+	length = 1.6,
+	loop = true,
+	keys = { proneBackKey(0, 0), proneBackKey(0.8, 8), proneBackKey(1.6, 0) },
+}
+
+do
+	-- GetUpBack: from lying face-up to standing in 0.45 s (Config.prone.standUp), played once the root is upright
+	-- again, so root pitch and drop carry the lying body: it sits up with the legs flat forward and the hands
+	-- planted behind (0.15), reaches a crouch (0.3) and stands (0.45). Negative root pitch leans back; pos y is
+	-- studs down from standing. The first key equals the lying pose, so it needs no fade in.
+	local function getUpKey(
+		t: number,
+		root: Rig6.RootAngles,
+		neck: Rig6.Angles,
+		arm: Rig6.Angles,
+		legs: { Rig6.Angles }
+	): Key
+		return key(t, "cubic", {
+			root = root,
+			neck = neck,
+			rightArm = arm,
+			leftArm = { pitch = arm.pitch, roll = arm.roll },
+			rightLeg = legs[1],
+			leftLeg = legs[2],
+		})
+	end
+	Clips.GetUpBack = {
+		length = 0.45,
+		loop = false,
+		keys = {
+			getUpKey(
+				0,
+				{ pitch = -90, yaw = 0, pos = Vector3.new(0, -2.4, 0) },
+				{ pitch = 5, yaw = 0 },
+				{ pitch = 85, roll = 8 },
+				{ { pitch = 0, roll = 3 }, { pitch = 0, roll = 3 } }
+			),
+			getUpKey(
+				0.15,
+				{ pitch = -15, yaw = 0, pos = Vector3.new(0, -1.6, 0) },
+				{ pitch = -25, yaw = 0 },
+				{ pitch = -35, roll = 25 }, -- hands planted behind
+				{ { pitch = 100, roll = 3 }, { pitch = 100, roll = 3 } } -- flat forward on the floor
+			),
+			getUpKey(
+				0.3,
+				{ pitch = 40, yaw = -20, pos = Vector3.new(0, -0.95, 0) },
+				{ pitch = 30, yaw = 18 },
+				{ pitch = 40, roll = 3 },
+				{ { pitch = 92, roll = 4 }, { pitch = 88, roll = 4 } } -- legs folded under
+			),
+			getUpKey(
+				0.45,
+				{ pitch = 0, yaw = 0, pos = Vector3.new() },
+				{ pitch = 0, yaw = 0 },
+				{ pitch = 0, roll = 3 },
+				{ { pitch = 0, roll = 0 }, { pitch = 0, roll = 0 } }
+			),
+		},
 	}
 end
 
 local function proneKey(t: number, y: number): Key
-	return key(t, "sine", {
+	return key(t, "cubic", {
 		root = { pos = Vector3.new(0, y, 0) },
 		neck = { pitch = 70 },
 		rightArm = { pitch = 160, roll = -20 },
@@ -531,7 +702,7 @@ do
 		-- s: +1 right leg forward, 0 mid, -1 left leg forward.
 		local r = (s + 1) / 2 -- 1 for the reaching right leg
 		local l = 1 - r
-		return key(t, "sine", {
+		return key(t, "cubic", {
 			root = { yaw = 6 * s },
 			rightLeg = { pitch = 20 * r, roll = 8 + 17 * r },
 			leftLeg = { pitch = 20 * l, roll = 8 + 17 * l },
@@ -548,65 +719,74 @@ do
 end
 
 do
-	-- Roll: a forward somersault in 0.5 s. The root turns at a steady rate to 375 at 0.42 s and ends at 390, a
-	-- 30 degree crouch (AnimController wraps the pitch). Entry: arms straight out to the sides; inverted
-	-- (0.2-0.3 s): legs straight together, arms beside the head; exit: a low crouch with the arms forward.
-	local spin = { { 0, 0 }, { 0.42, 375 }, { 0.5, 390 } }
-	local drop = { { 0, 0 }, { 0.25, -1.5 }, { 0.4, -0.8 }, { 0.5, -0.8 } }
-	local armPitch = { { 0, 0 }, { 0.1, 20 }, { 0.2, 170 }, { 0.3, 170 }, { 0.4, 30 }, { 0.5, 30 } }
-	local armRoll = { { 0, 5 }, { 0.1, 80 }, { 0.2, 10 }, { 0.3, 10 }, { 0.4, 5 }, { 0.5, 5 } }
-	local legs = { { 0, 0 }, { 0.1, 30 }, { 0.2, 0 }, { 0.3, 0 }, { 0.4, 80 }, { 0.5, 80 } }
-	local neck = { { 0, 0 }, { 0.1, -30 }, { 0.3, -30 }, { 0.4, 20 }, { 0.5, 20 } }
+	-- Roll: a forward somersault in 0.6 s, slower on the shoulders and whipping up at the end: 360 at 0.55 s and
+	-- 390 at 0.6, a 30 degree crouch (AnimController wraps the pitch). The body sinks onto its shoulders (2.05
+	-- down inverted). Entry: arms flaring to a T by 0.08 s, legs still under the body; 0.18: an arm reaching
+	-- down to the ground, legs bent down and back; inverted (0.38): legs straight up and together, forearms
+	-- flat beside the head; on the back (0.47): arms reaching forward along the body; exit: the hip-hinge crouch.
+	-- Config.movement roll.duration must match the 0.6 s.
+	-- Breakpoints: t, spin, drop, arm pitch, arm roll, legs, neck.
+	local ROWS = {
+		{ 0, 0, 0, 0, 5, 0, 0 },
+		{ 0.04, 30, -0.075, 15, 70, 22.5, -5 },
+		{ 0.08, 60, -0.15, 15, 85, 45, -10 },
+		{ 0.18, 112, -1.2, 80, 25, 70, -45 },
+		{ 0.28, 160, -1.9, 80, 15, 25, -50 },
+		{ 0.38, 210, -2.05, 120, 15, 20, -55 },
+		{ 0.47, 290, -1.9, 35, 12, 30, -25 },
+		{ 0.55, 360, -0.3, 40, 8, 25, -15 },
+		{ 0.6, 390, -0.2, 40, 8, 25, -15 },
+	}
+	-- One key per breakpoint: the monotone cubic passes through each row and never overshoots between them.
 	local keys: { Key } = {}
-	for i = 0, 10 do
-		local t = i * 0.05
-		local arm = { pitch = track(armPitch, t), roll = track(armRoll, t) }
-		local leg = track(legs, t)
+	for _, row in ROWS do
+		local arm = { pitch = row[4], roll = row[5] }
 		table.insert(
 			keys,
-			key(t, "linear", {
-				root = { pitch = track(spin, t), pos = Vector3.new(0, track(drop, t), 0) },
-				neck = { pitch = track(neck, t) },
+			key(row[1], "cubic", {
+				root = { pitch = row[2], pos = Vector3.new(0, row[3], 0) },
+				neck = { pitch = row[7] },
 				rightArm = arm,
 				leftArm = { pitch = arm.pitch, roll = arm.roll },
-				rightLeg = { pitch = leg },
-				leftLeg = { pitch = leg },
+				rightLeg = { pitch = row[6] },
+				leftLeg = { pitch = row[6] },
 			})
 		)
 	end
-	Clips.Roll = { length = 0.5, loop = false, keys = keys }
+	Clips.Roll = { length = 0.6, loop = false, keys = keys }
 end
 
 do
-	-- Crouch: the torso pitched 40 forward and lowered so the head drops about 1.3 studs; the arms hang
-	-- world-vertical (pitch 40 against the torso), the legs fold forward under the body, and the body turns 20
-	-- to the right of the camera (the neck turns the head back).
+	-- Crouch: a straight-leg hip hinge, not a squat. The torso pitches 50 forward and the head droops with it (the
+	-- top of the hair to the camera); the root drops 0.42, so the head drops about 0.96 studs and the feet stay on
+	-- the ground. The arms hang about world-vertical (the left a little out and back), the legs hang nearly
+	-- straight down (world -12 / -20), and the body turns 20 to the right of the camera.
 	local function crouchKey(t: number, y: number): Key
-		return key(t, "sine", {
-			root = { pitch = 40, yaw = -20, pos = Vector3.new(0, y, 0) },
-			neck = { pitch = 30, yaw = 18 },
-			rightArm = { pitch = 40, roll = 3 },
-			leftArm = { pitch = 40, roll = 3 },
-			rightLeg = { pitch = 92, roll = 4 },
-			leftLeg = { pitch = 88, roll = 4 },
+		return key(t, "cubic", {
+			root = { pitch = 50, yaw = -20, pos = Vector3.new(0, y, 0) },
+			neck = { pitch = -5, yaw = 12 },
+			rightArm = { pitch = 50, roll = 4 },
+			leftArm = { pitch = 42, roll = 14 },
+			rightLeg = { pitch = 38, roll = 4 },
+			leftLeg = { pitch = 30, roll = 8 },
 		})
 	end
 	Clips.Crouch = {
 		length = 2.4,
 		loop = true,
-		keys = { crouchKey(0, -0.95), crouchKey(1.2, -0.92), crouchKey(2.4, -0.95) },
+		keys = { crouchKey(0, -0.42), crouchKey(1.2, -0.39), crouchKey(2.4, -0.42) },
 	}
 
-	-- CrouchWalk: the same upper body, short steps (legs 90 +-15) on a 0.9 s cycle at crouch speed 8, the arms
-	-- swinging +-6; the root rises a little at the passing keys.
+	-- CrouchWalk: the same upper body, short steps (legs 34 +-22, so the back foot trails toward the camera) on a
+	-- 0.9 s cycle at crouch speed 8, the arms swinging +-8; the root barely rises at the passing keys.
 	local function crouchWalkKey(t: number, step: number, y: number): Key
-		return key(t, "sine", {
-			root = { pitch = 40, yaw = -20 + 3 * step, pos = Vector3.new(0, y, 0) },
-			neck = { pitch = 30, yaw = 18 },
-			rightArm = { pitch = 40 - 6 * step, roll = 3 },
-			leftArm = { pitch = 40 + 6 * step, roll = 3 },
-			rightLeg = { pitch = 90 + 15 * step, roll = 4 },
-			leftLeg = { pitch = 90 - 15 * step, roll = 4 },
+		return key(t, "cubic", {
+			root = { pitch = 50, yaw = -20 + 3 * step, pos = Vector3.new(0, y, 0) },
+			neck = { pitch = -5, yaw = 12 },
+			rightArm = { pitch = 50 - 8 * step, roll = 4 },
+			leftArm = { pitch = 42 + 8 * step, roll = 14 },
+			rightLeg = { pitch = 34 + 22 * step, roll = 4 },
+			leftLeg = { pitch = 34 - 22 * step, roll = 6 },
 		})
 	end
 	Clips.CrouchWalk = {
@@ -614,11 +794,11 @@ do
 		loop = true,
 		stride = 7.2,
 		keys = {
-			crouchWalkKey(0, 1, -0.95),
-			crouchWalkKey(0.25, 0, -0.88),
-			crouchWalkKey(0.5, -1, -0.95),
-			crouchWalkKey(0.75, 0, -0.88),
-			crouchWalkKey(1, 1, -0.95),
+			crouchWalkKey(0, 1, -0.42),
+			crouchWalkKey(0.25, 0, -0.40),
+			crouchWalkKey(0.5, -1, -0.42),
+			crouchWalkKey(0.75, 0, -0.40),
+			crouchWalkKey(1, 1, -0.42),
 		},
 	}
 end
@@ -627,20 +807,20 @@ Clips.Vault = {
 	length = 0.35,
 	loop = false,
 	keys = {
-		key(0, "sine", {
+		key(0, "cubic", {
 			root = { roll = 0, yaw = 0 },
 			rightLeg = { roll = 0 },
 			leftLeg = { roll = 0 },
 			leftArm = { pitch = 0 },
 		}),
-		key(0.175, "sine", {
+		key(0.175, "cubic", {
 			root = { roll = 35, yaw = 25 },
 			-- Both legs swing to the same side: the left leg crosses in front of the right (roll < 0 is across).
 			rightLeg = { roll = 55 },
 			leftLeg = { roll = -55 },
 			leftArm = { pitch = 60 },
 		}),
-		key(0.35, "sine", {
+		key(0.35, "cubic", {
 			root = { roll = 0, yaw = 0 },
 			rightLeg = { roll = 0 },
 			leftLeg = { roll = 0 },
@@ -650,53 +830,60 @@ Clips.Vault = {
 }
 
 do
-	-- Ledge grab (Vault with VaultKind "mantle"), 0.9 s: hang with both arms straight up against the wall
-	-- (0-0.15), pull (the right forearm on the top, the torso pitching to 70), over the top (pitch back to 35,
-	-- arms 30 down, legs tucked), then a crouch (pitch 35, 0.8 down) that stands up by 0.9 s.
+	-- Ledge grab (Vault with VaultKind "mantle"), 0.7 s: hang with both arms straight up against the wall, a
+	-- little out (0-0.1); pull (0.17: the right forearm on the top, the left arm swinging out and down); over the
+	-- top (0.24: torso 65, the arms pushing down on the cap, the right knee up, the left leg trailing); a low
+	-- crouch on the top with the arms 30 out (0.38-0.48); standing by 0.7. With a move key held MovementController
+	-- hands back to Walk/Sprint at 0.3 s (Config vault.moveAfter).
 	local function mantleKey(
 		t: number,
 		ease: string,
 		root: number,
 		y: number,
-		right: number,
-		left: number,
-		legs: number,
+		rightPitch: number,
+		rightRoll: number,
+		leftPitch: number,
+		leftRoll: number,
+		rightLeg: number,
+		leftLeg: number,
 		neck: number
 	): Key
 		return key(t, ease, {
 			root = { pitch = root, pos = Vector3.new(0, y, 0) },
 			neck = { pitch = neck },
-			rightArm = { pitch = right, roll = 5 },
-			leftArm = { pitch = left, roll = 5 },
-			rightLeg = { pitch = legs },
-			leftLeg = { pitch = legs },
+			rightArm = { pitch = rightPitch, roll = rightRoll },
+			leftArm = { pitch = leftPitch, roll = leftRoll },
+			rightLeg = { pitch = rightLeg },
+			leftLeg = { pitch = leftLeg },
 		})
 	end
 	Clips.Mantle = {
-		length = 0.9,
+		length = 0.7,
 		loop = false,
 		keys = {
-			mantleKey(0, "linear", 0, 0, 175, 175, 0, 15),
-			mantleKey(0.15, "sine", 0, 0, 175, 175, 0, 15),
-			mantleKey(0.35, "sine", 70, 0, 90, 120, 40, 40),
-			mantleKey(0.5, "sine", 45, -0.4, 30, 30, 70, 30),
-			mantleKey(0.6, "sine", 35, -0.8, 30, 30, 85, 25),
-			mantleKey(0.9, "linear", 0, 0, 0, 0, 0, 0),
+			mantleKey(0, "linear", 0, 0, 175, 10, 175, 10, 0, 0, 15), -- hang
+			mantleKey(0.1, "cubic", 0, 0, 175, 10, 175, 10, 0, 0, 15), -- hang end
+			mantleKey(0.17, "cubic", 25, 0, 110, 10, 40, 55, 30, 10, 30), -- pull
+			mantleKey(0.24, "cubic", 65, -0.3, 15, 15, 25, 40, 90, -25, 40), -- over the top
+			mantleKey(0.38, "cubic", 35, -1.0, 25, 30, 25, 30, 90, 85, 25), -- low crouch on the top
+			mantleKey(0.48, "cubic", 30, -0.9, 25, 30, 25, 30, 85, 80, 22), -- hold
+			mantleKey(0.7, "linear", 0, 0, 0, 0, 0, 0, 0, 0, 0), -- standing
 		},
 	}
 end
 
 do
-	-- Wall run: the whole body rolled 35 with the feet toward the wall, pitched 10 forward; the legs alternate
-	-- +-40 every 0.25 s. The outside arm hangs world-vertical (roll 35 out against the rolled body) and swings
-	-- +-10; the wall-side arm is forward at pitch 30. `side` 1 = wall on the right.
+	-- Wall run: the whole body rolled 35 with the feet toward the wall, pitched 22 forward (about the sprint's
+	-- lean); the legs alternate +-40 every 0.25 s. The outside arm hangs world-vertical (pitch 22 against the
+	-- lean, roll 35 out against the rolled body) and swings +-8; the wall-side arm is forward at pitch 30. The
+	-- head looks up 18 against the lean. `side` 1 = wall on the right.
 	local function wallRunKeys(side: number): { Key }
 		local function at(t: number, step: number): Key
 			local wallArm = { pitch = 30, roll = 10 }
-			local outArm = { pitch = 10 + 10 * step, roll = 35 }
-			return key(t, "sine", {
-				root = { pitch = 10, roll = -35 * side },
-				neck = { roll = 17 * side },
+			local outArm = { pitch = 22 + 8 * step, roll = 35 }
+			return key(t, "cubic", {
+				root = { pitch = 22, roll = -35 * side },
+				neck = { pitch = 18, roll = 17 * side },
 				rightArm = if side > 0 then wallArm else outArm,
 				leftArm = if side > 0 then outArm else wallArm,
 				rightLeg = { pitch = 40 * step },
@@ -717,7 +904,7 @@ do
 		local rightTrails = if side < 0 then 1 else 0 -- stepping left, the right (gun) side trails
 		local leftTrails = 1 - rightTrails
 		local function at(t: number, w: number): Key
-			return key(t, "sine", {
+			return key(t, "cubic", {
 				root = { roll = 30 * side * w, pos = Vector3.new(0, -0.6 * w, 0) },
 				rightArm = { pitch = 15, roll = 5 + 55 * w * rightTrails },
 				leftArm = { pitch = 5, roll = 30 + 30 * w * leftTrails },

@@ -38,6 +38,7 @@ local SPECS = {
 	"CameraFeel",
 	"Crumple",
 	"Island",
+	"GunModels",
 }
 
 return function(Shared: Instance): { passed: number, failed: number, lines: { string } }

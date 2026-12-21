@@ -24,16 +24,20 @@ Stance.TWIST_PISTOL_MOVING = 12
 Stance.TWIST_PISTOL_STANDING = 24
 Stance.TWIST_PISTOL_AIMING = 30
 Stance.TWIST_RIFLE_MOVING = -10
-Stance.TWIST_RIFLE_STILL = -18 -- standing or aiming
+Stance.TWIST_RIFLE_STILL = -12 -- standing or aiming: the reference turns 10-15 right of the camera
 
 Stance.NECK_COUNTER = -0.9 -- neck yaw per degree of twist, so the head keeps facing where the camera looks
 Stance.TWIST_TAU = 0.12 -- seconds: the twist eases with this time constant
 Stance.CAM_PITCH_TAU = 0.12 -- seconds: the camera pitch an unarmed local player's head follows
 Stance.AIM_YAW_TAU = 0.06 -- seconds: lag of the barrel yaw against the camera
 Stance.FIRE_SECONDS = 0.25 -- a shot this recent counts as aiming: the hip-fire snap drops back after it
+Stance.FIRE_SECONDS_LONG = 0.12 -- long guns drop back sooner (the reference lowers 0.2-0.3 s after the last shot)
 Stance.AIM_IN = 0.1 -- seconds to bring the gun up to the aim (aim or hip fire)
 Stance.AIM_OUT = 0.25 -- seconds to drop it back
 Stance.REVOLVER_AIM_OUT = 0.3 -- the revolver returns up beside the head more slowly
+Stance.HIP_SNAP = 0.06 -- a long gun's hip-fire raise: shouldered by the first shot's frame
+Stance.HIP_DROP = 0.15 -- and its drop when the hip-fire window ends (not an aim release)
+Stance.LONG_DRAW_HOLD = 0.6 -- seconds a long gun comes out shouldered before it drops to the low carry
 Stance.MOVING_SPEED = 1 -- studs/s: at or above this the actor counts as moving
 Stance.PUMP_SECONDS = 0.5 -- shotgun pump after each shot
 Stance.THROW_RELEASE = 0.65 -- seconds into the grenade throw clip where the grenade leaves the hand
@@ -42,18 +46,23 @@ Stance.GRENADE_LEAN_MAX = 40 -- degrees: the torso pitches forward with the look
 -- A free arm with no clip arm to follow hangs here (plus the tilt).
 Stance.REST = { pitch = 0, roll = 3 }
 -- pistol: the right arm straight forward "in the middle", pitch 90 plus the aim pitch, adducted inward.
-Stance.PISTOL_LOW = { yaw = 10 } -- armToward yaw, degrees left of the camera
-Stance.PISTOL_SPRINT = { pitch = 82.5, roll = -10, pump = 12.5 } -- forward, pumping 70..95 with the stride
+-- The arm points at the crosshair (the twist still makes the right shoulder lead).
+Stance.PISTOL_LOW = { yaw = 0 } -- armToward yaw, degrees left of the camera
+-- The sprint clip's arm; AnimController only takes its +-pump bob on top of the low hold, which follows the look.
+Stance.PISTOL_SPRINT = { pitch = 82.5, roll = -10, pump = 4 }
+-- The draw's wrist flick: seconds into the draw, degrees the muzzle is cocked up off the arm line.
+Stance.PISTOL_DRAW_FLIP = { { 0, 0 }, { 0.12, 0 }, { 0.2, 30 }, { 0.27, 55 }, { 0.34, 35 }, { 0.4, 0 } }
 -- revolver: barrel up beside the head, the gun continuing the arm line; the free left arm spreads.
 Stance.REVOLVER_UP = { pitch = 145, roll = 9 }
 Stance.REVOLVER_SPRINT = { pitch = 130, roll = 9, rock = 5 }
 Stance.REVOLVER_SPREAD = 15
--- rifle: low ready, muzzle down in front; the left arm hangs free and swings with the stride.
-Stance.RIFLE_LOW_RIGHT = { pitch = 60, roll = 30 }
+-- rifle: low ready, the right arm forward and a little inward so the gun lies level across the chest; the left
+-- arm hangs free and swings with the stride.
+Stance.RIFLE_LOW_RIGHT = { pitch = 80, roll = -15 }
 Stance.RIFLE_LEFT_ROLL = 8
-Stance.RIFLE_SPRINT = { pitch = 75, roll = -15, bob = 3, leftFwd = 20, leftBack = -35, leftRoll = 10 }
+Stance.RIFLE_SPRINT = { pitch = 72, roll = -15, bob = 3, leftFwd = 30, leftBack = -45, leftRoll = 8 }
 Stance.RIFLE_AIR_RIGHT = { pitch = 110, roll = -15 } -- high port in a jump: the gun at head height
-Stance.RIFLE_AIR_LEFT = { pitch = 60, roll = -30 }
+Stance.RIFLE_AIR_LEFT = { pitch = 15, roll = 80 } -- the free arm out sideways
 Stance.RIFLE_AIM_LEFT = { yaw = -43, lift = 0 } -- the left arm reaches across to the fore-end
 -- sniper: carried across the chest, both forearms together on the right.
 Stance.SNIPER_RIGHT = { pitch = 70, roll = -10 }
@@ -79,16 +88,25 @@ Stance.DRAW_CLIP = { pistol = "PistolDraw", revolver = "RevolverDraw" } :: { [st
 -- Barrel directions in torso space (x right, y up, z back) for the classes whose gun does not simply continue
 -- the arm line (the engine's RightGrip). AnimController turns the RightGrip weld to point the barrel there.
 Stance.GRIP = {
-	-- low ready 65 below the horizontal, straight ahead; sprint and jump high across the chest, muzzle up-forward
+	-- low ready: level across the chest, muzzle 55 left, 6 down; sprint: 58 left, level; jump: 45 up at the
+	-- right shoulder, a little across
 	rifle = {
-		low = Vector3.new(0, -0.906, -0.423),
-		sprint = Vector3.new(-0.45, 0.55, -0.7),
-		air = Vector3.new(-0.45, 0.55, -0.7),
+		low = Vector3.new(-0.815, -0.105, -0.57),
+		sprint = Vector3.new(-0.85, 0, -0.53),
+		air = Vector3.new(-0.2, 0.7, -0.68),
 	},
 	sniper = { low = Vector3.new(-0.1, 0.208, -0.973) }, -- 12 above the horizontal
 	-- 55 above the horizontal; the pump turns it across the body
 	shotgun = { low = Vector3.new(-0.1, 0.819, -0.565), pump = Vector3.new(-0.75, 0.35, -0.56) },
 } :: { [string]: GripDirs }
+
+-- Aimed long guns sit on top of the arm with the butt at the shoulder (the engine grip hides them behind the arm).
+-- Arm space: -X inward, +Y back toward the shoulder, -Z up while the arm is raised.
+Stance.GRIP_SHOULDER = { rifle = true, sniper = true, shotgun = true } :: { [string]: boolean }
+Stance.SHOULDER_LIFT = 0.45 -- studs the gun rises off the arm axis
+Stance.SHOULDER_IN = 0.35 -- studs it moves inward, beside the cheek
+Stance.SHOULDER_BUTT_Y = 0.6 -- arm-space Y the butt ends at, just in front of the arm's rear face
+local ENGINE_GRIP_Y = 1.44 -- how far down the arm the engine grip puts the handle centre
 
 local CLASS_SET: { [string]: boolean } = {}
 for _, class in Stance.CLASSES do
@@ -119,12 +137,44 @@ function Stance.canAim(class: string): boolean
 	return Stance.isClass(class) and class ~= "grenade"
 end
 
--- Seconds the aim weight takes to reach `rising` (true: up to the aim, false: back down).
-function Stance.aimFade(class: string, rising: boolean): number
+-- Seconds the aim weight takes to reach `rising` (true: up to the aim, false: back down). `hip` is a raise that
+-- only the hip-fire window caused (no aim held): long guns snap up faster and drop sooner.
+function Stance.aimFade(class: string, rising: boolean, hip: boolean?): number
+	local longHip = hip == true and Stance.isLong(class)
 	if rising then
-		return Stance.AIM_IN
+		return if longHip then Stance.HIP_SNAP else Stance.AIM_IN
+	end
+	if longHip then
+		return Stance.HIP_DROP
 	end
 	return if class == "revolver" then Stance.REVOLVER_AIM_OUT else Stance.AIM_OUT
+end
+
+-- How long after a shot the class still counts as firing (the hip-fire snap).
+function Stance.fireSeconds(class: string): number
+	return if Stance.isLong(class) then Stance.FIRE_SECONDS_LONG else Stance.FIRE_SECONDS
+end
+
+-- The pistol draw's wrist flick (degrees, muzzle up off the arm line) `t` seconds into the draw; 0 outside it.
+function Stance.pistolFlip(t: number): number
+	local track = Stance.PISTOL_DRAW_FLIP
+	if t < 0 or t >= track[#track][1] then
+		return 0
+	end
+	for i = 1, #track - 1 do
+		local a, b = track[i], track[i + 1]
+		if t < b[1] then
+			return a[2] + (b[2] - a[2]) * (t - a[1]) / (b[1] - a[1])
+		end
+	end
+	return 0
+end
+
+-- The aimed long gun's shift off the engine grip (arm space, studs) for a gun `sizeZ` studs long: up onto the
+-- arm, in beside the cheek, and back until the butt reaches the shoulder.
+function Stance.shoulderOffset(sizeZ: number): Vector3
+	local back = math.max(0, Stance.SHOULDER_BUTT_Y + ENGINE_GRIP_Y - sizeZ / 2)
+	return Vector3.new(-Stance.SHOULDER_IN, back, -Stance.SHOULDER_LIFT)
 end
 
 -- Limb angles that point the arm toward `yawDeg` to the left of straight ahead and `pitchDeg` above the

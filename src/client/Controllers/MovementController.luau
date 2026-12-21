@@ -6,6 +6,8 @@
 --   Slide / Dive / Prone: PlatformStand + an AlignOrientation tilting the whole body (so the
 --     replicated root CFrame matches what everyone sees) + a LinearVelocity in Plane mode. A slide
 --     also stops every part but the root and torso colliding, so it fits under a 3-stud gap.
+--     A dive landing turns the root upright at once (the clip carries the pitch); Prone lies
+--     face-up and stands the root upright on the first frame of its get-up.
 --   WallRun: PlatformStand + an upright AlignOrientation along the wall + a LinearVelocity in Vector
 --     mode, which holds the height against gravity.
 --   Roll / Sidestep: the Humanoid stays upright; a short LinearVelocity (the spin or lean is a pose).
@@ -49,25 +51,29 @@ type Rig = {
 
 local SLIDE_PITCH = math.rad(80) -- on the back, feet first
 local DIVE_PITCH = math.rad(-80) -- pitched forward, hands first
-local PRONE_PITCH = math.rad(-90) -- face down
+local PRONE_PITCH = math.rad(90) -- on the back, feet along the travel direction (like SLIDE_PITCH)
 local TILT_RAY = 4.5 -- ground check for the tilted states: the root sits low when lying down
 local FORCE_PER_MASS = 800
 -- A sidestep happens with no move key held, so the Humanoid brakes against it: 800 only reaches 5 studs/s.
 local STEP_FORCE_PER_MASS = 3000
-local PRONE_DRAG = 60 -- studs/s^2 the dive momentum bleeds off in Prone
+local PRONE_DRAG = 35 -- studs/s^2 the dive momentum bleeds off in Prone: from 30 it slides about 0.85 s
 local JUMP_REPEAT = 0.1 -- JumpRequest repeats every frame while held: only a longer gap is a new press
 local FORWARD_DOT = 0.5 -- "forward": the move direction within 60 degrees of the camera's look
+-- "backward": the move direction more than 110 degrees from the camera's look (Aim's BACKPEDAL_DEG).
+local BACK_DOT = math.cos(math.rad(110))
 local WALL_COS = math.sin(math.rad(Config.wallRun.maxAngle)) -- most |normal . travel| a runnable wall has
-local WALL_GAP = 1.6 -- root distance from the wall during a wall run
+-- Root distance from the wall during a wall run: the rolled body's wall-side foot just reaches the wall.
+local WALL_GAP = 2.4
 local WALL_PULL = 4 -- studs/s of sideways correction per stud off WALL_GAP
 local WALL_PULL_MAX = 6
 local SIDES = { 1, -1 }
 local HANG_GAP = 0.7 -- root distance from the wall while hanging on a ledge
 local HANG_HEAD_DROP = 0.8 -- the head centre hangs this far below the ledge top
 local HANG_SNAP = 0.06 -- seconds to move from the grab point to the hang
-local CLIMB_RISE_END = 0.45 -- seconds into the climb when the root reaches standing height on the top
-local CLIMB_OVER_START = 0.35 -- seconds into the climb when the root starts moving onto the top
-local CLIMB_OVER_END = 0.6 -- ...and is on it
+-- The reference is over the top 0.2 s after the grab, so the root is on it well before vault.moveAfter.
+local CLIMB_RISE_END = 0.22 -- seconds into the climb when the root reaches standing height on the top
+local CLIMB_OVER_START = 0.14 -- seconds into the climb when the root starts moving onto the top
+local CLIMB_OVER_END = 0.26 -- ...and is on it
 local SLIDE_COLLIDERS: { [string]: boolean } = { HumanoidRootPart = true, Torso = true, LowerTorso = true }
 local NO_COLLIDERS: { [string]: boolean } = {}
 
@@ -158,6 +164,28 @@ local function isUpright(name: string): boolean
 	return name == "Walk" or name == "Sprint" or name == "Roll" or name == "Crouch" or name == "Sidestep"
 end
 
+-- Prone after its root stood up: the get-up clip plays in place, with no walking or jumping.
+local function isGettingUp(): boolean
+	return machine.name == "Prone" and machine.standing
+end
+
+local function cameraYawDir(): Vector3
+	local camera = Workspace.CurrentCamera
+	if camera then
+		local flat = flatUnit(camera.CFrame.LookVector)
+		if flat then
+			return flat
+		end
+	end
+	return actionDir
+end
+
+-- Moving more than 110 degrees away from the camera's look (sprinting backward is slower).
+local function movingBackward(h: Humanoid): boolean
+	local move = h.MoveDirection
+	return move.Magnitude > 0.1 and move.Unit:Dot(cameraYawDir()) < BACK_DOT
+end
+
 local function isBlocked(h: Humanoid): boolean
 	if h.Health <= 0 or h.SeatPart ~= nil then
 		return true
@@ -198,20 +226,23 @@ local function applyWalkSpeed()
 		end
 		return
 	end
-	-- A crouch cannot jump: JumpHeight is zeroed there and restored on every other state.
-	if machine.name == "Crouch" or jumpHold then
+	-- A crouch or a get-up cannot jump: JumpHeight is zeroed there and restored on every other state.
+	local gettingUp = isGettingUp()
+	if machine.name == "Crouch" or jumpHold or gettingUp then
 		if h.JumpHeight ~= 0 then
 			h.JumpHeight = 0
 		end
 	elseif baseJumpHeight > 0 and h.JumpHeight == 0 then
 		h.JumpHeight = baseJumpHeight
 	end
-	if not isUpright(machine.name) then
+	if not isUpright(machine.name) and not gettingUp then
 		return
 	end
 	local speed = Config.walk
-	if machine.name == "Sprint" then
-		speed = Config.sprint
+	if gettingUp then
+		speed = 0
+	elseif machine.name == "Sprint" then
+		speed = if movingBackward(h) then Config.sprintBack else Config.sprint
 	elseif machine.name == "Crouch" then
 		speed = Config.crouch.speed
 		if player:GetAttribute("Aiming") == true then
@@ -310,17 +341,6 @@ local function setTarget(dir: Vector3, pitch: number)
 	end
 end
 
-local function cameraYawDir(): Vector3
-	local camera = Workspace.CurrentCamera
-	if camera then
-		local flat = flatUnit(camera.CFrame.LookVector)
-		if flat then
-			return flat
-		end
-	end
-	return actionDir
-end
-
 -- Remembers every colliding part of the character except those named in `keep`; holdCollideOff
 -- turns them off each frame (the Humanoid turns some back on) and restoreCollide puts them back.
 local function saveCollide(keep: { [string]: boolean })
@@ -403,6 +423,16 @@ local function groundRay(): boolean
 		return false
 	end
 	return Workspace:Raycast(r.Position, Vector3.new(0, -TILT_RAY, 0), castParams) ~= nil
+end
+
+-- The floor's height under a lying root, or nil when there is none within TILT_RAY.
+local function floorY(): number?
+	local r = root
+	if r == nil then
+		return nil
+	end
+	local hit = Workspace:Raycast(r.Position, Vector3.new(0, -TILT_RAY, 0), castParams)
+	return if hit then hit.Position.Y else nil
 end
 
 -- The wall run holds the body upright: ground is a little under the feet.
@@ -527,8 +557,20 @@ local function enterState(from: string, to: string)
 		restoreCollide()
 	end
 	local holdsPlatform = to == "Slide" or to == "Dive" or to == "Prone" or to == "Vault" or to == "WallRun"
+	-- A dive landing on its feet or rolling out stands the root upright at once, in place and heading
+	-- the same way: the animation carries the pitch from the plank, so there is no physical pop.
+	local diveUp = from == "Dive" and not holdsPlatform and not isBlocked(h)
+	if diveUp then
+		r.CFrame = CFrame.lookAt(r.Position, r.Position + actionDir)
+		r.AssemblyAngularVelocity = Vector3.zero
+	end
 	if not holdsPlatform then
-		leaveTilt(from == "WallRun")
+		-- A dive's ground ray fires about 1.5 studs early: landing on the feet still falls the rest.
+		leaveTilt(from == "WallRun" or (diveUp and to ~= "Roll"))
+	end
+	if diveUp and to ~= "Roll" then
+		-- Keep the dive's travel; the Humanoid lands it.
+		r.AssemblyLinearVelocity = actionDir * diveSpeed + Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
 	end
 	if from == "WallRun" then
 		-- One wall run per jump: only a jump off (jumpOffWall) allows another before landing.
@@ -574,7 +616,8 @@ local function enterState(from: string, to: string)
 		end
 		setPlatformStand()
 		buildRig(true)
-		setTarget(cameraYawDir(), PRONE_PITCH)
+		-- Feet along the travel direction; the body does not turn with the camera.
+		setTarget(actionDir, PRONE_PITCH)
 	elseif to == "Roll" then
 		actionDir = flatUnit(h.MoveDirection) or flatUnit(vel) or look
 		rollEntry = math.max(currentSpeed, Config.roll.speed)
@@ -620,6 +663,25 @@ local function jumpOffWall()
 	airJump = true
 end
 
+-- Prone's get-up begins (the standUp event): the root stands upright at standing height on the spot,
+-- facing the travel direction, and the Humanoid supports it at once. The get-up clip plays the
+-- sit-up from the lying pose in place (WalkSpeed and JumpHeight stay 0 until Walk).
+local function standUpFromProne()
+	local h, r = humanoid, root
+	if h == nil or r == nil or isBlocked(h) then
+		return
+	end
+	local p = r.Position
+	local floor = floorY()
+	local at = Vector3.new(p.X, if floor then floor + standHeight() else p.Y, p.Z)
+	destroyRig()
+	r.CFrame = CFrame.lookAt(at, at + actionDir)
+	r.AssemblyLinearVelocity = Vector3.zero
+	r.AssemblyAngularVelocity = Vector3.zero
+	leaveTilt()
+	applyWalkSpeed()
+end
+
 -- Root position `t` seconds into the ledge climb: to the hang, hold, then up and over onto the top.
 local function climbPosition(plan: ClimbPlan, t: number): Vector3
 	local hangTime = Config.vault.hangTime
@@ -647,20 +709,12 @@ local function updateState(dt: number)
 	elseif name == "Dive" then
 		setPlanar(actionDir, diveSpeed)
 	elseif name == "Prone" then
-		local facing = cameraYawDir()
-		if machine.standing then
-			setTarget(facing, 0)
-			setPlanar(facing, 0)
-		else
-			setTarget(facing, PRONE_PITCH)
+		-- Lying: no crawl, only the dive momentum sliding out. Standing: standUpFromProne already
+		-- set the root upright and handed it to the Humanoid.
+		if not machine.standing then
+			setTarget(actionDir, PRONE_PITCH)
 			momentum = math.max(0, momentum - PRONE_DRAG * dt)
-			local move = h.MoveDirection
-			local vx = move.X * Config.prone.crawl + actionDir.X * momentum
-			local vz = move.Z * Config.prone.crawl + actionDir.Z * momentum
-			local current = rig
-			if current then
-				current.velocity.PlaneVelocity = Vector2.new(vx, vz)
-			end
+			setPlanar(actionDir, momentum)
 		end
 	elseif name == "Roll" then
 		local t = math.clamp(machine.timer / Config.roll.duration, 0, 1)
@@ -830,6 +884,8 @@ local function onPreSimulation(dt: number)
 		local to = string.match(event, "^enter:(%a+)$")
 		if event == "wallJump" then
 			wallJump = true
+		elseif event == "standUp" then
+			standUpFromProne()
 		elseif from then
 			exiting = from
 		elseif to then

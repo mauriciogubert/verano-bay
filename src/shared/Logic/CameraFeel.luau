@@ -1,6 +1,6 @@
 --!strict
--- Pure maths for the on-foot camera feel: damping, roll, field of view, zoom distance and shot kick. Numbers only
--- (no Roblox datatypes), so Lune can test it. Yaw rate is positive when the camera turns left.
+-- Pure maths for the on-foot camera feel: damping, springs, roll, field of view, zoom distance and shot kick.
+-- Numbers only (no Roblox datatypes), so Lune can test it. Yaw rate is positive when the camera turns left.
 
 local Config = require("../Config/Camera")
 
@@ -94,14 +94,17 @@ function CameraFeel.fovTarget(state: string, speed: number, aiming: boolean, sco
 	return c.baseFov
 end
 
--- Which camera distance applies (a key of Config.zoom). Hip fire does not change it.
-function CameraFeel.zoomKey(state: string, verticalSpeed: number, aiming: boolean): string
-	if state == "Dive" then
-		return "Dive"
-	end
-	if state == "Vault" then
-		return "Climb"
-	end
+-- Which camera distance applies (a key of Config.zoom). Hip fire does not change it. `previousKey` is the distance
+-- in use: a roll keeps it, so a roll from a walk stays close and one out of a sprint does not pump in and out.
+-- `backward` is true while the body travels against the camera's look: a backward sprint keeps the normal distance.
+-- Dive and Vault use Normal (the reference does not pull back for them).
+function CameraFeel.zoomKey(
+	state: string,
+	verticalSpeed: number,
+	aiming: boolean,
+	previousKey: string?,
+	backward: boolean?
+): string
 	if state == "WallRun" then
 		return "WallRun"
 	end
@@ -111,7 +114,13 @@ function CameraFeel.zoomKey(state: string, verticalSpeed: number, aiming: boolea
 	if aiming then
 		return "Aim"
 	end
-	if state == "Sprint" or state == "Roll" then
+	if state == "Roll" then
+		return previousKey or "Normal"
+	end
+	if state == "Crouch" then
+		return "Crouch"
+	end
+	if state == "Sprint" and backward ~= true then
 		return "Sprint"
 	end
 	return "Normal"
@@ -122,17 +131,39 @@ function CameraFeel.zoomDistance(key: string): number
 	return stop.distance
 end
 
--- Time constant of the ease from distance `fromKey` to distance `toKey`: the enter time of the new distance, or
--- the leave time of the old one when going back to normal.
-function CameraFeel.zoomTau(fromKey: string, toKey: string): number
+-- Seconds the change from distance `fromKey` to distance `toKey` takes (95% of the way): the enter time of the new
+-- distance, or the leave time of the old one when going back to normal. 0 when neither has one.
+function CameraFeel.zoomSettle(fromKey: string, toKey: string): number
 	local to = Config.zoom[toKey]
 	local enter = if to then to.enter else nil
 	if enter then
-		return enter / Config.zoomSettle
+		return enter
 	end
 	local from = Config.zoom[fromKey]
 	local leave = if from then from.leave else nil
-	return (leave or 0) / Config.zoomSettle
+	return leave or 0
+end
+
+-- The same change as a first-order time constant (zoomSettle / Config.zoomSettle).
+function CameraFeel.zoomTau(fromKey: string, toKey: string): number
+	return CameraFeel.zoomSettle(fromKey, toKey) / Config.zoomSettle
+end
+
+-- A critically damped spring covers 95% of a step at omega * t = 4.74.
+local SPRING_95 = 4.74
+
+-- One step of a critically damped spring from `x` (moving at `v` per second) toward `target`. It covers 95% of a
+-- step change in `settle` seconds, never overshoots a step and, unlike `damp`, starts from the current velocity, so
+-- a change of target never jumps. Returns the new position and velocity; a settle of 0 or less jumps there.
+function CameraFeel.spring(x: number, v: number, target: number, dt: number, settle: number): (number, number)
+	if settle <= 0 then
+		return target, 0
+	end
+	local omega = SPRING_95 / settle
+	local e = x - target
+	local j = v + e * omega
+	local decay = math.exp(-omega * dt)
+	return target + (e + j * dt) * decay, (v - j * omega * dt) * decay
 end
 
 -- Pitch kick in degrees for one shot.

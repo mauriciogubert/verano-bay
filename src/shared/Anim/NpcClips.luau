@@ -6,9 +6,11 @@
 -- blend over an idle cleanly. DriveIdle and SitIdle are ADDITIVE: small offsets on top of the seated
 -- C0 pose the server keeps (NpcRig "sit").
 -- Gaits follow the player's (docs/plans/reference-video-2.md section 1): walks upright with the arms swinging
--- +-30 and no spread on a cycle near 1.05 s; runs are the player's sprint (arms +100 / -75, spread 15, a
--- 0.55 s cycle); an armed runner (Chase) holds the pistol forward the way the player's pistol sprint does.
--- Pure: no Instances, so Lune can test it.
+-- +-30 and no spread on a cycle near 1.05 s; runs are the player's sprint (arms +130 / -50, spread 15 forward and
+-- 30 at the back peak, the torso twisting with the arms, a 0.55 s cycle); an armed runner (Chase) holds the
+-- pistol forward the way the player's pistol sprint does.
+-- Every key uses the "cubic" ease (Sampler: a spline through the neighbouring keys), so limbs sweep through the
+-- keys instead of stopping at each one. Pure: no Instances, so Lune can test it.
 
 local Rig6 = require("./Rig6")
 local Stance = require("./Stance")
@@ -25,7 +27,7 @@ local WALK_CYCLE = 1.05
 local RUN_CYCLE = 0.55
 
 local function key(t: number, pose: Pose): Key
-	return { t = t, ease = "sine", pose = pose }
+	return { t = t, ease = "cubic", pose = pose }
 end
 
 local function ang(pitch: number?, roll: number?, yaw: number?): Rig6.Angles
@@ -47,6 +49,7 @@ type Gait = {
 	armFwd: number,
 	armBack: number,
 	armRoll: number,
+	armRollBack: number?, -- extra spread at the back peak, scaled by how far back the arm is (0 when left out)
 	hold: boolean?, -- the right arm holds the pistol forward (Stance.PISTOL_SPRINT) instead of swinging
 	rootPitch: number,
 	yawAmp: number,
@@ -56,12 +59,15 @@ type Gait = {
 	neckPitch: number,
 }
 
-local ARM_LAG = 0.06 -- cycles: the arms trail their legs
-
 -- One walk or run cycle: 9 keys at i / 8 (contact, down, passing, up, then the mirror), last = first.
--- Arms swing opposite their own-side leg. With `hold` the right arm holds the pistol forward, pumping with the
+-- Arms swing opposite their own-side leg with no lag, so their extremes land on keys 0 and 4 (a lag would put
+-- them between keys and clip the swing). With `hold` the right arm holds the pistol forward, pumping with the
 -- stride, and only the left arm swings.
 local function gait(g: Gait): Clip
+	local rollBack = g.armRollBack or 0
+	local function armRoll(w: number): number -- w: 0 with the arm forward, 1 with it back
+		return g.armRoll + rollBack * w
+	end
 	local keys: { Key } = {}
 	for i = 0, 8 do
 		local n = i % 8 -- key 8 repeats key 0
@@ -90,9 +96,9 @@ local function gait(g: Gait): Clip
 		local leftLeg = if sign > 0 then trail else lead
 		local rootYaw = yaw * sign
 		local phase = n / 8
-		local w = (1 - math.cos(2 * math.pi * (phase - ARM_LAG))) / 2 -- 0 at the right leg's contact + lag
+		local w = (1 - math.cos(2 * math.pi * phase)) / 2 -- 0 at the right leg's contact: the right arm back
 		local rightArm = g.armBack + (g.armFwd - g.armBack) * w
-		local rightRoll = g.armRoll
+		local rightRoll = armRoll(1 - w)
 		if g.hold == true then
 			local held = Stance.PISTOL_SPRINT
 			rightArm = held.pitch + held.pump * (2 * w - 1)
@@ -103,7 +109,7 @@ local function gait(g: Gait): Clip
 			root = { pitch = g.rootPitch, roll = roll * sign, yaw = rootYaw, pos = up(bob) },
 			neck = ang(g.neckPitch, 0, -0.6 * rootYaw),
 			rightArm = ang(rightArm, rightRoll, 0),
-			leftArm = ang(leftArm, g.armRoll, 0),
+			leftArm = ang(leftArm, armRoll(w), 0),
 			rightLeg = ang(rightLeg, 0, 0),
 			leftLeg = ang(leftLeg, 0, 0),
 		})
@@ -164,7 +170,8 @@ clips.Slouch = gait({
 })
 
 -- Runs: the player's sprint. The torso leans 13 here and the travel lean (Lean.luau) adds about 5 at run speed,
--- about 18 in all; the neck gives the clip's lean back so the head looks ahead.
+-- about 18 in all; the neck gives the clip's lean back so the head looks ahead. A negative yawAmp twists the
+-- torso with the arms (the back-swinging arm's shoulder comes back), as the player's run does.
 local RUN_LEAN = 13
 local function run(stride: number, hold: boolean): Clip
 	return gait({
@@ -173,13 +180,14 @@ local function run(stride: number, hold: boolean): Clip
 		legBack = -60,
 		kick = -65, -- the back leg follows through nearly flat behind the body, as the player's run does
 		legPass = -10,
-		armFwd = 100,
-		armBack = -75,
+		armFwd = 130,
+		armBack = -50,
 		armRoll = 15,
+		armRollBack = 15,
 		hold = hold,
 		rootPitch = RUN_LEAN,
-		yawAmp = 15,
-		rollAmp = 7,
+		yawAmp = -20,
+		rollAmp = 3,
 		bobDown = 0.12,
 		bobUp = 0.12,
 		neckPitch = RUN_LEAN,
@@ -188,18 +196,19 @@ end
 clips.Jog = run(RUN_SPEED * RUN_CYCLE, false)
 -- Officers and armed NPCs run at their own speed with the pistol held forward.
 clips.Chase = run(OFFICER_RUN_SPEED * RUN_CYCLE, true)
--- Panic: the sprint with a deeper lean and more shoulder swing.
+-- Panic: the sprint with a deeper lean and more shoulder swing and side rock.
 clips.Flee = gait({
 	stride = RUN_SPEED * RUN_CYCLE,
 	legFwd = 48,
 	legBack = -60,
 	kick = -65,
 	legPass = -12,
-	armFwd = 100,
-	armBack = -75,
+	armFwd = 130,
+	armBack = -50,
 	armRoll = 15,
+	armRollBack = 15,
 	rootPitch = 16,
-	yawAmp = 18,
+	yawAmp = -18,
 	rollAmp = 8,
 	bobDown = 0.14,
 	bobUp = 0.13,

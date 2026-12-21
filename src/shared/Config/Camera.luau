@@ -18,17 +18,20 @@ local Camera = {
 	aimFovScale = 0.88, -- aiming multiplies the base field of view by this
 	fovSpeed = 9, -- per second; the field of view eases by min(1, dt * fovSpeed). A scope's steps come from the weapon
 
-	-- Camera distances by situation (see CameraFeel.zoomKey for which one applies).
+	-- Camera distances by situation (see CameraFeel.zoomKey for which one applies). A roll keeps the distance it
+	-- started with. The reference never pulls back in a dive or a mantle, so those use Normal.
 	zoom = {
-		Normal = { distance = 3.6 }, -- walk, crouch, slide, prone, sidestep and any state not listed
-		Sprint = { distance = 5.0, enter = 0.15, leave = 0.35 }, -- sprint and roll
-		Aim = { distance = 1.9, enter = 0.25, leave = 0.3 },
-		Dive = { distance = 6.0, enter = 0.25, leave = 0.6 },
-		WallRun = { distance = 3.0, enter = 0.2, leave = 0.3 },
-		Climb = { distance = 4.5, enter = 0.2, leave = 0.35 }, -- Vault (and the mantle), or falling fast
+		Normal = { distance = 5.2 }, -- walk, slide, dive, prone, vault, sidestep, backward sprint, any state not listed
+		Sprint = { distance = 6.2, enter = 0.15, leave = 0.35 }, -- forward sprint: about 0.78x the idle size
+		Aim = { distance = 3.7, enter = 0.25, leave = 0.35 }, -- with the aim FOV the head grows 1.65x in place
+		Crouch = { distance = 3.7, enter = 0.15, leave = 0.2 }, -- crouch and crouch-walk: the camera comes in
+		WallRun = { distance = 4.1, enter = 0.2, leave = 0.3 },
+		Climb = { distance = 6.5, enter = 0.2, leave = 0.6 }, -- falling fast; the catch-up after a drop takes 0.6 s
 	} :: { [string]: ZoomStop },
-	zoomSettle = 3, -- an enter or leave time is this many time constants (3: 95% of the way there)
-	climbFallSpeed = 30, -- studs/s
+	-- The distance moves on a critically damped spring that covers 95% of the change in the enter (or leave) time.
+	-- zoomSettle is that time in first-order time constants (3: 95%), for CameraFeel.zoomTau.
+	zoomSettle = 3,
+	climbFallSpeed = 60, -- studs/s; a plain or sprint jump lands at about 53, so only real drops pull back
 
 	-- Horizon roll: every term is 0 (the reference never rolls the horizon). The code path stays for tuning.
 	rollPerYawRate = 0, -- degrees of roll per degree/second of camera yaw rate
@@ -42,8 +45,10 @@ local Camera = {
 	rollMax = 28,
 	rollTau = 0.11,
 
-	lagTau = 0.07,
-	lagMax = 2.2, -- studs the camera may trail the body
+	-- Lag: the reference keeps the walk size within 5% and follows a jump's height almost exactly.
+	lagTau = 0.02, -- seconds, X and Z
+	lagTauY = 0.015, -- seconds, Y (a first-order lag leaves g * tau^2 at a jump's apex)
+	lagMax = 0.6, -- studs the camera may trail the body
 	lagResetDistance = 12, -- studs; a bigger gap means a teleport
 
 	kickPerRecoilDeg = 1.0,
@@ -65,9 +70,10 @@ local Camera = {
 		nearIntensity = 0.12,
 	},
 
-	-- Body facing (read by WeaponController).
-	bodyYawTau = 0.07,
-	bodyYawMaxLag = 40,
+	-- Body facing (read by WeaponController): a critically damped spring that covers 95% of a turn in these times.
+	bodyYawSettle = 0.32, -- facing the travel direction (or the camera while standing still)
+	bodyYawAimSettle = 0.18, -- facing the camera (aiming, firing, a grenade in hand, a sidestep)
+	bodyYawMaxLag = 120, -- degrees; a safety clamp only, a turn never reaches it
 }
 
 return Camera

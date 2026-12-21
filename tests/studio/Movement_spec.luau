@@ -180,6 +180,23 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(held.name, "Roll", "key held")
 			expect.eq(held.diveCooldown, 0, "landing in Roll starts no cooldown")
 		end,
+		["a Dive that lands after flopBefore lands on its feet"] = function()
+			local late = Config.dive.flopBefore + 0.01
+			local walk = stateIn("Dive")
+			local events = step(walk, input(), sensors(), late)
+			expect.eq(walk.name, "Walk", "no sprint held")
+			expect.deepEq(events, { "exit:Dive", "enter:Walk" })
+			expect.falsy(walk.autoStand, "nothing to get up from")
+			local sprint = stateIn("Dive")
+			step(sprint, input(sprinting), sensors(), late)
+			expect.eq(sprint.name, "Sprint", "sprint held")
+			local held = stateIn("Dive")
+			step(held, input({ diveHeld = true }), sensors(), late)
+			expect.eq(held.name, "Roll", "key held still rolls")
+			local quick = stateIn("Dive")
+			step(quick, input(sprinting), sensors(), Config.dive.flopBefore - 0.01)
+			expect.eq(quick.name, "Prone", "an early landing flops even when sprinting")
+		end,
 		["a dive landing in Prone gets up by itself after landStand"] = function()
 			local s = stateIn("Dive")
 			step(s, input(), sensors(), Config.dive.minAirTime + 0.01)
@@ -326,14 +343,25 @@ return function(Shared: Instance): { [string]: () -> () }
 			step(early, input({ jumpPressed = true }), ledge, 0.03)
 			expect.eq(early.name, "Vault", "grabAfter passed")
 		end,
-		["a ledge climb lasts mantleTime (0.9 s)"] = function()
-			expect.truthy(math.abs(Movement.vaultDuration() - 0.9) < 1e-6, "0.9 s")
+		["a ledge climb lasts mantleTime (0.7 s)"] = function()
+			expect.truthy(math.abs(Movement.vaultDuration() - 0.7) < 1e-6, "0.7 s")
 			local s = stateIn("Vault")
 			step(s, input(), sensors(), Config.vault.mantleTime - 0.05)
 			expect.eq(s.name, "Vault", "still climbing")
 			local events = step(s, input(), sensors(), 0.06)
 			expect.eq(s.name, "Walk")
 			expect.deepEq(events, { "exit:Vault", "enter:Walk" })
+		end,
+		["a move key held ends the ledge climb at moveAfter"] = function()
+			local s = stateIn("Vault")
+			step(s, input({ moving = true }), sensors(), Config.vault.moveAfter - 0.05)
+			expect.eq(s.name, "Vault", "still pulling up")
+			local events = step(s, input({ moving = true }), sensors(), 0.06)
+			expect.eq(s.name, "Walk")
+			expect.deepEq(events, { "exit:Vault", "enter:Walk" })
+			local still = stateIn("Vault")
+			step(still, input(), sensors(), Config.vault.moveAfter + 0.01)
+			expect.eq(still.name, "Vault", "no move key: the whole climb")
 		end,
 		["a sprint jump beside a wall starts a wall run"] = function()
 			for _, side in { 1, -1 } do
@@ -511,6 +539,20 @@ return function(Shared: Instance): { [string]: () -> () }
 			step(s, input(), sensors(), 0.06)
 			expect.eq(s.name, "Walk")
 		end,
+		["a Roll with sprint held ends straight in Sprint"] = function()
+			local s = stateIn("Roll")
+			local events = step(s, input(sprinting), sensors(), Config.roll.duration + 0.01)
+			expect.eq(s.name, "Sprint")
+			expect.deepEq(events, { "exit:Roll", "enter:Sprint" })
+			local air = stateIn("Roll")
+			step(air, input(sprinting), sensors({ grounded = false }), Config.roll.duration + 0.01)
+			expect.eq(air.name, "Walk", "Sprint still needs the ground to start")
+		end,
+		["the roll lasts 0.6 s and is ready 1.5 s after it starts; a dive keeps 0.35 s"] = function()
+			expect.truthy(math.abs(Config.roll.duration - 0.6) < 1e-6, "matches the Roll clip length")
+			expect.truthy(math.abs(Config.roll.duration + Config.roll.cooldown - 1.5) < 1e-6, "ready at 1.5 s")
+			expect.truthy(math.abs(Config.dive.cooldown - 0.35) < 1e-6, "dive cooldown")
+		end,
 		["the dive key on the ground rolls from Walk, Sprint and Crouch"] = function()
 			for _, name in { "Walk", "Sprint", "Crouch" } do
 				local s = stateIn(name)
@@ -568,7 +610,7 @@ return function(Shared: Instance): { [string]: () -> () }
 			local s = stateIn("Dive")
 			step(s, input(), sensors(), Config.dive.minAirTime + 0.01)
 			expect.eq(s.name, "Prone")
-			expect.eq(s.diveCooldown, Config.roll.cooldown)
+			expect.eq(s.diveCooldown, Config.dive.cooldown)
 		end,
 		["the dive cooldown counts down while blocked"] = function()
 			local s = Movement.newState()

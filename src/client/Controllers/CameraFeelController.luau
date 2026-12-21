@@ -1,9 +1,9 @@
 --!strict
 -- CameraFeelController (docs/plans/reference-video-2.md section 3): the on-foot camera feel. Owns the field of
--- view (aim, sniper scope steps) and the zoom distance on foot (sprint pull-back, aim push-in, dive, wall run, climb,
--- each with its own in and out time), and bends the default camera's CFrame once a frame: a camera that trails the
--- body and a kick per shot that settles back. Horizon roll and blur are tuned to 0 but keep their code paths; a soft
--- depth of field sits under the other post effects.
+-- view (aim, sniper scope steps) and the zoom distance on foot (sprint pull-back, aim and crouch push-in, wall run,
+-- fast fall, each with its own in and out time), and bends the default camera's CFrame once a frame: a camera that
+-- trails the body and a kick per shot that settles back. Horizon roll and blur are tuned to 0 but keep their code
+-- paths; a soft depth of field sits under the other post effects.
 -- Reads Player attributes: LocalMove, Aiming, Scoped, ScopeStep, ShoulderSide, LocalShotAt, Downed. Idle while
 -- seated, downed, dead or when another controller owns the camera (CameraType not Custom).
 
@@ -22,6 +22,8 @@ local STEP_NAME = "VeranoCameraFeel"
 local YAW_RATE_TAU = 0.05
 local BLUR_TAU = 0.08
 local MIN_DT = 1 / 240
+local MIN_ZOOM_SETTLE = 0.05 -- seconds; a change with no enter or leave time still eases over a few frames
+local BACKWARD_FRACTION = 0.3 -- a sprint is backward when its speed along the camera's look is below -this x speed
 
 local CameraFeelController = {}
 
@@ -32,8 +34,9 @@ local active = false
 local savedZoomMin = 0.5
 local savedZoomMax = 128
 local zoom = CameraFeel.zoomDistance("Normal")
+local zoomVel = 0 -- studs/s of the zoom spring
 local zoomKey = "Normal" -- the distance being eased to
-local zoomTau = 0 -- its time constant, fixed when the change of distance starts
+local zoomSettle = 0 -- seconds the change takes, fixed when the change of distance starts
 local roll = 0
 local yawRate = 0
 local lastYaw = 0
@@ -101,7 +104,8 @@ local function deactivate()
 	haveYaw = false
 	lastShotAt = nil
 	zoomKey = "Normal"
-	zoomTau = 0
+	zoomSettle = 0
+	zoomVel = 0
 	roll = 0
 	yawRate = 0
 	kickPitch = 0
@@ -159,8 +163,9 @@ local function step(dt: number)
 		savedZoomMin = player.CameraMinZoomDistance
 		savedZoomMax = player.CameraMaxZoomDistance
 		zoom = CameraFeel.zoomDistance("Normal")
+		zoomVel = 0
 		zoomKey = "Normal"
-		zoomTau = 0
+		zoomSettle = 0
 		smoothed = root.Position
 		local shot = player:GetAttribute("LocalShotAt")
 		lastShotAt = if type(shot) == "number" then shot else nil
@@ -205,24 +210,29 @@ local function step(dt: number)
 	local fov = CameraFeel.fovTarget(state, speed, aiming, scopeFov)
 	camera.FieldOfView += (fov - camera.FieldOfView) * math.min(1, dt * Config.fovSpeed)
 
-	-- (d) Zoom distance. A change of distance eases with the enter time of the new one (or the leave time of the
-	-- old one, going back to normal), fixed when the change starts. Hip fire does not push in.
-	local key = CameraFeel.zoomKey(state, velocity.Y, aiming)
+	-- (d) Zoom distance. A change of distance settles in the enter time of the new one (or the leave time of the
+	-- old one, going back to normal), fixed when the change starts. It moves on a critically damped spring: a
+	-- first-order ease would jump 28% of a sprint pull-back in the first frame. Hip fire does not push in. A sprint
+	-- whose travel points against the camera's look keeps the normal distance.
+	local lookFlat = Vector3.new(look.X, 0, look.Z)
+	local backward = lookFlat.Magnitude > 1e-3 and velocity:Dot(lookFlat.Unit) < -BACKWARD_FRACTION * speed
+	local key = CameraFeel.zoomKey(state, velocity.Y, aiming, zoomKey, backward)
 	if key ~= zoomKey then
-		zoomTau = CameraFeel.zoomTau(zoomKey, key)
+		zoomSettle = CameraFeel.zoomSettle(zoomKey, key)
 		zoomKey = key
 	end
-	zoom = CameraFeel.damp(zoom, CameraFeel.zoomDistance(key), dt, zoomTau)
+	local settle = math.max(zoomSettle, MIN_ZOOM_SETTLE)
+	zoom, zoomVel = CameraFeel.spring(zoom, zoomVel, CameraFeel.zoomDistance(key), dt, settle)
 	writeZoom(zoom)
 
 	-- (e) Roll. Every roll number is 0 today; the state leans would mirror with the camera shoulder.
 	roll = CameraFeel.damp(roll, CameraFeel.rollTarget(yawRate, strafe, state, velocity.Y, side), dt, Config.rollTau)
 
-	-- (f) Lag: the camera trails a smoothed copy of the body position.
+	-- (f) Lag: the camera trails a smoothed copy of the body position, a little less in height (lagTauY).
 	local rootPos = root.Position
 	smoothed = Vector3.new(
 		CameraFeel.damp(smoothed.X, rootPos.X, dt, Config.lagTau),
-		CameraFeel.damp(smoothed.Y, rootPos.Y, dt, Config.lagTau),
+		CameraFeel.damp(smoothed.Y, rootPos.Y, dt, Config.lagTauY),
 		CameraFeel.damp(smoothed.Z, rootPos.Z, dt, Config.lagTau)
 	)
 	local gap = smoothed - rootPos

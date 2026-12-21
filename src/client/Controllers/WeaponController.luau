@@ -11,15 +11,18 @@
 --   offset inside the ring; pellet guns add their pellet cone on top.
 --   Scope (class "sniper"): aiming shows a full-screen scope; the mouse wheel steps through def.scope.
 --   Shoulder: Q pressed twice (or DPadRight) swaps the camera shoulder, in the always-on InputContext "Camera".
---   On foot, armed or not, the camera sits over the shoulder with the mouse locked, and the body faces the camera
---   (aiming, firing, a grenade in hand, a sidestep, standing still) or its travel (see Aim.facingYaw). The barrel
---   still springs toward the centre ray's hit point, with sway and recoil, for the arm pose only.
+--   On foot, armed or not, the camera sits over the shoulder (in camera space, see writeOffset) with the mouse
+--   locked, and the body turns on a spring to face the camera (aiming, firing, a grenade in hand, a sidestep,
+--   standing still) or its travel (see Aim.facingYaw). The barrel still springs toward the centre ray's hit point,
+--   with sway and recoil, for the arm pose only.
 --   Touch: the target gets a 6 degree aim assist. Mouse and gamepad: no assist.
 -- Player attributes written here (client only): LocalAimPitch (barrel pitch, radians), LocalAimYaw (barrel yaw
 -- minus camera yaw, radians), Aiming and Scoped (booleans), ScopeStep (1-based index into def.scope while scoped),
--- ShoulderSide (1 right shoulder, -1 left), LocalShotAt (os.clock of the last shot) and LocalPumpAt (os.clock
--- when a shotgun pump starts), read by AnimController and CameraFeelController.
--- CameraFeelController owns the camera FieldOfView and the zoom distance.
+-- ShoulderSide (1 right shoulder, -1 left), LocalShotAt (os.clock of the last shot), LocalPumpAt (os.clock
+-- when a shotgun pump starts) and LocalFaceYaw (the yaw the body is turning to, radians, Roblox yaw; nil while the
+-- body is not turned here), read by AnimController and CameraFeelController.
+-- CameraFeelController owns the camera FieldOfView and the zoom distance. The shoulder offset is kept in camera
+-- space and written as Humanoid.CameraOffset just before the camera module runs, so it does not turn with the body.
 
 local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
@@ -81,6 +84,12 @@ local SCOPE_DOT_COLOR = Color3.fromRGB(230, 30, 30)
 local AMMO_FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Light)
 -- MovementController's AlignOrientation owns the body in these states.
 local BODY_OWNED: { [string]: boolean } = { Slide = true, Dive = true, Prone = true, Vault = true, WallRun = true }
+-- Leaving these lying states the camera height snaps back (offsetLeaveLowSeconds): the reference takes 0.1 s.
+local FAST_LEAVE: { [string]: boolean } = { Slide = true, Prone = true }
+local HEAD_HEIGHT = 1.5 -- studs: the camera module's focus height over an R6 root, added in the root's frame
+local OFFSET_STEP = "VeranoCameraOffset"
+local BODY_YAW_MAX_RATE = 720 -- degrees/s the body-yaw spring may turn at
+local FACE_YAW_DELTA = 0.01 -- radians LocalFaceYaw has to move before it is written again
 
 type Target = { humanoid: Humanoid, before: number, isPlayer: boolean, at: number }
 
@@ -106,6 +115,17 @@ local spring: Aim.Spring? = nil
 local recoil = Aim.newRecoil()
 local swayAmp = 0
 local bodyYaw: number? = nil -- the eased facing of the body, radians; nil while the body is not ours
+local bodyYawVel = 0 -- rad/s of the body-yaw spring (the rate of the body's lag behind its target)
+local lastFaceYaw: number? = nil -- LocalFaceYaw as last written
+-- The shoulder camera offset in camera space, eased in update() and written by writeOffset().
+local camX = 0 -- studs right of the view (the shoulder)
+local camY = 0 -- studs up (world up) from the camera module's head height
+local camZ = 0 -- studs back along the view
+local camXTau = Config.aim.shoulderSwapTau -- fixed when the X target changes: an aim change or a shoulder swap
+local camYTau = Config.aim.offsetEaseSeconds -- fixed when the move state changes
+local camAimed = false
+local camSide = 1
+local camMove = "Walk"
 local lastYawAttr = 0
 local lastScoped = false
 local lastAimSent = 0
@@ -442,6 +462,22 @@ local function releaseGun()
 	scope.Visible = false
 end
 
+-- LocalFaceYaw: the yaw the body is turning to, written when it moves by more than FACE_YAW_DELTA (nil clears it).
+local function setFaceYaw(yaw: number?)
+	if yaw == nil then
+		if lastFaceYaw ~= nil then
+			lastFaceYaw = nil
+			player:SetAttribute("LocalFaceYaw", nil)
+		end
+		return
+	end
+	local last = lastFaceYaw
+	if last == nil or math.abs(Aim.angleDiff(last, yaw)) > FACE_YAW_DELTA then
+		lastFaceYaw = yaw
+		player:SetAttribute("LocalFaceYaw", yaw)
+	end
+end
+
 -- Puts the camera, mouse, rotation and aim attributes back the way they were (seated, downed, dead).
 local function releaseCamera()
 	releaseGun()
@@ -455,7 +491,10 @@ local function releaseCamera()
 		humanoid.CameraOffset = Vector3.zero
 		humanoid.AutoRotate = prevAutoRotate
 	end
+	camX, camY, camZ = 0, 0, 0
 	bodyYaw = nil
+	bodyYawVel = 0
+	setFaceYaw(nil)
 	if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 	end
@@ -530,16 +569,28 @@ local function update(dt: number)
 		layoutHud(viewport)
 	end
 
-	-- Camera. X follows the (aim) offset mirrored to the ShoulderSide; Y eases to the low-body height (a Prone
-	-- camera sits low).
-	local offset = if aiming and armed then cfg.aimOffset else cfg.offset
+	-- Camera offset, eased in camera space (writeOffset turns it into Humanoid.CameraOffset). X follows the (aim)
+	-- offset mirrored to the ShoulderSide: an aim change eases with aimOffsetTau so X lands with the zoom, a swap
+	-- with shoulderSwapTau. Y eases to the low-body height in world studs (offsetLeaveLowSeconds coming up out of
+	-- a slide or prone).
+	local useAim = aiming and armed
+	local offset = if useAim then cfg.aimOffset else cfg.offset
+	if useAim ~= camAimed then
+		camAimed = useAim
+		camXTau = cfg.aimOffsetTau
+	end
+	if shoulderSide ~= camSide then
+		camSide = shoulderSide
+		camXTau = cfg.shoulderSwapTau
+	end
+	if move ~= camMove then
+		camYTau = if FAST_LEAVE[camMove] then cfg.offsetLeaveLowSeconds else cfg.offsetEaseSeconds
+		camMove = move
+	end
 	local lowY: number? = (cfg.lowOffsetY :: any)[move]
-	local current = humanoid.CameraOffset
-	local easeY = 1 - math.exp(-dt / cfg.offsetEaseSeconds)
-	local nextX = CameraFeel.damp(current.X, offset.x * shoulderSide, dt, cfg.shoulderSwapTau)
-	local nextY = current.Y + ((lowY or offset.y) - current.Y) * easeY
-	local nextZ = current.Z + (offset.z - current.Z) * math.min(1, dt * OFFSET_SPEED)
-	humanoid.CameraOffset = Vector3.new(nextX, nextY, nextZ)
+	camX = CameraFeel.damp(camX, offset.x * shoulderSide, dt, camXTau)
+	camY = CameraFeel.damp(camY, lowY or offset.y, dt, camYTau)
+	camZ += (offset.z - camZ) * math.min(1, dt * OFFSET_SPEED)
 	if isMouse() and UserInputService:GetFocusedTextBox() == nil and not GuiService.MenuIsOpen and not panelOpen() then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 		UserInputService.MouseIconEnabled = false
@@ -551,8 +602,11 @@ local function update(dt: number)
 	end
 
 	-- Body facing: the camera yaw while aiming, firing, holding a grenade or sidestepping, and standing still;
-	-- otherwise the travel direction (back-pedalling faces the camera). It eases (bodyYawTau) and never lags more
-	-- than bodyYawMaxLag behind. MovementController's AlignOrientation owns the body in BODY_OWNED states.
+	-- otherwise the travel direction (back-pedalling faces the camera). The body's lag behind that target rides a
+	-- critically damped spring (bodyYawSettle, bodyYawAimSettle facing the camera), so a 90 degree turn takes
+	-- 0.2-0.3 s with no jump on its first frame. LocalFaceYaw tells AnimController the target, so a body still
+	-- turning does not flip the walk to a strafe. MovementController's AlignOrientation owns the body in BODY_OWNED
+	-- states.
 	humanoid.AutoRotate = false
 	if not BODY_OWNED[move] and not humanoid.PlatformStand then
 		local look = camera.CFrame.LookVector
@@ -563,16 +617,22 @@ local function update(dt: number)
 		local targetYaw = Aim.facingYaw(camYaw, travelYaw, faceCamera)
 		local forward = root.CFrame.LookVector
 		local rootYaw = math.atan2(-forward.X, -forward.Z)
-		local lag = Aim.angleDiff(bodyYaw or rootYaw, targetYaw) -- positive: the body is right of the target
+		local lag = Aim.angleDiff(targetYaw, bodyYaw or rootYaw) -- body minus target, wrapped
+		local settle = if faceCamera then CameraConfig.bodyYawAimSettle else CameraConfig.bodyYawSettle
+		local nextLag, lagVel = CameraFeel.spring(lag, bodyYawVel, 0, dt, settle)
+		local maxRate = math.rad(BODY_YAW_MAX_RATE)
+		bodyYawVel = math.clamp(lagVel, -maxRate, maxRate)
 		local maxLag = math.rad(CameraConfig.bodyYawMaxLag)
-		lag = math.clamp(CameraFeel.damp(lag, 0, dt, CameraConfig.bodyYawTau), -maxLag, maxLag)
-		local nextYaw = targetYaw - lag
+		local nextYaw = targetYaw + math.clamp(nextLag, -maxLag, maxLag) -- the clamp is a safety net only
 		bodyYaw = nextYaw
 		if math.abs(Aim.angleDiff(rootYaw, nextYaw)) > 0.005 then
 			root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, nextYaw, 0)
 		end
+		setFaceYaw(targetYaw)
 	else
 		bodyYaw = nil
+		bodyYawVel = 0
+		setFaceYaw(nil)
 	end
 
 	if not armed or tool == nil or d == nil then
@@ -648,6 +708,31 @@ local function update(dt: number)
 	end
 	scope.GroupTransparency = 1 - scopeAlpha
 	scope.Visible = hudShown and scopeAlpha > 0
+end
+
+-- Bound just before the camera module (RenderPriority.Camera - 1). The camera module puts its focus at
+-- root.Position + root.CFrame:VectorToWorldSpace((0, HEAD_HEIGHT, 0) + CameraOffset), so an offset written in the
+-- root's frame turns with the body: a body turned 90 degrees would put the shoulder offset along the view line and
+-- the character in mid-screen, and a slide's tilted root would drop the camera to the floor. This writes the eased
+-- camera-space offset so the focus is root.Position + (flat camera right * camX + up * (HEAD_HEIGHT + camY) +
+-- flat camera back * camZ) for any body yaw or pitch. Last frame's camera yaw costs at most a few degrees in the
+-- fastest pans.
+local function writeOffset(_dt: number)
+	local humanoid = camHumanoid
+	local camera = Workspace.CurrentCamera
+	if not camActive or humanoid == nil or camera == nil then
+		return
+	end
+	local root = humanoid.RootPart
+	local right = camera.CFrame.RightVector
+	local flat = Vector3.new(right.X, 0, right.Z)
+	if root == nil or flat.Magnitude < 1e-3 then
+		return
+	end
+	flat = flat.Unit
+	local back = Vector3.new(-flat.Z, 0, flat.X) -- right x up
+	local world = flat * camX + Vector3.yAxis * (HEAD_HEIGHT + camY) + back * camZ
+	humanoid.CameraOffset = root.CFrame:VectorToObjectSpace(world) - Vector3.new(0, HEAD_HEIGHT, 0)
 end
 
 local function reload()
@@ -749,7 +834,7 @@ local function shoot()
 		end)
 	end
 
-	Muzzle.flash(muzzle, from)
+	Muzzle.flash(muzzle, from, d.class)
 	local dirs = if d.pellets > 1 then Logic.spread(dir, d.pellets, d.spreadDeg, rng) else { dir }
 	for _, pellet in dirs do
 		local result = Workspace:Raycast(netFrom, pellet * d.range, params)
@@ -1230,6 +1315,7 @@ function WeaponController:Start()
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshHud)
 	UserInputService.InputChanged:Connect(onWheel)
 
+	RunService:BindToRenderStep(OFFSET_STEP, Enum.RenderPriority.Camera.Value - 1, writeOffset)
 	RunService.RenderStepped:Connect(function(dt: number)
 		update(dt)
 		watchTargets(os.clock())

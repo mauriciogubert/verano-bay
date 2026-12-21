@@ -3,33 +3,39 @@
 -- keyframe clips on every nearby character with our own clip player, written as Motor6D Transforms in
 -- RunService.PreSimulation (never C0/C1; the one exception is the held gun's RightGrip weld, see writeGrip).
 --   Base layer:  one clip chosen from the move state, horizontal speed, the direction of travel in the body's
---                frame and the air state, crossfaded with per-clip times (FADE_IN / FADE_OUT).
---                Walk, Run, WalkBack, Strafe*, CrouchWalk and Crawl advance by distance. A jump plays AirUp
+--                frame (the local player: the frame the body is turning to, LocalFaceYaw) and the air state,
+--                crossfaded with per-clip times (FADE_IN / FADE_OUT) and a smoothstep weight. A switch between
+--                two stride cycles blends them live at the shared phase; any other switch is a dead blend: the
+--                outgoing pose carries on at its last velocity (decaying) while the new clip fades in, so no
+--                limb stops dead on the switch frame.
+--                Walk, Run, WalkBack, RunBack, Strafe* and CrouchWalk advance by distance. A jump plays AirUp
 --                from takeoff, then AirDown; stepping off a ledge plays Fall. WallRun and Sidestep have mirrored
---                clips for the wall side and the step side.
+--                clips for the wall side and the step side. A dive that lands on its feet plays DiveRecover; a
+--                dive that flops lies face-up (ProneBack) and sits up with GetUpBack once the root stands.
 --   Upper layer: the weapon class hold (shared/Anim/Stance.luau; the class is Config/Weapons def.class of the
 --                held Tool's WeaponId). Empty hands have no hold: the clip's own arms show. Each class has a
 --                low hold, optional sprint and jump holds, an aim pose (aim or hip fire) and its one-shots
 --                (draw, shotgun pump, grenade throw), blended with eased weights; a torso twist is added to the
 --                root yaw and the neck counter-turns it. Dive, ledge grab and sidestep hand the arms back to
 --                the clip. The barrel direction is set by turning the RightGrip weld (Stance.GRIP).
---   Additive:    gun recoil (decays with a half-life of 0.035 s), then the "life" layer: turn lean, head lead,
---                sprint acceleration lean, skid stop, winded breathing after a long sprint, idle weight shift and
---                look-around, fast-fall lean, armed sway and step bob.
+--   Additive:    gun recoil (a 0.025 s rise, then a half-life of 0.035 s), then the "life" layer, eased in and
+--                out as a whole: turn lean, head lead, sprint acceleration lean, skid stop, winded breathing
+--                after a long sprint, fast-fall lean, armed sway and step bob, and with a gun up the idle weight
+--                shift and look-around (an empty-handed idle stands still).
 --   Travel lean: the body tips toward where it is going (forward, back or sideways; shared/Anim/Lean.luau),
 --                and on the ground the tilt turns about the feet, so the whole figure leans like a plank.
 --   Writing:     the Rig6 transform is blended with the default Animate script's own Transform by a master
 --                weight (lastWritten / lastBase detection, base:Lerp(ours, weight)); at weight 0 the base is
 --                put back once, so sitting, climbing and swimming stay with Animate.
 -- Inputs: the local player reads LocalMove / LocalVaultKind / LocalAimPitch / LocalShotAt / Aiming / LocalAimYaw /
--- LocalWallSide / LocalStepSide / LocalThrowAt / LocalPumpAt (player attributes). Other players are read from
--- their character's MoveState / VaultKind / AimPitch / FxShotAt / ThrowAt (server time); their wall side comes
--- from rays to each side and their step side from the velocity. Models tagged "AnimDummy" (Studio only) read
--- their own attributes MoveState, VaultKind, AimPitch (radians), Armed (a class name: "pistol", "revolver",
--- "rifle", "sniper", "shotgun", "grenade", or "" for none), Speed (studs/s), ShotAt and ThrowAt (os.clock),
--- WallSide and StepSide (-1 / 1), so clips can be previewed on R6 dummies without playing. Two more are
--- optional: MoveAngle (degrees, 0 = forward, 90 = to its right) is the direction it counts as travelling, and
--- Phase (0..1) freezes the stride cycle there.
+-- LocalWallSide / LocalStepSide / LocalThrowAt / LocalPumpAt / LocalFaceYaw (player attributes). Other players
+-- are read from their character's MoveState / VaultKind / AimPitch / FxShotAt / ThrowAt (server time); their
+-- wall side comes from rays to each side and their step side from the velocity. Models tagged "AnimDummy"
+-- (Studio only) read their own attributes MoveState, VaultKind, AimPitch (radians), Armed (a class name:
+-- "pistol", "revolver", "rifle", "sniper", "shotgun", "grenade", or "" for none), Speed (studs/s), ShotAt and
+-- ThrowAt (os.clock), WallSide and StepSide (-1 / 1), so clips can be previewed on R6 dummies without playing.
+-- Two more are optional: MoveAngle (degrees, 0 = forward, 90 = to its right) is the direction it counts as
+-- travelling, and Phase (0..1) freezes the stride cycle there.
 -- R6 only: a character without the R6 joints is skipped.
 
 local CollectionService = game:GetService("CollectionService")
@@ -55,24 +61,32 @@ type Actor = {
 	animator: Animator?,
 	joints: { [string]: Motor6D },
 	entries: { [Motor6D]: Entry },
-	lastTime: number,
 	weight: number, -- master weight against the default Animate pose
 	-- Move state.
 	stateName: string,
+	prevState: string, -- the move state before the current one
 	stateAt: number, -- when the current move state began
 	wallSide: number, -- 1 wall on the right, -1 on the left (kept from the last wall run)
 	wallCheckAt: number, -- next time the side rays may run (other players)
 	stepSide: number, -- the current sidestep's side, 0 until known
+	proneLaid: boolean, -- this Prone has lain face-up (so an upright root afterwards is the get-up)
+	standUpAt: number?, -- when this Prone's root stood up (GetUpBack plays), nil while lying
+	lowY: number?, -- root height in the last lying (Prone, Dive) frame
+	getUpPitch: number, -- root pitch carried over from a lying body the Humanoid stood up in one step
+	getUpAt: number,
 	-- Base layer.
 	cur: string,
 	curTime: number,
 	prev: string?,
 	prevTime: number,
-	fade: number, -- weight of `cur` while `prev` fades out
-	basePose: Pose?, -- last blended base pose, the source of the next crossfade
-	fromPose: Pose?, -- frozen snapshot the current crossfade starts from
+	fade: number, -- linear weight of `cur` while `prev` fades out (used through Sampler.smooth)
+	fadeT: number, -- seconds into the current crossfade
+	outPrev: { number }?, -- last frame's base pose, flattened (Sampler.flatten)
+	outVel: { number }, -- its velocity per channel (degrees or studs per second)
+	deadFrom: { number }?, -- the dead blend's source: the base pose on the switch frame, nil for a synced blend
+	deadVel: { number }?, -- and its velocity then
 	fadeDur: number,
-	phase: number, -- stride cycle phase 0..1, shared by Walk, Run, WalkBack, Strafe* and Crawl
+	phase: number, -- stride cycle phase 0..1, shared by Walk, Run, WalkBack, RunBack, Strafe* and CrouchWalk
 	dirClass: string, -- "forward" | "back" | "left" | "right": direction of travel in the body's frame
 	holdPhase: number,
 	-- Upper layer.
@@ -85,6 +99,8 @@ type Actor = {
 	holdMix: number, -- weight of the sprint hold (0 low hold)
 	airMix: number, -- weight of the jump hold
 	aimMix: number, -- weight of the aim pose, over the other holds
+	hipFire: boolean, -- the aim pose was raised by the hip-fire window alone (no aim held)
+	rootYawOff: number, -- eased yaw of a slide or dive against the camera (degrees)
 	clipRightW: number, -- how far the arms are handed back to the base clip (dive, ledge grab)
 	clipLeftW: number,
 	twist: number, -- eased torso twist (degrees, positive = turned left)
@@ -98,7 +114,8 @@ type Actor = {
 	-- Shots and air.
 	lastShotAttr: number,
 	lastShot: number,
-	recoil: number, -- degrees at recoilAt
+	recoil: number, -- degrees the kick rises to, RECOIL_ONSET after recoilAt
+	recoilFrom: number, -- degrees at recoilAt (what was left of the last kick)
 	recoilAt: number,
 	wasAir: boolean,
 	airAt: number, -- when the actor last left the ground
@@ -106,8 +123,10 @@ type Actor = {
 	jumpAt: number,
 	-- Life layer.
 	phaseOffset: number, -- per-actor offset so players do not breathe or sway in unison
+	lifeW: number, -- weight of the whole life layer (eases in and out with the clips that take it)
 	lastYaw: number?, -- root yaw (degrees) last frame
 	lastSpeed: number?,
+	speedF: number, -- filtered speed: the acceleration lean differentiates this, not the noisy raw speed
 	leanRoll: number,
 	travelPitch: number, -- eased lean toward the direction of travel
 	travelRoll: number,
@@ -140,38 +159,58 @@ local FADE = 0.14 -- base crossfade when neither clip has its own time
 local FADE_IN: { [string]: number } = {
 	Walk = 0.3, -- the walk reaches full swing in 0.3 s
 	Run = 0.15,
+	RunBack = 0.15,
 	AirUp = 0.08,
+	AirDown = 0.25, -- after a long air time the arms rise smoothly to the spread
 	Fall = 0.15,
 	Crouch = 0.08, -- near a cut
 	CrouchWalk = 0.08,
-	Roll = 0.1,
+	Roll = 0.06, -- the arms flare at once
 	DiveStart = 0.1,
+	DiveRecover = 0.03, -- its first key stands in for the physical tilt that was just removed
+	ProneBack = 0.12,
+	GetUpBack = 0, -- its first key is the lying pose
 	Slide = 0.15,
 	Mantle = 0.08,
-	WallRunRight = 0.2,
-	WallRunLeft = 0.2,
+	WallRunRight = 0.12, -- the pose is set 0.25 s after the takeoff
+	WallRunLeft = 0.12,
 	SidestepRight = 0.06,
 	SidestepLeft = 0.06,
 }
 local FADE_OUT: { [string]: number } = {
 	Walk = 0.3, -- back to hanging in 0.3 s
-	Run = 0.25,
+	Run = 0.2, -- the arms hang 0.2 s after the last full swing
+	RunBack = 0.25,
 	AirUp = 0.2, -- landing: the arms hang again in 0.2 s
 	AirDown = 0.2,
 	Fall = 0.2,
-	Crouch = 0.25,
-	CrouchWalk = 0.25,
+	Crouch = 0.1, -- standing up from a crouch is near a cut
+	CrouchWalk = 0.1,
 	Roll = 0.2, -- the roll's crouch rises to standing over 0.2 s
+	DiveRecover = 0.1,
+	GetUpBack = 0.12,
 	Slide = 0.08, -- snaps straight back to the run
+	Mantle = 0.15, -- a move key held runs straight off the top
 	WallRunRight = 0.15,
 	WallRunLeft = 0.15,
 	SidestepRight = 0.1,
 	SidestepLeft = 0.1,
 }
+-- Dead blend: the outgoing pose keeps moving at its last velocity, which halves every DEAD_HALF_LIFE seconds.
+local DEAD_HALF_LIFE = 0.03
+local DEAD_MAX_TURN = 720 -- degrees/s: the measured velocity is clamped to this (angle channels)
+local DEAD_MAX_MOVE = 8 -- studs/s (root position channels)
+local WALK_START_PHASE = 0.54 -- a walk from standing starts just past the right arm's forward peak
+local DIVE_RECOVER_SECONDS = 0.35 -- after a dive lands on its feet, DiveRecover plays while airborne this long
+local DIVE_ROLL_START = 0.12 -- Dive -> Roll starts the roll this far in: its spin (about 81) matches the plank
+local DIVE_ROLL_FADE = 0.03
+local GETUP_SECONDS = 0.3 -- a lying body stood up by the Humanoid in one step is eased upright over this
 local UPPER_FADE = 0.12 -- raising the gun: quick
-local UPPER_FADE_OUT = 0.22 -- lowering it (unequip, Roll): slower, so the arms do not snap
+local UPPER_FADE_OUT = 0.22 -- lowering it (unequip): slower, so the arms do not snap
+local ROLL_UPPER_FADE = 0.08 -- a roll hands the arms to its flare at once
 local CLIP_ARM_FADE = 0.1 -- handing the arms to the clip (dive, ledge grab) and back
-local DRAW_OUT = 0.1 -- the draw one-shot fades into the hold over its last DRAW_OUT seconds
+local DRAW_IN = 0.05 -- the draw one-shot eases in from the hold over its first DRAW_IN seconds
+local DRAW_OUT = 0.1 -- and fades into the hold over its last DRAW_OUT seconds
 local THROW_IN = 0.08 -- the throw one-shot fades in this fast (other players start it at the release)
 local MASTER_FADE = 0.18
 local RECENT_SHOT_SECONDS = 0.4
@@ -179,6 +218,7 @@ local FALL_DELAY = 0.12 -- seconds off the ground with no jump before the Fall p
 local JUMP_RISE = 10 -- studs/s upward within FALL_DELAY of leaving the ground: counts as a jump
 local DIVE_START_SECONDS = 0.2
 local SKID_SECONDS = 0.32
+local SKID_RISE = 0.15 -- share of SKID_SECONDS the skid lean takes to arrive (no one-frame jump)
 local SKID_FAST = 10 -- studs/s: faster than this counts as running
 local SKID_STOP = 1.5 -- studs/s: slower than this is stopped
 local SKID_WINDOW = 0.3 -- the fast-to-stopped drop must happen within this
@@ -186,20 +226,24 @@ local WINDED_SPRINT = 3 -- seconds of Run that leave the actor winded
 local WINDED_SECONDS = 4
 local WINDED_FADE = 1.5
 local WINDED_RAMP = 0.25
+local LIFE_TAU = 0.06 -- seconds: the life layer eases in and out with the clips that take it
+local SPEED_TAU = 0.04 -- seconds: filter on the speed the acceleration lean differentiates
 local DIR_FORWARD = 55 -- degrees off straight ahead that still counts as forward
 local DIR_BACK = 125 -- degrees off straight ahead from which it counts as backward
 local DIR_HYSTERESIS = 10
 local MIN_DT = 1 / 240 -- floor for divisions by dt
-local RECOIL_PER_DEG = 6
+local RECOIL_PER_DEG = 1.5 -- arm kick per degree of the gun's recoilDeg: about 2 degrees, barely visible
+local RECOIL_ONSET = 0.025 -- seconds the kick takes to arrive (smoothstep), so it never lands in one frame
 local RECOIL_HALF_LIFE = 0.035
 local RECOIL_MAX = 16 -- degrees
-local FALL_LEAN_SPEED = 30 -- studs/s downward: a faster fall pitches the body forward
-local FALL_LEAN_MAX = 35 -- degrees of root pitch
+local FALL_LEAN_SPEED = 60 -- studs/s downward: a faster fall pitches the body forward (a jump lands at 53)
+local FALL_LEAN_MAX = 12 -- degrees of root pitch
 local FALL_LEAN_RANGE = 30 -- studs/s above FALL_LEAN_SPEED that reach the full lean
 local FALL_LEAN_TAU = 0.15
 local MAX_CAM_PITCH = 80 -- degrees
 local MAX_ROOT_YAW = 35 -- degrees
-local WALL_RAY = 3 -- studs to each side of the root: other players' wall side
+local ROOT_YAW_TAU = 0.06 -- seconds: the slide and dive yaw against the camera eases in and out
+local WALL_RAY = 3.5 -- studs to each side of the root: other players' wall side (the body runs 2.4 off the wall)
 local WALL_CHECK_SECONDS = 0.1
 local PUMP_DELAY = 0.15 -- seconds after a shotgun shot the pump starts (other players, from the shot)
 local REST: Angles = { pitch = Stance.REST.pitch, roll = Stance.REST.roll }
@@ -207,24 +251,27 @@ local REST: Angles = { pitch = Stance.REST.pitch, roll = Stance.REST.roll }
 local RUN_STRIDE: number = Clips.Run.stride or 13
 
 -- How far the physics tilts the body (degrees, positive = pitched forward): arms are posed relative to it.
--- These match MovementController's AlignOrientation tilt.
-local TILT: { [string]: number } = { Slide = -80, Dive = 80, Prone = 90 }
--- The base clips the life layer runs over (it skips Slide, Dive, Prone, Crawl, Roll, Vault, Mantle, ...).
+-- These match MovementController's AlignOrientation tilt (Slide and Prone lie face-up, Dive face-down).
+local TILT: { [string]: number } = { Slide = -80, Dive = 80, Prone = -90 }
+-- The base clips the life layer runs over (it skips Slide, Dive, Prone, Roll, Vault, Mantle, ...).
 local LIFE_CLIPS: { [string]: boolean } = {
 	Idle = true,
 	Walk = true,
 	Run = true,
 	WalkBack = true,
+	RunBack = true,
 	StrafeRight = true,
 	StrafeLeft = true,
 	AirUp = true,
 	AirDown = true,
 	Fall = true,
 }
+-- The stride cycles: a switch between two of them blends both live at the shared phase.
 local CYCLE_CLIPS: { [string]: boolean } = {
 	Walk = true,
 	Run = true,
 	WalkBack = true,
+	RunBack = true,
 	StrafeRight = true,
 	StrafeLeft = true,
 }
@@ -233,6 +280,7 @@ local LEAN_SCALE: { [string]: number } = {
 	Walk = 1,
 	Run = 1,
 	WalkBack = 1,
+	RunBack = 1,
 	StrafeRight = 1,
 	StrafeLeft = 1,
 	AirUp = 1,
@@ -242,15 +290,23 @@ local LEAN_SCALE: { [string]: number } = {
 }
 -- The clips whose forward pitch the held arms follow (as well as every LEAN_SCALE clip).
 local LIFT_CLIPS: { [string]: boolean } = { Idle = true, Crouch = true }
--- The clips that stand on their feet: their root tilt pivots at the soles.
+-- The clips that stand on their feet: their root tilt pivots at the soles. The air clips pivot there too, so
+-- takeoff and landing do not move the pivot (the torso would surge).
 local PLANT_CLIPS: { [string]: boolean } = {
 	Idle = true,
 	Walk = true,
 	Run = true,
 	WalkBack = true,
+	RunBack = true,
 	StrafeRight = true,
 	StrafeLeft = true,
+	AirUp = true,
+	AirDown = true,
+	Fall = true,
 }
+-- While a planted clip fades into one that is not, its pivot shift uses the pitch clamped to this (degrees):
+-- a roll or crouch pitch would otherwise throw the body forward and down for the length of the fade.
+local PLANT_FADE_CAP = 20
 local AIR_CLIPS: { [string]: boolean } = { AirUp = true, AirDown = true, Fall = true }
 local SIDESTEP_CLIPS: { [string]: boolean } = { SidestepRight = true, SidestepLeft = true }
 local LEAN_NECK = 1 -- the neck gives back this share of the lean, so the head keeps looking ahead
@@ -312,20 +368,28 @@ local function buildActor(char: Model, owner: Player?, dummy: boolean, now: numb
 		animator = humanoid:FindFirstChildOfClass("Animator"),
 		joints = joints,
 		entries = {},
-		lastTime = now,
 		weight = 0,
 		stateName = "",
+		prevState = "",
 		stateAt = now,
 		wallSide = 1,
 		wallCheckAt = -math.huge,
 		stepSide = 0,
+		proneLaid = false,
+		standUpAt = nil,
+		lowY = nil,
+		getUpPitch = 0,
+		getUpAt = -math.huge,
 		cur = "Idle",
 		curTime = 0,
 		prev = nil,
 		prevTime = 0,
 		fade = 1,
-		basePose = nil,
-		fromPose = nil,
+		fadeT = 0,
+		outPrev = nil,
+		outVel = table.create(Sampler.CHANNELS, 0),
+		deadFrom = nil,
+		deadVel = nil,
 		fadeDur = FADE,
 		phase = 0,
 		dirClass = "forward",
@@ -339,6 +403,8 @@ local function buildActor(char: Model, owner: Player?, dummy: boolean, now: numb
 		holdMix = 0,
 		airMix = 0,
 		aimMix = 0,
+		hipFire = false,
+		rootYawOff = 0,
 		clipRightW = 0,
 		clipLeftW = 0,
 		twist = 0,
@@ -352,14 +418,17 @@ local function buildActor(char: Model, owner: Player?, dummy: boolean, now: numb
 		lastShotAttr = if type(shotAttr) == "number" then shotAttr else 0,
 		lastShot = -math.huge,
 		recoil = 0,
+		recoilFrom = 0,
 		recoilAt = -math.huge,
 		wasAir = false,
 		airAt = -math.huge,
 		airJumped = false,
 		jumpAt = -math.huge,
 		phaseOffset = math.random() * 6.28,
+		lifeW = 0,
 		lastYaw = nil,
 		lastSpeed = nil,
+		speedF = 0,
 		leanRoll = 0,
 		travelPitch = 0,
 		travelRoll = 0,
@@ -467,8 +536,11 @@ end
 -- Points the held gun's barrel along `dir` (torso space) by `mix` (0 leaves the engine grip as it is). The engine
 -- RightGrip runs the barrel down the arm line; the weld's C0 is in the arm's frame, so the torso direction is
 -- carried into the arm's frame through the shoulder as it stands this frame (C0 * Transform * C1:Inverse()).
--- Runs after writePose, so the shoulder's Transform is this frame's.
-local function writeGrip(actor: Actor, char: Model, dir: Vector3?, mix: number)
+-- Runs after writePose, so the shoulder's Transform is this frame's. With no barrel direction, `flip` cocks the
+-- muzzle up about the grip point (degrees: the pistol draw's wrist flick). `shoulder` then moves the whole gun
+-- in arm space (an aimed long gun rides on top of the arm, butt at the shoulder).
+-- ASSUMPTION: the flip's sign (positive raises the muzzle with the arm forward) is unverified in Studio.
+local function writeGrip(actor: Actor, char: Model, dir: Vector3?, mix: number, shoulder: Vector3?, flip: number)
 	local arm = char:FindFirstChild("Right Arm")
 	local found = if arm ~= nil then arm:FindFirstChild("RightGrip") else nil
 	local weld: Weld? = if found ~= nil and found:IsA("Weld") then found :: Weld else nil
@@ -483,15 +555,20 @@ local function writeGrip(actor: Actor, char: Model, dir: Vector3?, mix: number)
 	if weld == nil or c0 == nil then
 		return
 	end
-	if dir == nil or mix <= 0.001 then
-		weld.C0 = c0
-		return
+	local grip = c0
+	if dir ~= nil and mix > 0.001 then
+		local joint = actor.joints.rightArm
+		local armInTorso = (joint.C0 * joint.Transform * joint.C1:Inverse()).Rotation
+		local look = armInTorso:VectorToObjectSpace(dir)
+		local up = armInTorso:VectorToObjectSpace(Vector3.yAxis)
+		grip = c0:Lerp(CFrame.new(c0.Position) * CFrame.lookAt(Vector3.zero, look, up), math.min(mix, 1))
+	elseif flip > 0.1 then
+		grip = CFrame.new(c0.Position) * CFrame.Angles(math.rad(flip), 0, 0) * c0.Rotation
 	end
-	local shoulder = actor.joints.rightArm
-	local armInTorso = (shoulder.C0 * shoulder.Transform * shoulder.C1:Inverse()).Rotation
-	local look = armInTorso:VectorToObjectSpace(dir)
-	local up = armInTorso:VectorToObjectSpace(Vector3.yAxis)
-	weld.C0 = c0:Lerp(CFrame.new(c0.Position) * CFrame.lookAt(Vector3.zero, look, up), math.min(mix, 1))
+	if shoulder ~= nil then
+		grip = CFrame.new(shoulder) * grip
+	end
+	weld.C0 = grip
 end
 
 -- Inputs -------------------------------------------------------------------------------------------
@@ -504,6 +581,9 @@ type Inputs = {
 	weaponId: string?,
 	shotAt: number?,
 	localVel: Vector3, -- horizontal velocity in the root's frame (forward is -Z, right is +X)
+	-- The same velocity in the frame the direction class is judged in: for the local player the yaw the body is
+	-- turning to (LocalFaceYaw), so a body still turning does not flip Walk -> Strafe -> Walk; else the root's.
+	dirVel: Vector3,
 	vertical: number, -- the root's vertical velocity
 	yawDeg: number, -- the root's yaw, degrees (positive = turned left)
 	aiming: boolean, -- the local player's "Aiming" attribute (false for everyone else)
@@ -544,6 +624,7 @@ local function readInputs(actor: Actor, char: Model, root: BasePart, now: number
 	local throwT: number? = nil
 	local throwStart = 0
 	local pumpT: number? = nil
+	local faceYaw: number? = nil
 	local v = root.AssemblyLinearVelocity
 	if actor.dummy then
 		stateValue = char:GetAttribute("MoveState")
@@ -579,6 +660,7 @@ local function readInputs(actor: Actor, char: Model, root: BasePart, now: number
 			throwT = if thrown ~= nil then now - thrown else nil
 			local pumped = numberOf(player:GetAttribute("LocalPumpAt"))
 			pumpT = if pumped ~= nil then now - pumped else nil
+			faceYaw = numberOf(player:GetAttribute("LocalFaceYaw"))
 		else
 			stateValue = char:GetAttribute("MoveState")
 			pitchValue = char:GetAttribute("AimPitch")
@@ -600,6 +682,10 @@ local function readInputs(actor: Actor, char: Model, root: BasePart, now: number
 		localVel = root.CFrame:VectorToObjectSpace(Vector3.new(v.X, 0, v.Z))
 	end
 	local _, yaw = root.CFrame:ToOrientation()
+	local dirVel = localVel
+	if faceYaw ~= nil then
+		dirVel = CFrame.Angles(0, faceYaw, 0):VectorToObjectSpace(Vector3.new(v.X, 0, v.Z))
+	end
 	return {
 		state = if type(stateValue) == "string" then stateValue else "Walk",
 		speed = speed,
@@ -608,6 +694,7 @@ local function readInputs(actor: Actor, char: Model, root: BasePart, now: number
 		weaponId = weaponId,
 		shotAt = numberOf(shotValue),
 		localVel = localVel,
+		dirVel = dirVel,
 		vertical = v.Y,
 		yawDeg = math.deg(yaw),
 		aiming = aiming,
@@ -621,8 +708,8 @@ local function readInputs(actor: Actor, char: Model, root: BasePart, now: number
 	}
 end
 
--- The recoil of the held weapon, or of the first weapon of the class in the shop order (dummies hold no Tool).
-local function recoilKick(inputs: Inputs): number
+-- The held weapon's def, or the first weapon of the class in the shop order (dummies hold no Tool).
+local function heldDef(inputs: Inputs): Weapons.WeaponDef?
 	local id = inputs.weaponId
 	if id == nil and inputs.class ~= nil then
 		for _, candidate in Weapons.order do
@@ -633,15 +720,22 @@ local function recoilKick(inputs: Inputs): number
 			end
 		end
 	end
-	local def = if id ~= nil then Weapons.list[id] else nil
+	return if id ~= nil then Weapons.list[id] else nil
+end
+
+local function recoilKick(inputs: Inputs): number
+	local def = heldDef(inputs)
 	return if def ~= nil then def.recoilDeg else 1
 end
 
+-- The arm kick now: it rises from what was left (recoilFrom) to its peak over RECOIL_ONSET, then decays.
 local function recoilNow(actor: Actor, now: number): number
 	if actor.recoil <= 0 then
 		return 0
 	end
-	return actor.recoil * 0.5 ^ ((now - actor.recoilAt) / RECOIL_HALF_LIFE)
+	local age = now - actor.recoilAt
+	local rise = actor.recoilFrom + (actor.recoil - actor.recoilFrom) * Sampler.smooth(age / RECOIL_ONSET)
+	return rise * 0.5 ^ (math.max(0, age - RECOIL_ONSET) / RECOIL_HALF_LIFE)
 end
 
 -- The wall side during a wall run: known for the local player and dummies, else a ray WALL_RAY studs to each
@@ -721,7 +815,15 @@ local function chooseClip(actor: Actor, inputs: Inputs, airborne: boolean, now: 
 	elseif state == "Roll" then
 		return "Roll"
 	elseif state == "Prone" then
-		return if speed < 0.5 then "Prone" else "Crawl"
+		-- Face-up and still (only the dive momentum slides it); GetUpBack once the root has stood up.
+		return if actor.standUpAt ~= nil then "GetUpBack" else "ProneBack"
+	elseif
+		actor.prevState == "Dive"
+		and now - actor.stateAt < DIVE_RECOVER_SECONDS
+		and (airborne or now - actor.stateAt < Clips.DiveRecover.length)
+	then
+		-- A dive landing on its feet: the root was stood upright on the switch frame, the clip turns the body up.
+		return "DiveRecover"
 	elseif airborne and actor.airJumped then
 		return if now - actor.jumpAt < Clips.AirUp.length then "AirUp" else "AirDown"
 	elseif airborne and now - actor.airAt >= FALL_DELAY then
@@ -731,10 +833,14 @@ local function chooseClip(actor: Actor, inputs: Inputs, airborne: boolean, now: 
 	elseif speed < 1 then
 		return "Idle"
 	end
-	local lv = inputs.localVel
+	local lv = inputs.dirVel
 	actor.dirClass = directionClass(actor.dirClass, math.deg(math.atan2(lv.X, -lv.Z)))
+	local sideways = actor.dirClass == "right" or actor.dirClass == "left"
 	if actor.dirClass == "back" then
-		return "WalkBack"
+		return if state == "Sprint" then "RunBack" else "WalkBack"
+	elseif sideways and inputs.class == nil and not inputs.aiming then
+		-- Empty hands always turn to their travel: a sideways velocity is only a body still turning.
+		return if state == "Sprint" then "Run" else "Walk"
 	elseif actor.dirClass == "right" then
 		return "StrafeRight"
 	elseif actor.dirClass == "left" then
@@ -753,13 +859,32 @@ local function fadeFor(from: string, to: string): number
 end
 
 local function switchClip(actor: Actor, name: string)
-	actor.fromPose = actor.basePose
-	actor.prev = actor.cur
+	local from = actor.cur
+	-- Cycle to cycle (Walk <-> Run, ...) with no fade under way: both are sampled live at the shared stride
+	-- phase, so the legs keep travelling the same way. Anything else dead-blends from this frame's output.
+	if CYCLE_CLIPS[from] and CYCLE_CLIPS[name] and actor.prev == nil then
+		actor.deadFrom = nil
+		actor.deadVel = nil
+	else
+		actor.deadFrom = actor.outPrev
+		actor.deadVel = table.clone(actor.outVel)
+	end
+	-- A walk from standing starts with the right arm swinging back, as the reference always does.
+	if (name == "Walk" or name == "WalkBack") and not CYCLE_CLIPS[from] and from ~= "CrouchWalk" then
+		actor.phase = WALK_START_PHASE
+	end
+	actor.prev = from
 	actor.prevTime = actor.curTime
-	actor.fadeDur = fadeFor(actor.cur, name)
+	actor.fadeDur = fadeFor(from, name)
 	actor.cur = name
 	actor.curTime = 0
 	actor.fade = 0
+	actor.fadeT = 0
+	if name == "Roll" and (from == "Dive" or from == "DiveStart") then
+		-- F held through a dive landing: carry on the plank's rotation instead of starting the roll upright.
+		actor.curTime = DIVE_ROLL_START
+		actor.fadeDur = DIVE_ROLL_FADE
+	end
 end
 
 local function sampleClip(name: string, time: number, phase: number): Pose
@@ -821,16 +946,17 @@ local function throwLeftWeight(t: number): number
 	if t < 0.6 then
 		return 0
 	elseif t < 0.7 then
-		return (t - 0.6) / 0.1
+		return Sampler.smooth((t - 0.6) / 0.1)
 	elseif t < 1 then
 		return 1
 	end
-	return math.clamp((1.15 - t) / 0.15, 0, 1)
+	return Sampler.smooth((1.15 - t) / 0.15)
 end
 
 -- Both arms for one class: the low hold, toward the sprint hold by holdMix and the jump hold by airMix, toward
 -- the aim by aimMix (aiming wins), then the class one-shots (draw, pump, throw). `base` is the base clip's pose;
--- a hold that leaves an arm free (and every arm of "unarmed") takes the clip's own arm.
+-- a hold that leaves an arm free (and every arm of "unarmed") takes the clip's own arm. The ctx weights arrive
+-- already eased (smoothstep), so no blend starts or stops at full speed.
 local function armsFor(class: string, ctx: ArmCtx, base: Pose): (Angles, Angles)
 	local baseRight = base.rightArm or REST
 	local baseLeft = base.leftArm or REST
@@ -854,7 +980,14 @@ local function armsFor(class: string, ctx: ArmCtx, base: Pose): (Angles, Angles)
 		local hold = holdPose(class, ctx.holdPhase)
 		local lift = HOLD_LIFT * ctx.lift
 		if hold ~= nil and hold.rightArm ~= nil then
-			right = mixAngles(right, raised(hold.rightArm, lift), ctx.holdMix)
+			if class == "pistol" then
+				-- The pistol keeps its low hold (it follows the look pitch) and takes only the sprint's small bob.
+				local holdRight: Angles = hold.rightArm
+				local bob = ((holdRight.pitch or 0) - Stance.PISTOL_SPRINT.pitch) * ctx.holdMix
+				right = { pitch = (right.pitch or 0) + bob, roll = right.roll, yaw = right.yaw }
+			else
+				right = mixAngles(right, raised(hold.rightArm, lift), ctx.holdMix)
+			end
 		end
 		if hold ~= nil and hold.leftArm ~= nil then
 			left = mixAngles(left, raised(hold.leftArm, lift), ctx.holdMix)
@@ -874,7 +1007,9 @@ local function armsFor(class: string, ctx: ArmCtx, base: Pose): (Angles, Angles)
 	if drawName ~= nil and ctx.drawT >= 0 then
 		local draw = Clips[drawName]
 		if ctx.drawT < draw.length then
-			local w = math.clamp((draw.length - ctx.drawT) / DRAW_OUT, 0, 1) * (1 - ctx.aimMix)
+			-- Eased in from the hold (the arm never teleports to the clip's first key), out over DRAW_OUT.
+			local fadeIn = Sampler.smooth(ctx.drawT / DRAW_IN)
+			local w = fadeIn * math.clamp((draw.length - ctx.drawT) / DRAW_OUT, 0, 1) * (1 - ctx.aimMix)
 			right = mixAngles(right, Sampler.sample(draw, ctx.drawT).rightArm, w)
 		end
 	end
@@ -887,7 +1022,7 @@ local function armsFor(class: string, ctx: ArmCtx, base: Pose): (Angles, Angles)
 	local throwT = ctx.throwT
 	if class == "grenade" and throwT ~= nil and throwT >= ctx.throwStart and throwT < Clips.GrenadeThrow.length then
 		local thrown = Sampler.sample(Clips.GrenadeThrow, throwT)
-		local w = math.clamp((throwT - ctx.throwStart) / THROW_IN, 0, 1)
+		local w = Sampler.smooth((throwT - ctx.throwStart) / THROW_IN)
 		right = mixAngles(right, thrown.rightArm, w)
 		left = mixAngles(left, thrown.leftArm, w * throwLeftWeight(throwT))
 	end
@@ -901,18 +1036,18 @@ local function throwYaw(class: string?, inputs: Inputs): number
 		return 0
 	end
 	local root = Sampler.sample(Clips.GrenadeThrow, t).root
-	local w = math.clamp((t - inputs.throwStart) / THROW_IN, 0, 1)
+	local w = Sampler.smooth((t - inputs.throwStart) / THROW_IN)
 	return if root ~= nil then (root.yaw or 0) * w else 0
 end
 
--- The arms weight the sidestep clip takes over the hold: in over 0.1 s, held, out over the last 0.1 s.
+-- The arms weight the sidestep clip takes over the hold: eased in over 0.1 s, held, out over the last 0.1 s.
 local function sidestepWeight(t: number): number
 	if t < 0.1 then
-		return t / 0.1
+		return Sampler.smooth(t / 0.1)
 	elseif t < 0.2 then
 		return 1
 	end
-	return math.clamp((0.3 - t) / 0.1, 0, 1)
+	return Sampler.smooth((0.3 - t) / 0.1)
 end
 
 -- Where the local body is heading against the camera: the yaw the torso cannot turn itself.
@@ -942,6 +1077,18 @@ end
 local function resetLife(actor: Actor)
 	actor.lastYaw = nil
 	actor.lastSpeed = nil
+	actor.speedF = 0
+	actor.lifeW = 0
+	actor.rootYawOff = 0
+	actor.hipFire = false
+	actor.getUpAt = -math.huge
+	-- The base pose's history is stale: the next switch starts from a live sample, at rest.
+	actor.outPrev = nil
+	for c = 1, Sampler.CHANNELS do
+		actor.outVel[c] = 0
+	end
+	actor.deadFrom = nil
+	actor.deadVel = nil
 	actor.leanRoll = 0
 	actor.travelPitch = 0
 	actor.travelRoll = 0
@@ -1038,6 +1185,8 @@ local function lifePose(actor: Actor, inputs: Inputs, now: number, dt: number): 
 	local safeDt = math.max(dt, MIN_DT)
 	local speed = inputs.speed
 	local offset = actor.phaseOffset
+	-- The whole layer eases in and out, so entering a slide or roll mid-turn does not drop it in one frame.
+	actor.lifeW = Sampler.damp(actor.lifeW, if on then 1 else 0, dt, LIFE_TAU)
 
 	-- a. Turn lean and head lead. ToOrientation yaw is positive when the body turns LEFT, so a left turn has
 	-- yawRate > 0: the lean is -yawRate (root roll < 0 leans left, INTO the turn) and the head leads by +yawRate
@@ -1051,9 +1200,12 @@ local function lifePose(actor: Actor, inputs: Inputs, now: number, dt: number): 
 	local headTarget = if on then math.clamp(yawRate * 0.05, -25, 25) else 0
 	actor.headYaw = Sampler.damp(actor.headYaw, headTarget, dt, 0.12)
 
-	-- b. Acceleration lean, sprint only: the walk stays upright (under 5 degrees of lean in all).
+	-- b. Acceleration lean, sprint only: the walk stays upright (under 5 degrees of lean in all). It differentiates
+	-- a filtered speed: the raw speed's ground-contact noise would jitter the lean by about 2 degrees.
 	local lastSpeed = actor.lastSpeed
-	local accel = if lastSpeed ~= nil then (speed - lastSpeed) / safeDt else 0
+	local lastF = if lastSpeed ~= nil then actor.speedF else speed
+	actor.speedF = Sampler.damp(lastF, speed, dt, SPEED_TAU)
+	local accel = if lastSpeed ~= nil then (actor.speedF - lastF) / safeDt else 0
 	actor.lastSpeed = speed
 	local accelTarget = if cur == "Run" then math.clamp(accel * 0.12, -7, 8) else 0
 	actor.accelPitch = Sampler.damp(actor.accelPitch, accelTarget, dt, 0.18)
@@ -1084,13 +1236,15 @@ local function lifePose(actor: Actor, inputs: Inputs, now: number, dt: number): 
 		actor.sprintTime = 0
 	end
 
-	-- e. Idle bookkeeping (runs while skipped too, so a return to Idle starts clean).
+	-- e. Idle bookkeeping (runs while skipped too, so a return to Idle starts clean). Only a gun-up idle sways
+	-- and looks around: the reference's empty-handed idle only breathes.
 	actor.idleTime = if cur == "Idle" then actor.idleTime + dt else 0
-	local idleSettled = cur == "Idle" and actor.idleTime > 1.5
+	local idleSettled = cur == "Idle" and actor.idleTime > 1.5 and gunUp(actor)
 	actor.idleLifeW = Sampler.damp(actor.idleLifeW, if idleSettled then 1 else 0, dt, 0.3)
 	stepLook(actor, idleSettled and on, dt)
 
-	if not on then
+	local w = actor.lifeW -- every field below is scaled by it
+	if w < 0.001 then
 		return nil
 	end
 
@@ -1104,12 +1258,14 @@ local function lifePose(actor: Actor, inputs: Inputs, now: number, dt: number): 
 	neckYaw += actor.headYaw
 	neckRoll += -0.5 * actor.leanRoll
 
+	-- Skid stop: a small settle back, eased in (no one-frame jump); the arms just drop to hanging.
 	local skid = (now - actor.skidAt) / SKID_SECONDS
 	if skid >= 0 and skid < 1 then
-		local rest = 1 - Sampler.ease("out", skid)
-		rootPitch += -7 * rest
-		armPitch += 14 * rest
-		rootY += -0.12 * math.sin(math.pi * skid)
+		local env = if skid < SKID_RISE
+			then Sampler.smooth(skid / SKID_RISE)
+			else 1 - Sampler.ease("out", (skid - SKID_RISE) / (1 - SKID_RISE))
+		rootPitch += -2 * env
+		rootY += -0.05 * math.sin(math.pi * skid)
 	end
 
 	-- Winded breathing (faster and deeper than the idle clip's own breath).
@@ -1141,12 +1297,12 @@ local function lifePose(actor: Actor, inputs: Inputs, now: number, dt: number): 
 	end
 
 	return {
-		root = { pitch = rootPitch, roll = rootRoll, pos = Vector3.new(rootX, rootY, 0) },
-		neck = { pitch = neckPitch, roll = neckRoll, yaw = neckYaw },
-		rightArm = { pitch = armPitch, roll = armRoll },
-		leftArm = { pitch = armPitch, roll = armRoll },
-		rightLeg = { roll = rightLegRoll },
-		leftLeg = { roll = leftLegRoll },
+		root = { pitch = rootPitch * w, roll = rootRoll * w, pos = Vector3.new(rootX, rootY, 0) * w },
+		neck = { pitch = neckPitch * w, roll = neckRoll * w, yaw = neckYaw * w },
+		rightArm = { pitch = armPitch * w, roll = armRoll * w },
+		leftArm = { pitch = armPitch * w, roll = armRoll * w },
+		rightLeg = { roll = rightLegRoll * w },
+		leftLeg = { roll = leftLegRoll * w },
 	}
 end
 
@@ -1161,14 +1317,19 @@ local function stepLean(actor: Actor, inputs: Inputs, dt: number)
 	actor.travelRoll = Sampler.damp(actor.travelRoll, roll, dt, tau)
 end
 
--- Moves the root so its tilt turns about the soles, by weight w.
-local function planted(pose: Pose, w: number): Pose
+-- Moves the root so its tilt turns about the soles, by weight w; `cap` (degrees) limits the pitch the shift is
+-- taken from.
+local function planted(pose: Pose, w: number, cap: number?): Pose
 	local r = pose.root
 	if r == nil then
 		return pose
 	end
 	local out = table.clone(pose)
-	local offset = Lean.plant(r.pitch or 0, r.roll or 0) * w
+	local pitch = r.pitch or 0
+	if cap ~= nil then
+		pitch = math.clamp(pitch, -cap, cap)
+	end
+	local offset = Lean.plant(pitch, r.roll or 0) * w
 	out.root = { pitch = r.pitch, roll = r.roll, yaw = r.yaw, pos = (r.pos or Vector3.zero) + offset }
 	return out
 end
@@ -1185,7 +1346,7 @@ local function suppressed(humanoid: Humanoid): boolean
 end
 
 local function writePose(actor: Actor, pose: Pose)
-	local w = actor.weight
+	local w = Sampler.smooth(actor.weight)
 	local poseAny = pose :: any
 	for _, key in Rig6.KEYS do
 		local joint = actor.joints[key]
@@ -1226,9 +1387,38 @@ local function stepAir(actor: Actor, humanoid: Humanoid, vertical: number, now: 
 	return airborne
 end
 
-local function animate(actor: Actor, char: Model, root: BasePart, now: number)
-	local dt = math.clamp(now - actor.lastTime, 0, MAX_DT)
-	actor.lastTime = now
+-- The base pose's velocity per channel, measured from last frame's (angle steps wrapped, so the roll's wrap
+-- at 180 is not a spin), for the next dead blend.
+local function trackOutput(actor: Actor, pose: Pose, dt: number)
+	local flat = Sampler.flatten(pose)
+	local last = actor.outPrev
+	local inv = 1 / math.max(dt, MIN_DT)
+	for c = 1, Sampler.CHANNELS do
+		local isPos = c >= 4 and c <= 6
+		local step = 0
+		if last ~= nil then
+			step = if isPos then flat[c] - last[c] else Sampler.wrapDeg(flat[c] - last[c])
+		end
+		local limit = if isPos then DEAD_MAX_MOVE else DEAD_MAX_TURN
+		actor.outVel[c] = math.clamp(step * inv, -limit, limit)
+	end
+	actor.outPrev = flat
+end
+
+-- The dead blend's source pose `t` seconds after the switch: the outgoing pose carried on at its velocity.
+local function deadPose(from: { number }, vel: { number }, t: number): Pose
+	local values = table.create(Sampler.CHANNELS, 0)
+	for c = 1, Sampler.CHANNELS do
+		values[c] = Sampler.extrapolate(from[c], vel[c], t, DEAD_HALF_LIFE)
+	end
+	return Sampler.unflatten(values)
+end
+
+local function plantOf(name: string?): number
+	return if name ~= nil and PLANT_CLIPS[name] then 1 else 0
+end
+
+local function animate(actor: Actor, char: Model, root: BasePart, now: number, dt: number)
 	local humanoid = actor.humanoid
 
 	actor.weight = Sampler.stepWeight(actor.weight, if suppressed(humanoid) then 0 else 1, dt, MASTER_FADE)
@@ -1241,9 +1431,32 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 	local inputs = readInputs(actor, char, root, now)
 	local state = inputs.state
 	if state ~= actor.stateName then
+		local was = actor.stateName
+		if was == "Prone" and state == "Roll" and actor.standUpAt == nil then
+			-- F while lying: the Humanoid stands the root up in about one step and no clip carries the body,
+			-- so the lying pitch (and height, below) eases out over GETUP_SECONDS instead.
+			actor.getUpPitch = TILT.Prone
+			actor.getUpAt = now
+		end
+		actor.prevState = was
 		actor.stateName = state
 		actor.stateAt = now
 		actor.stepSide = 0
+		actor.standUpAt = nil
+		actor.proneLaid = false
+	end
+	if state == "Prone" and actor.standUpAt == nil then
+		-- The get-up stands the root upright at standing height while the state is still Prone. It counts only
+		-- once the body has lain face-up: the flop from the dive passes through upright on its way down.
+		local cf = root.CFrame
+		if cf.LookVector.Y > 0.7 then
+			actor.proneLaid = true
+		elseif actor.proneLaid and cf.UpVector.Y > 0.9 then
+			actor.standUpAt = now
+		end
+	end
+	if state == "Prone" or state == "Dive" then
+		actor.lowY = root.Position.Y
 	end
 	if state == "WallRun" then
 		updateWallSide(actor, char, root, inputs, now)
@@ -1251,11 +1464,14 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 		updateStepSide(actor, inputs)
 	end
 
-	-- Shots: a changed shot time kicks the recoil and keeps a sprinting gun raised.
+	-- Shots: a changed shot time kicks the recoil and keeps a sprinting gun raised. The kick rises from what is
+	-- left of the last one, so rapid fire never drops back first.
 	if inputs.shotAt ~= nil and inputs.shotAt ~= actor.lastShotAttr then
 		actor.lastShotAttr = inputs.shotAt
 		actor.lastShot = now
-		actor.recoil = math.min(RECOIL_MAX, recoilNow(actor, now) + recoilKick(inputs) * RECOIL_PER_DEG)
+		local left = recoilNow(actor, now)
+		actor.recoilFrom = left
+		actor.recoil = math.min(RECOIL_MAX, left + recoilKick(inputs) * RECOIL_PER_DEG)
 		actor.recoilAt = now
 	end
 	local recentShot = now - actor.lastShot < RECENT_SHOT_SECONDS
@@ -1287,19 +1503,28 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 			actor.holdPhase = actor.phase
 		end
 	end
-	actor.fade = math.min(1, actor.fade + dt / actor.fadeDur)
+	actor.fade = if actor.fadeDur > 0 then math.min(1, actor.fade + dt / actor.fadeDur) else 1
+	actor.fadeT += dt
 	local pose = Sampler.filled(sampleClip(actor.cur, actor.curTime, actor.phase))
 	local prev = actor.prev
+	local fadeW = Sampler.smooth(actor.fade)
+	-- The feet pivot follows the base crossfade, so it never runs on its own clock against the pose.
+	actor.plantW = plantOf(actor.cur)
 	if prev ~= nil then
 		if actor.fade >= 1 then
 			actor.prev = nil
-			actor.fromPose = nil
+			actor.deadFrom = nil
+			actor.deadVel = nil
 		else
-			local from = actor.fromPose or Sampler.filled(sampleClip(prev, actor.prevTime, actor.phase))
-			pose = Sampler.blend(from, pose, actor.fade)
+			local deadFrom, deadVel = actor.deadFrom, actor.deadVel
+			local from = if deadFrom ~= nil and deadVel ~= nil
+				then deadPose(deadFrom, deadVel, actor.fadeT)
+				else Sampler.filled(sampleClip(prev, actor.prevTime, actor.phase))
+			pose = Sampler.blend(from, pose, fadeW)
+			actor.plantW = plantOf(prev) + (actor.plantW - plantOf(prev)) * fadeW
 		end
 	end
-	actor.basePose = pose
+	trackOutput(actor, pose, dt)
 
 	-- Upper layer: the class hold. "unarmed" without a weapon (its arms are the clip's). It runs at full weight
 	-- in every state but Roll.
@@ -1310,9 +1535,16 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 		actor.drawAt = now -- a new weapon came out: its draw one-shot plays (a roll does not redraw)
 	end
 	local upperTarget = if state ~= "Roll" then 1 else 0
-	local upperFade = if upperTarget > actor.upperW then UPPER_FADE else UPPER_FADE_OUT
+	local upperFade = UPPER_FADE_OUT
+	if upperTarget > actor.upperW then
+		upperFade = UPPER_FADE
+	elseif state == "Roll" then
+		upperFade = ROLL_UPPER_FADE -- the roll's arm flare must not be half gun hold
+	end
 	actor.upperW = Sampler.stepWeight(actor.upperW, upperTarget, dt, upperFade)
-	actor.tilt += ((TILT[state] or 0) - actor.tilt) * (1 - math.exp(-dt / TILT_TAU))
+	-- A Prone body that has stood up (the get-up) is upright again.
+	local tiltTarget = if state == "Prone" and actor.standUpAt ~= nil then 0 else TILT[state] or 0
+	actor.tilt += (tiltTarget - actor.tilt) * (1 - math.exp(-dt / TILT_TAU))
 	-- The upright clips and the travel lean pitch the whole body forward. The held arms are aimed in world terms,
 	-- so they come up by the same amount: the gun stays where it was however the body leans.
 	local baseRoot = pose.root
@@ -1340,14 +1572,28 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 	local upperClass = actor.upperClass
 
 	-- Aiming: the local player's attribute or a recent shot (the hip-fire snap); a shot alone for everyone else.
-	local firing = now - actor.lastShot < Stance.FIRE_SECONDS
+	-- A long gun also comes out shouldered (pose only: no twist, no camera), then drops to its carry.
+	local firing = now - actor.lastShot < Stance.fireSeconds(stanceClass)
 	local aiming = gunClass ~= nil and Stance.canAim(gunClass) and (inputs.aiming or firing)
-	local aimFade = Stance.aimFade(upperClass or stanceClass, aiming)
-	actor.aimMix = Sampler.stepWeight(actor.aimMix, if aiming then 1 else 0, dt, aimFade)
+	local drawHold = gunClass ~= nil
+		and Stance.canAim(gunClass)
+		and Stance.isLong(gunClass)
+		and now - actor.drawAt < Stance.LONG_DRAW_HOLD
+	local poseAim = aiming or drawHold
+	if poseAim then
+		actor.hipFire = aiming and not inputs.aiming -- raised by the hip-fire window alone
+	end
+	local aimFade = Stance.aimFade(upperClass or stanceClass, poseAim, actor.hipFire)
+	actor.aimMix = Sampler.stepWeight(actor.aimMix, if poseAim then 1 else 0, dt, aimFade)
 	local holdTarget = if state == "Sprint" and not aiming and not recentShot then 1 else 0
 	actor.holdMix = Sampler.stepWeight(actor.holdMix, holdTarget, dt, UPPER_FADE)
 	local airTarget = if AIR_CLIPS[actor.cur] and not aiming then 1 else 0
 	actor.airMix = Sampler.stepWeight(actor.airMix, airTarget, dt, UPPER_FADE)
+	-- The stored weights ramp linearly; every use reads them eased, so no blend starts or stops at full speed.
+	local upperW = Sampler.smooth(actor.upperW)
+	local aimW = Sampler.smooth(actor.aimMix)
+	local holdW = Sampler.smooth(actor.holdMix)
+	local airW = Sampler.smooth(actor.airMix)
 
 	-- The torso twist and the barrel's lag behind the camera, both eased.
 	local twistTarget = 0
@@ -1356,6 +1602,7 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 	end
 	actor.twist = Sampler.damp(actor.twist, twistTarget, dt, Stance.TWIST_TAU)
 	actor.aimYaw = Sampler.damp(actor.aimYaw, inputs.aimYawDeg, dt, Stance.AIM_YAW_TAU)
+	actor.rootYawOff = Sampler.damp(actor.rootYawOff, rootYawFor(actor, inputs, root), dt, ROOT_YAW_TAU)
 
 	-- The pitch the arms and head follow: the barrel with a gun out, else the camera (local player only).
 	local camera = Workspace.CurrentCamera
@@ -1383,7 +1630,7 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 	local isLong = upperClass ~= nil and Stance.isLong(upperClass)
 	local clipRightTarget, clipLeftTarget = 0, 0
 	if state == "Dive" then
-		clipLeftTarget = if isLong then 1 else 1 - actor.aimMix
+		clipLeftTarget = if isLong then 1 else 1 - aimW
 		clipRightTarget = clipLeftTarget
 	elseif state == "Vault" then
 		clipLeftTarget = 1
@@ -1392,6 +1639,8 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 	actor.clipRightW = Sampler.stepWeight(actor.clipRightW, clipRightTarget, dt, CLIP_ARM_FADE)
 	actor.clipLeftW = Sampler.stepWeight(actor.clipLeftW, clipLeftTarget, dt, CLIP_ARM_FADE)
 	local sidestepW = if SIDESTEP_CLIPS[actor.cur] then sidestepWeight(actor.curTime) else 0
+	local handRight = math.max(Sampler.smooth(actor.clipRightW), sidestepW)
+	local handLeft = math.max(Sampler.smooth(actor.clipLeftW), sidestepW)
 
 	local grenadeTarget = if upperClass == "grenade" then Stance.grenadeLean(aimDeg) * actor.upperW else 0
 	actor.grenadeLean = Sampler.damp(actor.grenadeLean, grenadeTarget, dt, Stance.TWIST_TAU)
@@ -1403,9 +1652,9 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 			tilt = actor.tilt + actor.armLift,
 			lift = actor.armLift,
 			twist = actor.twist,
-			holdMix = actor.holdMix,
-			airMix = actor.airMix,
-			aimMix = actor.aimMix,
+			holdMix = holdW,
+			airMix = airW,
+			aimMix = aimW,
 			holdPhase = actor.holdPhase,
 			wobbleT = now + actor.phaseOffset,
 			drawT = now - actor.drawAt,
@@ -1421,8 +1670,9 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 			prevCtx.pumpW = 0
 			prevCtx.throwT = nil
 			local oldRight, oldLeft = armsFor(classPrev, prevCtx, pose)
-			rightArm = mixAngles(oldRight, rightArm, actor.classFade)
-			leftArm = mixAngles(oldLeft, leftArm, actor.classFade)
+			local classW = Sampler.smooth(actor.classFade)
+			rightArm = mixAngles(oldRight, rightArm, classW)
+			leftArm = mixAngles(oldLeft, leftArm, classW)
 		end
 		local clipRight: Angles? = pose.rightArm
 		local clipLeft: Angles? = pose.leftArm
@@ -1430,10 +1680,10 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 			clipRight = Stance.DIVE_LONG
 			clipLeft = Stance.DIVE_LONG
 		end
-		rightArm = mixAngles(rightArm, clipRight, math.max(actor.clipRightW, sidestepW))
-		leftArm = mixAngles(leftArm, clipLeft, math.max(actor.clipLeftW, sidestepW))
+		rightArm = mixAngles(rightArm, clipRight, handRight)
+		leftArm = mixAngles(leftArm, clipLeft, handLeft)
 		local baseNeck = pose.neck
-		local rootYaw = rootYawFor(actor, inputs, root) + actor.twist + throwYaw(upperClass, inputs)
+		local rootYaw = actor.rootYawOff + actor.twist + throwYaw(upperClass, inputs)
 		local upper: Pose = {
 			rightArm = rightArm,
 			leftArm = leftArm,
@@ -1445,21 +1695,27 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 			},
 			root = { yaw = rootYaw },
 		}
-		pose = Sampler.overlay(pose, upper, actor.upperW)
+		pose = Sampler.overlay(pose, upper, upperW)
 		local r = pose.root
-		if YAW_STATES[state] and r ~= nil and r.yaw ~= nil then
-			-- The torso yaw axis is not world up while the body is tilted: turn about the body long axis
-			-- instead (ASSUMPTION: unverified in Studio).
-			-- Dive points the body long axis down, so the same turn needs the opposite roll sign.
-			local sign = if state == "Dive" then -1 else 1
-			pose.root = { pitch = r.pitch, roll = (r.roll or 0) + sign * r.yaw, yaw = 0, pos = r.pos }
+		-- The torso yaw axis is not world up while the body is tilted: turn about the body long axis instead, by
+		-- how far the (eased) tilt has gone, so the swap is continuous both ways (ASSUMPTION: unverified in
+		-- Studio). Dive points the body long axis down, so the same turn needs the opposite roll sign.
+		local k = math.clamp(math.abs(actor.tilt) / 80, 0, 1)
+		if k > 0.001 and r ~= nil and r.yaw ~= nil then
+			local sign = if actor.tilt > 0 then -1 else 1
+			pose.root = { pitch = r.pitch, roll = (r.roll or 0) + sign * r.yaw * k, yaw = r.yaw * (1 - k), pos = r.pos }
 		end
 	end
 
-	-- Additive layer: recoil, the grenade lean, then the life layer (turn lean, winded breathing, skid, ...).
+	-- Additive layer: recoil (the free hand of a handgun does not kick), the grenade lean, then the life layer
+	-- (turn lean, winded breathing, skid, ...).
 	local recoilDeg = if actor.upperW > 0 then recoilNow(actor, now) * actor.upperW else 0
 	if recoilDeg > 0.01 then
-		pose = Sampler.add(pose, { rightArm = { pitch = recoilDeg }, leftArm = { pitch = recoilDeg } })
+		local kick: Pose = { rightArm = { pitch = recoilDeg } }
+		if isLong then
+			kick.leftArm = { pitch = recoilDeg }
+		end
+		pose = Sampler.add(pose, kick)
 	end
 	if actor.grenadeLean > 0.01 then
 		pose = Sampler.add(pose, { root = { pitch = actor.grenadeLean } })
@@ -1469,7 +1725,8 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 		pose = Sampler.add(pose, life)
 	end
 
-	-- Travel lean, then the pivot at the feet for the clips that stand on them.
+	-- Travel lean, then the pivot at the feet for the clips that stand on them. While a planted clip fades
+	-- into one that is not (a roll, a crouch), the pivot shift reads a capped pitch.
 	stepLean(actor, inputs, dt)
 	local leanPitch, leanRoll = actor.travelPitch, actor.travelRoll
 	if math.abs(leanPitch) > 0.01 or math.abs(leanRoll) > 0.01 then
@@ -1478,9 +1735,15 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 			neck = { pitch = LEAN_NECK * leanPitch, roll = -LEAN_NECK * leanRoll },
 		})
 	end
-	actor.plantW = Sampler.stepWeight(actor.plantW, if PLANT_CLIPS[actor.cur] then 1 else 0, dt, FADE)
 	if actor.plantW > 0 then
-		pose = planted(pose, actor.plantW)
+		pose = planted(pose, actor.plantW, if PLANT_CLIPS[actor.cur] then nil else PLANT_FADE_CAP)
+	end
+
+	-- Get-up carry-over (not planted: it turns about the torso, where physics last had the lying body).
+	local getUp = 1 - Sampler.smooth((now - actor.getUpAt) / GETUP_SECONDS)
+	if getUp > 0 then
+		local drop = math.clamp((actor.lowY or root.Position.Y) - root.Position.Y, -3, 0)
+		pose = Sampler.add(pose, { root = { pitch = actor.getUpPitch * getUp, pos = Vector3.new(0, drop * getUp, 0) } })
 	end
 
 	writePose(actor, pose)
@@ -1488,16 +1751,25 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number)
 	-- (along the arm) while aiming, drawing or with the arms handed to the clip.
 	local gripDir: Vector3? = nil
 	local gripMix = 0
+	local shoulder: Vector3? = nil
+	local flip = 0
 	if upperClass ~= nil then
-		gripDir = Stance.gripDir(upperClass, actor.holdMix, actor.airMix, pumpW)
-		local handedBack = math.max(actor.clipRightW, sidestepW)
+		gripDir = Stance.gripDir(upperClass, holdW, airW, pumpW)
 		-- A shotgun pump turns the gun across the body even while aiming.
-		gripMix = actor.upperW * math.max(1 - actor.aimMix, pumpW) * (1 - handedBack)
+		gripMix = upperW * math.max(1 - aimW, pumpW) * (1 - handRight)
+		local shoulderW = upperW * aimW * (1 - handRight)
+		if Stance.GRIP_SHOULDER[upperClass] and shoulderW > 0.001 then
+			local def = heldDef(inputs)
+			shoulder = Stance.shoulderOffset(if def ~= nil then def.size.Z else 2.2) * shoulderW
+		end
+		if upperClass == "pistol" then
+			flip = Stance.pistolFlip(now - actor.drawAt) * upperW * (1 - aimW)
+		end
 	end
-	writeGrip(actor, char, gripDir, gripMix)
+	writeGrip(actor, char, gripDir, gripMix, shoulder, flip)
 end
 
-local function step(owner: Player?, char: Model, dummy: boolean, camPos: Vector3, now: number)
+local function step(owner: Player?, char: Model, dummy: boolean, camPos: Vector3, now: number, dt: number)
 	local actor = actorFor(char, owner, dummy, now)
 	if actor == nil then
 		return
@@ -1512,10 +1784,9 @@ local function step(owner: Player?, char: Model, dummy: boolean, camPos: Vector3
 		releaseAll(actor)
 		resetLife(actor)
 		actor.weight = 0
-		actor.lastTime = now
 		return
 	end
-	animate(actor, char, root :: BasePart, now)
+	animate(actor, char, root :: BasePart, now, dt)
 end
 
 local function addDummy(inst: Instance)
@@ -1548,18 +1819,20 @@ function AnimController:Start()
 	end)
 
 	local warned = false -- one warning is enough; the pcall keeps the loop alive
-	RunService.PreSimulation:Connect(function()
+	RunService.PreSimulation:Connect(function(frameDt: number)
 		local camera = Workspace.CurrentCamera
 		if camera == nil then
 			return
 		end
 		local camPos = camera.CFrame.Position
-		local now = os.clock()
+		local now = os.clock() -- clock for the attribute timestamps (ShotAt, ThrowAt, ... are os.clock)
+		-- The engine's frame step (not a per-actor os.clock difference), so the clips advance with the frame.
+		local dt = math.min(frameDt, MAX_DT)
 		for _, other in Players:GetPlayers() do
 			local char = other.Character
 			if char ~= nil then
 				-- One broken character must not stop the others, or the next frame's poses.
-				local ok, err = pcall(step, other, char, false, camPos, now)
+				local ok, err = pcall(step, other, char, false, camPos, now, dt)
 				if not ok and not warned then
 					warned = true
 					warn(`[AnimController] {other.Name}: {err}`)
@@ -1571,7 +1844,7 @@ function AnimController:Start()
 				dummies[dummy] = nil
 				continue
 			end
-			local ok, err = pcall(step, nil, dummy, true, camPos, now)
+			local ok, err = pcall(step, nil, dummy, true, camPos, now, dt)
 			if not ok and not warned then
 				warned = true
 				warn(`[AnimController] {dummy.Name}: {err}`)
