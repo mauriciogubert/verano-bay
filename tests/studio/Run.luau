@@ -28,6 +28,7 @@ local SPECS = {
 	"Progression",
 	"Heat",
 	"Weapons",
+	"Grenade",
 	"Police",
 	"Robberies",
 	"Movement",

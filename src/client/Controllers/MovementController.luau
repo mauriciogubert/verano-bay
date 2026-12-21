@@ -1,23 +1,30 @@
 --!strict
--- MovementController (combat-movement plan, group A): sprint, slide, dive to prone, roll on
--- landing, vault and mantle for the local character. The decisions live in
+-- MovementController (combat-movement plan, group A; reference video 2): sprint, slide, dive to
+-- prone, rolls, the ledge grab, wall run and sidestep for the local character. The decisions live in
 -- Shared.Logic.Movement (a pure state machine); this file feeds it sensors and input every
 -- PreSimulation and applies the physics of each state on enter, destroying it on exit:
 --   Slide / Dive / Prone: PlatformStand + an AlignOrientation tilting the whole body (so the
---     replicated root CFrame matches what everyone sees) + a LinearVelocity in Plane mode.
---   Roll: the Humanoid stays upright; a short forward LinearVelocity (the spin is a pose).
---   Vault / Mantle: the root follows an arc with every part non-colliding.
+--     replicated root CFrame matches what everyone sees) + a LinearVelocity in Plane mode. A slide
+--     also stops every part but the root and torso colliding, so it fits under a 3-stud gap.
+--   WallRun: PlatformStand + an upright AlignOrientation along the wall + a LinearVelocity in Vector
+--     mode, which holds the height against gravity.
+--   Roll / Sidestep: the Humanoid stays upright; a short LinearVelocity (the spin or lean is a pose).
+--   Vault (the ledge grab): the root hangs, pulls up and moves onto the top with every part non-colliding.
 --   Crouch: no physics at all. The Humanoid stays upright at crouch speed with jumping off;
 --     the lowered body is drawn by the animation system from LocalMove.
--- Keys: Shift or L3 sprint, Q / R3 dive (a forward roll on the ground, a head-first dive in the air),
---   C / LeftCtrl / B crouch and slide, the normal jump key (JumpRequest).
--- Touch: SPRINT (toggle), DIVE and CROUCH buttons.
--- Attributes: sets LocalMove (LocalPlayer); reads Aiming, Downed, Jailed, StunnedUntil.
+-- Keys: Shift or L3 sprint, F / R3 dive (a forward roll on the ground, a head-first dive in the air;
+--   held through the landing it rolls out), C / LeftCtrl / B crouch and slide, Space / ButtonA jump
+--   (a second press in the air grabs a ledge or leaves a wall run), A or D twice quickly sidestep.
+--   The jump also arrives through JumpRequest (the touch button).
+-- Touch: SPRINT (toggle), DIVE (hold to roll out) and CROUCH buttons.
+-- Attributes: sets LocalMove, LocalVaultKind, LocalWallSide, LocalStepSide (LocalPlayer); reads Aiming,
+--   Downed, Jailed, StunnedUntil.
 -- Never writes WalkSpeed while stunned, downed or seated, and never touches PlatformStand
 -- while Downed (HealthService's ragdoll owns it then).
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -27,13 +34,11 @@ local Config = require(ReplicatedStorage.Shared.Config.Movement)
 local Logic = require(ReplicatedStorage.Shared.Logic.Movement)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 
-type VaultPlan = {
-	p0: Vector3,
-	p1: Vector3,
-	dir: Vector3,
-	kind: string,
-	arc: number,
-	height: number, -- obstacle height above the floor
+type ClimbPlan = {
+	p0: Vector3, -- root where the grab started
+	hang: Vector3, -- root hanging against the wall
+	p1: Vector3, -- root standing on the top
+	dir: Vector3, -- flat, into the wall
 }
 
 type Rig = {
@@ -42,13 +47,29 @@ type Rig = {
 	align: AlignOrientation?,
 }
 
-local SLIDE_PITCH = math.rad(70) -- pitched back, feet first
+local SLIDE_PITCH = math.rad(80) -- on the back, feet first
 local DIVE_PITCH = math.rad(-80) -- pitched forward, hands first
 local PRONE_PITCH = math.rad(-90) -- face down
 local TILT_RAY = 4.5 -- ground check for the tilted states: the root sits low when lying down
 local FORCE_PER_MASS = 800
+-- A sidestep happens with no move key held, so the Humanoid brakes against it: 800 only reaches 5 studs/s.
+local STEP_FORCE_PER_MASS = 3000
 local PRONE_DRAG = 60 -- studs/s^2 the dive momentum bleeds off in Prone
-local MIN_VAULT_HEIGHT = 1.5
+local JUMP_REPEAT = 0.1 -- JumpRequest repeats every frame while held: only a longer gap is a new press
+local FORWARD_DOT = 0.5 -- "forward": the move direction within 60 degrees of the camera's look
+local WALL_COS = math.sin(math.rad(Config.wallRun.maxAngle)) -- most |normal . travel| a runnable wall has
+local WALL_GAP = 1.6 -- root distance from the wall during a wall run
+local WALL_PULL = 4 -- studs/s of sideways correction per stud off WALL_GAP
+local WALL_PULL_MAX = 6
+local SIDES = { 1, -1 }
+local HANG_GAP = 0.7 -- root distance from the wall while hanging on a ledge
+local HANG_HEAD_DROP = 0.8 -- the head centre hangs this far below the ledge top
+local HANG_SNAP = 0.06 -- seconds to move from the grab point to the hang
+local CLIMB_RISE_END = 0.45 -- seconds into the climb when the root reaches standing height on the top
+local CLIMB_OVER_START = 0.35 -- seconds into the climb when the root starts moving onto the top
+local CLIMB_OVER_END = 0.6 -- ...and is on it
+local SLIDE_COLLIDERS: { [string]: boolean } = { HumanoidRootPart = true, Torso = true, LowerTorso = true }
+local NO_COLLIDERS: { [string]: boolean } = {}
 
 local MovementController = {}
 
@@ -59,6 +80,8 @@ local humanoid: Humanoid? = nil
 local root: BasePart? = nil
 local castParams = RaycastParams.new()
 castParams.FilterType = Enum.RaycastFilterType.Exclude
+local overlapParams = OverlapParams.new()
+overlapParams.FilterType = Enum.RaycastFilterType.Exclude
 local charConnections: { RBXScriptConnection } = {}
 
 local sprintKey = false
@@ -67,9 +90,17 @@ local syncTouch: (() -> ())? = nil
 local lastSeated = false
 local crouchFlag = false
 local diveFlag = false
+local diveKeyHeld = false
+local diveTouchHeld = false
 local jumpFlag = false
 local jumpHold = false -- true for the step after a jump press stood the player up from Crouch
 local lastJumpRequest = -math.huge
+local lastJumpEdge = -math.huge
+local stepFlag = 0 -- -1 / 1 for a double-tapped A / D, consumed by the next step
+local stepDir: Vector3 = Vector3.xAxis -- the sidestep direction, fixed at the tap
+local lastTapLeft = -math.huge
+local lastTapRight = -math.huge
+local fPrompts: { [ProximityPrompt]: boolean } = {} -- shown prompts on F: F uses them, not the dive
 
 local SEND_INTERVAL = 0.15 -- the server allows 8 MoveState/s (burst 12)
 local lastSent = "Walk"
@@ -82,6 +113,7 @@ local landedFall = 0
 local prevDown = 0
 local platformOwned = false
 local currentSpeed = 0
+local airJump = false -- airborne from a jump (or a wall jump): a wall run may start
 
 local rig: Rig? = nil
 local actionDir: Vector3 = -Vector3.zAxis
@@ -89,9 +121,12 @@ local slideEntry = 0
 local rollEntry = 0
 local diveSpeed = 0
 local momentum = 0
-local vaultPlan: VaultPlan? = nil
-local pendingPlan: VaultPlan? = nil
+local climbPlan: ClimbPlan? = nil
+local pendingPlan: ClimbPlan? = nil
 local savedCollide: { [BasePart]: boolean } = {}
+local wallNormal: Vector3 = Vector3.xAxis -- the wall run's wall, out of the wall
+local wallDistance = 0
+local wallTravel: Vector3 = -Vector3.zAxis -- travel direction when the wall was found
 
 local sprintButton: TextButton? = nil
 
@@ -110,12 +145,17 @@ local function flatUnit(v: Vector3): Vector3?
 	return f.Unit
 end
 
+local function smooth(x: number): number
+	local a = math.clamp(x, 0, 1)
+	return a * a * (3 - 2 * a)
+end
+
 local function isTilted(name: string): boolean
 	return name == "Slide" or name == "Dive" or name == "Prone"
 end
 
 local function isUpright(name: string): boolean
-	return name == "Walk" or name == "Sprint" or name == "Roll" or name == "Crouch"
+	return name == "Walk" or name == "Sprint" or name == "Roll" or name == "Crouch" or name == "Sidestep"
 end
 
 local function isBlocked(h: Humanoid): boolean
@@ -200,7 +240,8 @@ local function destroyRig()
 	current.attachment:Destroy()
 end
 
-local function buildRig(withAlign: boolean)
+-- `vector`: a full 3D velocity (it holds the height too); otherwise only X/Z and gravity still acts.
+local function buildRig(withAlign: boolean, vector: boolean?, forcePerMass: number?)
 	destroyRig()
 	local r = root
 	if r == nil then
@@ -210,18 +251,25 @@ local function buildRig(withAlign: boolean)
 	attachment.Name = "MovementAttachment"
 	attachment.Parent = r
 
-	local force = math.max(r.AssemblyMass, 1) * FORCE_PER_MASS
+	local force = math.max(r.AssemblyMass, 1) * (forcePerMass or FORCE_PER_MASS)
 	local velocity = Instance.new("LinearVelocity")
 	velocity.Name = "MovementVelocity"
 	velocity.Attachment0 = attachment
-	velocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
-	velocity.PrimaryTangentAxis = Vector3.xAxis
-	velocity.SecondaryTangentAxis = Vector3.zAxis
 	velocity.RelativeTo = Enum.ActuatorRelativeTo.World
 	velocity.ForceLimitsEnabled = true
-	velocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-	velocity.MaxPlanarAxesForce = Vector2.new(force, force)
-	velocity.PlaneVelocity = Vector2.zero
+	if vector then
+		velocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+		velocity.ForceLimitMode = Enum.ForceLimitMode.Magnitude
+		velocity.MaxForce = force
+		velocity.VectorVelocity = Vector3.zero
+	else
+		velocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
+		velocity.PrimaryTangentAxis = Vector3.xAxis
+		velocity.SecondaryTangentAxis = Vector3.zAxis
+		velocity.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+		velocity.MaxPlanarAxesForce = Vector2.new(force, force)
+		velocity.PlaneVelocity = Vector2.zero
+	end
 	velocity.Parent = r
 
 	local align: AlignOrientation? = nil
@@ -248,6 +296,13 @@ local function setPlanar(dir: Vector3, speed: number)
 	end
 end
 
+local function setVector(v: Vector3)
+	local current = rig
+	if current then
+		current.velocity.VectorVelocity = v
+	end
+end
+
 local function setTarget(dir: Vector3, pitch: number)
 	local current = rig
 	if current and current.align then
@@ -264,6 +319,27 @@ local function cameraYawDir(): Vector3
 		end
 	end
 	return actionDir
+end
+
+-- Remembers every colliding part of the character except those named in `keep`; holdCollideOff
+-- turns them off each frame (the Humanoid turns some back on) and restoreCollide puts them back.
+local function saveCollide(keep: { [string]: boolean })
+	table.clear(savedCollide)
+	local c = character
+	if c == nil then
+		return
+	end
+	for _, part in c:GetDescendants() do
+		if part:IsA("BasePart") and part.CanCollide and not keep[part.Name] then
+			savedCollide[part] = true
+		end
+	end
+end
+
+local function holdCollideOff()
+	for part in savedCollide do
+		part.CanCollide = false
+	end
 end
 
 local function restoreCollide()
@@ -284,8 +360,8 @@ local function setPlatformStand()
 	platformOwned = true
 end
 
--- Back upright: PlatformStand off and the Humanoid gets up. Skipped while Downed.
-local function leaveTilt()
+-- Back upright: PlatformStand off and the Humanoid gets up (or falls, `airborne`). Skipped while Downed.
+local function leaveTilt(airborne: boolean?)
 	if not platformOwned then
 		return
 	end
@@ -298,7 +374,7 @@ local function leaveTilt()
 	end
 	h.PlatformStand = false
 	if h.Health > 0 and h.SeatPart == nil then
-		h:ChangeState(Enum.HumanoidStateType.GettingUp)
+		h:ChangeState(if airborne then Enum.HumanoidStateType.Freefall else Enum.HumanoidStateType.GettingUp)
 	end
 end
 
@@ -306,11 +382,20 @@ local function cleanup()
 	destroyRig()
 	restoreCollide()
 	leaveTilt()
-	vaultPlan = nil
+	climbPlan = nil
 	pendingPlan = nil
 end
 
 -- Sensors ------------------------------------------------------------------------------
+
+-- Root height above the floor when standing (R6 has HipHeight 0: legs 2 + half the root 1).
+local function standHeight(): number
+	local h, r = humanoid, root
+	if h == nil or r == nil or h.HipHeight <= 0 then
+		return 3
+	end
+	return h.HipHeight + r.Size.Y / 2
+end
 
 local function groundRay(): boolean
 	local r = root
@@ -320,68 +405,114 @@ local function groundRay(): boolean
 	return Workspace:Raycast(r.Position, Vector3.new(0, -TILT_RAY, 0), castParams) ~= nil
 end
 
--- Looks ahead for a wall to vault over or a ledge to mantle. Returns "none" or a plan.
-local function scanVault(): (string, VaultPlan?)
-	local r, h = root, humanoid
-	if r == nil or h == nil then
-		return "none", nil
+-- The wall run holds the body upright: ground is a little under the feet.
+local function feetRay(): boolean
+	local r = root
+	if r == nil then
+		return false
 	end
-	local v = Config.vault
-	local dir = flatUnit(h.MoveDirection) or flatUnit(r.CFrame.LookVector)
-	if dir == nil then
-		return "none", nil
-	end
-	local floor = Workspace:Raycast(r.Position, Vector3.new(0, -6, 0), castParams)
-	if floor == nil then
-		return "none", nil
-	end
-	local floorY = floor.Position.Y
-	local rootToFloor = r.Position.Y - floorY
+	return Workspace:Raycast(r.Position, Vector3.new(0, -(standHeight() + 0.3), 0), castParams) ~= nil
+end
 
-	local wall = Workspace:Raycast(Vector3.new(r.Position.X, floorY + 1, r.Position.Z), dir * v.reach, castParams)
-	if wall == nil or math.abs(wall.Normal.Y) > 0.3 then
-		return "none", nil
+local function somethingOverhead(): boolean
+	local r = root
+	if r == nil then
+		return false
 	end
+	return Workspace:Raycast(r.Position, Vector3.new(0, Config.slide.headroom, 0), castParams) ~= nil
+end
 
-	-- The top surface: a downward ray just inside the obstacle's near edge.
-	local probe = wall.Position + dir * 0.4
-	local topOrigin = Vector3.new(probe.X, floorY + v.mantleMaxHeight + 1, probe.Z)
-	local top = Workspace:Raycast(topOrigin, Vector3.new(0, -(v.mantleMaxHeight + 1 - MIN_VAULT_HEIGHT), 0), castParams)
-	if top == nil or top.Normal.Y < 0.7 then
-		return "none", nil
+-- A wall to run on beside the root for travel along `travel`: side (-1 left, 1 right, 0 none),
+-- its normal and its distance. `only` limits the check to one side (0: both, right first).
+local function scanWall(travel: Vector3, only: number): (number, Vector3, number)
+	local r = root
+	if r == nil then
+		return 0, Vector3.zero, 0
 	end
-	local topY = top.Position.Y
-	local height = topY - floorY
-
-	-- Head room above the top.
-	local blockedAbove = Workspace:Raycast(top.Position + Vector3.new(0, 0.1, 0), Vector3.new(0, 5.5, 0), castParams)
-	if blockedAbove ~= nil then
-		return "none", nil
-	end
-
-	local p0 = r.Position
-	if height <= v.maxHeight then
-		-- A thin obstacle can be vaulted: a ray back from beyond maxDepth must meet its far face.
-		local farProbe = Vector3.new(wall.Position.X, topY - 0.3, wall.Position.Z) + dir * v.maxDepth
-		local back = Workspace:Raycast(farProbe, -dir * v.maxDepth, castParams)
-		if back ~= nil then
-			local farFace = farProbe - dir * back.Distance
-			local landXZ = farFace + dir * 1.6
-			local ground = Workspace:Raycast(
-				Vector3.new(landXZ.X, topY + 1, landXZ.Z),
-				Vector3.new(0, -(height + 9), 0),
-				castParams
-			)
-			if ground ~= nil then
-				local p1 = Vector3.new(landXZ.X, ground.Position.Y + rootToFloor, landXZ.Z)
-				local arc = math.max(1, topY + 2.5 - (p0.Y + p1.Y) / 2)
-				return "vault", { p0 = p0, p1 = p1, dir = dir, kind = "vault", arc = arc, height = height }
+	local w = Config.wallRun
+	local right = travel:Cross(Vector3.yAxis)
+	for _, side in SIDES do
+		if only == 0 or only == side then
+			local hit = Workspace:Raycast(r.Position, right * (side * w.reach), castParams)
+			if hit and math.abs(hit.Normal.Y) < w.maxNormalY and math.abs(hit.Normal:Dot(travel)) <= WALL_COS then
+				return side, hit.Normal, hit.Distance
 			end
 		end
 	end
-	local onTop = wall.Position + dir * 1.2
-	local p1 = Vector3.new(onTop.X, topY + rootToFloor, onTop.Z)
-	return "mantle", { p0 = p0, p1 = p1, dir = dir, kind = "mantle", arc = 0, height = height }
+	return 0, Vector3.zero, 0
+end
+
+-- `travel` turned to run along the wall with this normal.
+local function alongWall(travel: Vector3, normal: Vector3): Vector3
+	return flatUnit(travel - normal * travel:Dot(normal)) or travel
+end
+
+-- Another player or NPC is never a ledge.
+local function isCharacterPart(part: Instance): boolean
+	local model = part:FindFirstAncestorOfClass("Model")
+	return model ~= nil and model:FindFirstChildOfClass("Humanoid") ~= nil
+end
+
+-- True when a solid part fills the box. A raycast skips a part it starts inside, so the ledge scan
+-- checks the climb target and the top ray's start with this.
+local function solidIn(cframe: CFrame, size: Vector3): boolean
+	for _, part in Workspace:GetPartBoundsInBox(cframe, size, overlapParams) do
+		if part.CanCollide and not isCharacterPart(part) then
+			return true
+		end
+	end
+	return false
+end
+
+-- The ledge grab: a near-vertical wall just ahead whose top is near the head, with room on top.
+local function scanLedge(): ClimbPlan?
+	local r, h, c = root, humanoid, character
+	if r == nil or h == nil or c == nil then
+		return nil
+	end
+	local v = Config.vault
+	local dir = flatUnit(h.MoveDirection) or cameraYawDir()
+	local head = c:FindFirstChild("Head")
+	local headY = if head and head:IsA("BasePart") then head.Position.Y else r.Position.Y + 1.5
+
+	local wall = Workspace:Raycast(r.Position, dir * v.reach, castParams)
+	if wall == nil or math.abs(wall.Normal.Y) > 0.3 or isCharacterPart(wall.Instance) then
+		return nil
+	end
+
+	-- The top surface: a downward ray just inside the wall's face, from above the highest grab to the lowest.
+	local probe = wall.Position + dir * 0.4
+	local fromY = headY + v.maxAboveHead + 0.5
+	local depth = v.maxAboveHead + 0.5 - v.minAboveHead
+	local topFrom = Vector3.new(probe.X, fromY, probe.Z)
+	if solidIn(CFrame.new(topFrom), Vector3.new(0.2, 0.2, 0.2)) then
+		return nil -- the ray would start inside the wall and find a seam lower down
+	end
+	local top = Workspace:Raycast(topFrom, Vector3.new(0, -depth, 0), castParams)
+	if top == nil or top.Normal.Y < 0.7 or top.Position.Y > headY + v.maxAboveHead or isCharacterPart(top.Instance) then
+		return nil
+	end
+	local topY = top.Position.Y
+
+	-- Room to stand on the top.
+	if Workspace:Raycast(top.Position + Vector3.new(0, 0.1, 0), Vector3.new(0, v.headroom, 0), castParams) then
+		return nil
+	end
+
+	local face = Vector3.new(wall.Position.X, 0, wall.Position.Z)
+	local hangXZ = face - dir * HANG_GAP
+	local onTop = face + dir * 1.2
+	local hangY = topY - HANG_HEAD_DROP - (headY - r.Position.Y)
+	-- The body must fit where the climb ends (feet just above the top, about 5 studs tall).
+	if solidIn(CFrame.new(onTop.X, topY + 2.6, onTop.Z), Vector3.new(1.8, 4.6, 1)) then
+		return nil
+	end
+	return {
+		p0 = r.Position,
+		hang = Vector3.new(hangXZ.X, hangY, hangXZ.Z),
+		p1 = Vector3.new(onTop.X, topY + standHeight(), onTop.Z),
+		dir = dir,
+	}
 end
 
 -- State enter / per-frame ----------------------------------------------------------------
@@ -392,12 +523,16 @@ local function enterState(from: string, to: string)
 		return
 	end
 	destroyRig()
-	if from == "Vault" then
+	if from == "Vault" or from == "Slide" then
 		restoreCollide()
 	end
-	local holdsPlatform = to == "Slide" or to == "Dive" or to == "Prone" or to == "Vault"
+	local holdsPlatform = to == "Slide" or to == "Dive" or to == "Prone" or to == "Vault" or to == "WallRun"
 	if not holdsPlatform then
-		leaveTilt()
+		leaveTilt(from == "WallRun")
+	end
+	if from == "WallRun" then
+		-- One wall run per jump: only a jump off (jumpOffWall) allows another before landing.
+		airJump = false
 	end
 	local vel = r.AssemblyLinearVelocity
 	local look = flatUnit(r.CFrame.LookVector) or -Vector3.zAxis
@@ -409,6 +544,8 @@ local function enterState(from: string, to: string)
 		buildRig(true)
 		setTarget(actionDir, SLIDE_PITCH)
 		setPlanar(actionDir, slideEntry)
+		saveCollide(SLIDE_COLLIDERS)
+		holdCollideOff()
 	elseif to == "Dive" then
 		local vertical = Config.dive.up
 		if machine.diveKind == "air" then
@@ -443,6 +580,18 @@ local function enterState(from: string, to: string)
 		rollEntry = math.max(currentSpeed, Config.roll.speed)
 		buildRig(false)
 		setPlanar(actionDir, rollEntry)
+	elseif to == "Sidestep" then
+		actionDir = stepDir
+		buildRig(false, nil, STEP_FORCE_PER_MASS)
+		setPlanar(actionDir, Logic.sidestepSpeed(0))
+	elseif to == "WallRun" then
+		actionDir = alongWall(wallTravel, wallNormal)
+		local speed = Config.wallRun.speed
+		setPlatformStand()
+		buildRig(true, true)
+		setTarget(actionDir, 0)
+		setVector(actionDir * speed)
+		r.AssemblyLinearVelocity = actionDir * speed
 	elseif to == "Vault" then
 		local plan = pendingPlan
 		pendingPlan = nil
@@ -451,19 +600,39 @@ local function enterState(from: string, to: string)
 			cleanup()
 			return
 		end
-		vaultPlan = plan
+		climbPlan = plan
 		setPlatformStand()
-		table.clear(savedCollide)
-		local c = character
-		if c then
-			for _, part in c:GetDescendants() do
-				if part:IsA("BasePart") and part.CanCollide then
-					savedCollide[part] = true
-				end
-			end
-		end
+		saveCollide(NO_COLLIDERS)
+		holdCollideOff()
+		r.AssemblyLinearVelocity = Vector3.zero
 	end
 	applyWalkSpeed()
+end
+
+-- The jump off a wall run: up and away from the wall, keeping the run along it.
+local function jumpOffWall()
+	local r = root
+	if r == nil then
+		return
+	end
+	local w = Config.wallRun
+	r.AssemblyLinearVelocity = actionDir * w.speed + wallNormal * w.jumpAway + Vector3.new(0, w.jumpUp, 0)
+	airJump = true
+end
+
+-- Root position `t` seconds into the ledge climb: to the hang, hold, then up and over onto the top.
+local function climbPosition(plan: ClimbPlan, t: number): Vector3
+	local hangTime = Config.vault.hangTime
+	if t < hangTime then
+		return plan.p0:Lerp(plan.hang, smooth(t / HANG_SNAP))
+	end
+	local up = smooth((t - hangTime) / (CLIMB_RISE_END - hangTime))
+	local over = smooth((t - CLIMB_OVER_START) / (CLIMB_OVER_END - CLIMB_OVER_START))
+	return Vector3.new(
+		plan.hang.X + (plan.p1.X - plan.hang.X) * over,
+		plan.hang.Y + (plan.p1.Y - plan.hang.Y) * up,
+		plan.hang.Z + (plan.p1.Z - plan.hang.Z) * over
+	)
 end
 
 local function updateState(dt: number)
@@ -473,8 +642,8 @@ local function updateState(dt: number)
 	end
 	local name = machine.name
 	if name == "Slide" then
-		local t = math.clamp(machine.timer / Config.slide.duration, 0, 1)
-		setPlanar(actionDir, slideEntry + (Config.slide.endSpeed - slideEntry) * t)
+		setPlanar(actionDir, Logic.slideSpeed(slideEntry, machine.timer))
+		holdCollideOff()
 	elseif name == "Dive" then
 		setPlanar(actionDir, diveSpeed)
 	elseif name == "Prone" then
@@ -496,29 +665,23 @@ local function updateState(dt: number)
 	elseif name == "Roll" then
 		local t = math.clamp(machine.timer / Config.roll.duration, 0, 1)
 		setPlanar(actionDir, rollEntry * (1 - (1 - Config.roll.carry) * t))
+	elseif name == "Sidestep" then
+		setPlanar(actionDir, Logic.sidestepSpeed(machine.timer))
+	elseif name == "WallRun" then
+		-- Follow the wall as it turns and hold WALL_GAP from it; no vertical speed.
+		actionDir = alongWall(actionDir, wallNormal)
+		local pull = math.clamp((wallDistance - WALL_GAP) * WALL_PULL, -WALL_PULL_MAX, WALL_PULL_MAX)
+		setTarget(actionDir, 0)
+		setVector(actionDir * Config.wallRun.speed - wallNormal * pull)
 	elseif name == "Vault" then
-		local plan = vaultPlan
+		local plan = climbPlan
 		if plan == nil then
 			return
 		end
-		local alpha = math.clamp(machine.timer / Logic.vaultDuration(machine), 0, 1)
-		local pos: Vector3
-		if plan.kind == "vault" then
-			pos = plan.p0:Lerp(plan.p1, alpha) + Vector3.new(0, math.sin(math.pi * alpha) * plan.arc, 0)
-		else
-			local upA = math.clamp(alpha / 0.65, 0, 1)
-			local fwdA = math.clamp((alpha - 0.4) / 0.6, 0, 1)
-			pos = Vector3.new(
-				plan.p0.X + (plan.p1.X - plan.p0.X) * fwdA,
-				plan.p0.Y + (plan.p1.Y - plan.p0.Y) * upA,
-				plan.p0.Z + (plan.p1.Z - plan.p0.Z) * fwdA
-			)
-		end
+		local pos = climbPosition(plan, machine.timer)
 		r.CFrame = CFrame.lookAt(pos, pos + plan.dir)
 		r.AssemblyLinearVelocity = Vector3.zero
-		for part in savedCollide do
-			part.CanCollide = false
-		end
+		holdCollideOff()
 	end
 end
 
@@ -563,12 +726,15 @@ local function onPreSimulation(dt: number)
 	local speed = Vector3.new(vel.X, 0, vel.Z).Magnitude
 	currentSpeed = speed
 	local down = math.max(0, -vel.Y)
+	local name = machine.name
 
 	local grounded: boolean
-	if isTilted(machine.name) then
+	if isTilted(name) then
 		grounded = groundRay()
-	elseif machine.name == "Vault" then
+	elseif name == "Vault" then
 		grounded = true
+	elseif name == "WallRun" then
+		grounded = feetRay()
 	else
 		grounded = h.FloorMaterial ~= Enum.Material.Air or landedPending
 	end
@@ -577,30 +743,66 @@ local function onPreSimulation(dt: number)
 		prevDown = down
 	end
 
+	local move = h.MoveDirection
+	local moving = move.Magnitude > 0.1
 	local input: Logic.Input = {
 		sprint = sprintKey or sprintToggle,
 		crouchPressed = crouchFlag,
 		divePressed = diveFlag,
 		jumpPressed = jumpFlag,
-		moving = h.MoveDirection.Magnitude > 0.1,
+		moving = moving,
 		aiming = player:GetAttribute("Aiming") == true,
+		diveHeld = diveKeyHeld or diveTouchHeld,
+		forward = moving and move.Unit:Dot(cameraYawDir()) > FORWARD_DOT,
+		stepPressed = stepFlag,
 	}
 	crouchFlag = false
 	diveFlag = false
 	jumpFlag = false
+	stepFlag = 0
 	-- The press that stands the player up must not also jump: keep JumpHeight at 0 through this step.
-	jumpHold = machine.name == "Crouch" and input.jumpPressed
+	jumpHold = name == "Crouch" and input.jumpPressed
 
+	-- The ledge grab: scanned only on a jump press in the air once grabAfter has passed.
 	local vaultKind = "none"
-	local vaultHeight = 0
 	pendingPlan = nil
-	local canScan = input.jumpPressed and not blocked and grounded
-	if canScan and (machine.name == "Walk" or machine.name == "Sprint") then
-		local kind, plan = scanVault()
-		vaultKind = kind
-		pendingPlan = plan
-		if plan then
-			vaultHeight = plan.height
+	local airTime = machine.airTime + dt
+	if input.jumpPressed and not blocked and not grounded and airTime >= Config.vault.grabAfter then
+		if name ~= "Vault" and name ~= "WallRun" then
+			pendingPlan = scanLedge()
+			if pendingPlan ~= nil then
+				vaultKind = "mantle"
+			end
+		end
+	end
+
+	-- Wall run: keep checking the same side while running; look both ways after a sprint jump.
+	local wallSide = 0
+	if name == "WallRun" then
+		local side, normal, distance = scanWall(actionDir, machine.wallSide)
+		wallSide = side
+		if side ~= 0 then
+			wallNormal = normal
+			wallDistance = distance
+		end
+	elseif
+		(name == "Walk" or name == "Sprint")
+		and airJump
+		and not grounded
+		and not blocked
+		and input.sprint
+		and input.forward == true
+		and machine.wallRunCooldown <= 0
+	then
+		local travel = flatUnit(vel) or flatUnit(move)
+		if travel then
+			local side, normal, distance = scanWall(travel, 0)
+			wallSide = side
+			if side ~= 0 then
+				wallNormal = normal
+				wallDistance = distance
+				wallTravel = travel
+			end
 		end
 	end
 
@@ -614,21 +816,28 @@ local function onPreSimulation(dt: number)
 		speed = speed,
 		fallSpeed = fall,
 		vault = vaultKind,
-		vaultHeight = vaultHeight,
 		blocked = blocked,
+		wallSide = wallSide,
+		overhead = name == "Slide" and somethingOverhead(),
 	}
 	local _, events = Logic.step(machine, input, sensors, dt)
 	landedPending = false
 
 	local exiting = machine.name
+	local wallJump = false
 	for _, event in events do
 		local from = string.match(event, "^exit:(%a+)$")
 		local to = string.match(event, "^enter:(%a+)$")
-		if from then
+		if event == "wallJump" then
+			wallJump = true
+		elseif from then
 			exiting = from
 		elseif to then
 			enterState(exiting, to)
 		end
+	end
+	if wallJump then
+		jumpOffWall()
 	end
 	if blocked and machine.name == "Walk" and (rig ~= nil or platformOwned) then
 		cleanup()
@@ -639,15 +848,21 @@ local function onPreSimulation(dt: number)
 
 	if machine.name ~= localMove then
 		localMove = machine.name
-		-- Set before LocalMove, so AnimController picks the Mantle clip on the same change.
+		-- Set before LocalMove, so AnimController reads them on the same change.
 		if localMove == "Vault" then
 			player:SetAttribute("LocalVaultKind", machine.vaultKind)
+		elseif localMove == "Sidestep" then
+			player:SetAttribute("LocalStepSide", machine.stepSide)
+		end
+		local side = if localMove == "WallRun" then machine.wallSide else 0
+		if player:GetAttribute("LocalWallSide") ~= side then
+			player:SetAttribute("LocalWallSide", side)
 		end
 		player:SetAttribute("LocalMove", localMove)
 	end
 	-- Coalesced send: only the latest state, at most once per SEND_INTERVAL, never the same twice.
 	local now = os.clock()
-	-- A mantle goes out as "Mantle" so other players see the ledge climb, not the short vault.
+	-- A ledge climb goes out as "Mantle" so other players see the climb clip.
 	local wire = if machine.name == "Vault" and machine.vaultKind == "mantle" then "Mantle" else machine.name
 	if wire ~= lastSent and now - lastSendTime >= SEND_INTERVAL then
 		lastSent = wire
@@ -673,11 +888,15 @@ local function detach()
 	refreshSprintButton()
 	crouchFlag = false
 	diveFlag = false
+	diveTouchHeld = false
 	jumpFlag = false
 	jumpHold = false
+	stepFlag = 0
+	airJump = false
 	character = nil
 	humanoid = nil
 	root = nil
+	player:SetAttribute("LocalWallSide", 0)
 	player:SetAttribute("LocalMove", "Walk")
 end
 
@@ -693,7 +912,13 @@ local function attach(c: Model)
 	root = r
 	baseJumpHeight = h.JumpHeight
 	castParams.FilterDescendantsInstances = { c }
+	overlapParams.FilterDescendantsInstances = { c }
 	local stateConn = h.StateChanged:Connect(function(old: Enum.HumanoidStateType, new: Enum.HumanoidStateType)
+		if new == Enum.HumanoidStateType.Jumping then
+			airJump = true
+		elseif new == Enum.HumanoidStateType.Landed or new == Enum.HumanoidStateType.Running then
+			airJump = false
+		end
 		if old == Enum.HumanoidStateType.Freefall and new == Enum.HumanoidStateType.Landed then
 			landedPending = true
 			landedFall = prevDown
@@ -720,6 +945,51 @@ local function bindAction(context: InputContext, name: string, keys: { Enum.KeyC
 	end
 	action.Parent = context
 	return action
+end
+
+-- One jump press from any source. The key action and JumpRequest both report the same press, a
+-- frame or so apart: only the first counts.
+local function jumpEdge()
+	local now = os.clock()
+	if now - lastJumpEdge > JUMP_REPEAT then
+		jumpFlag = true
+		lastJumpEdge = now
+	end
+end
+
+-- A or D: the second tap of the same key within the window sidesteps that way, relative to the
+-- camera's right at this moment.
+local function onStepTap(side: number)
+	local now = os.clock()
+	local last = if side < 0 then lastTapLeft else lastTapRight
+	local stamp = now
+	if Logic.isDoubleTap(last, now) then
+		local camera = Workspace.CurrentCamera
+		local right = if camera then flatUnit(camera.CFrame.RightVector) else nil
+		stepDir = (right or Vector3.xAxis) * side
+		stepFlag = side
+		stamp = -math.huge -- a third tap starts a new pair
+	end
+	if side < 0 then
+		lastTapLeft = stamp
+	else
+		lastTapRight = stamp
+	end
+end
+
+-- A shown prompt on F (shop, garage, car): F works the prompt then, not the dive.
+local function fPromptUp(): boolean
+	for prompt in fPrompts do
+		if prompt.Parent ~= nil and prompt.Enabled then
+			return true
+		end
+		fPrompts[prompt] = nil -- destroyed or disabled without PromptHidden
+	end
+	return false
+end
+
+local function isPress(io: InputObject): boolean
+	return io.UserInputType == Enum.UserInputType.Touch or io.UserInputType == Enum.UserInputType.MouseButton1
 end
 
 local function makeButton(gui: ScreenGui, name: string, text: string, pos: UDim2): TextButton
@@ -759,8 +1029,17 @@ local function buildTouchGui()
 	crouch.Activated:Connect(function()
 		crouchFlag = true
 	end)
-	dive.Activated:Connect(function()
-		diveFlag = true
+	-- DIVE acts on touch-down and counts as held until the finger lifts (held through a landing: roll out).
+	dive.InputBegan:Connect(function(io: InputObject)
+		if isPress(io) then
+			diveFlag = true
+			diveTouchHeld = true
+		end
+	end)
+	dive.InputEnded:Connect(function(io: InputObject)
+		if isPress(io) then
+			diveTouchHeld = false
+		end
 	end)
 	local function sync()
 		-- Hidden while seated: the car's own touch pedals sit in the same corner.
@@ -768,6 +1047,9 @@ local function buildTouchGui()
 		sprint.Visible = touch
 		crouch.Visible = touch
 		dive.Visible = touch
+		if not touch then
+			diveTouchHeld = false
+		end
 	end
 	syncTouch = sync
 	sync()
@@ -779,11 +1061,15 @@ local function setup()
 	local context = Instance.new("InputContext")
 	context.Name = "Movement"
 	context.Priority = 500
+	-- Sink stays off: the default controls still need Space, A and D (and every other key here).
 	context.Sink = false
 	local sprintAction = bindAction(context, "Sprint", { Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3 })
 	local crouchAction = bindAction(context, "Crouch", { Enum.KeyCode.C, Enum.KeyCode.LeftControl })
 	local padAction = bindAction(context, "CrouchPad", { Enum.KeyCode.ButtonB })
-	local diveAction = bindAction(context, "Dive", { Enum.KeyCode.Q, Enum.KeyCode.ButtonR3 })
+	local diveAction = bindAction(context, "Dive", { Enum.KeyCode.F, Enum.KeyCode.ButtonR3 })
+	local jumpAction = bindAction(context, "Jump", { Enum.KeyCode.Space, Enum.KeyCode.ButtonA })
+	local stepLeftAction = bindAction(context, "StepLeft", { Enum.KeyCode.A })
+	local stepRightAction = bindAction(context, "StepRight", { Enum.KeyCode.D })
 	context.Parent = player
 
 	sprintAction.Pressed:Connect(function()
@@ -796,7 +1082,13 @@ local function setup()
 		crouchFlag = true
 	end)
 	diveAction.Pressed:Connect(function()
-		diveFlag = true
+		if not fPromptUp() then
+			diveFlag = true
+			diveKeyHeld = true
+		end
+	end)
+	diveAction.Released:Connect(function()
+		diveKeyHeld = false
 	end)
 	padAction.Pressed:Connect(function()
 		-- B backs out of a menu instead: a menu that hid itself this frame still counts as open.
@@ -804,13 +1096,28 @@ local function setup()
 			crouchFlag = true
 		end
 	end)
+	jumpAction.Pressed:Connect(jumpEdge)
+	stepLeftAction.Pressed:Connect(function()
+		onStepTap(-1)
+	end)
+	stepRightAction.Pressed:Connect(function()
+		onStepTap(1)
+	end)
 	UserInputService.JumpRequest:Connect(function()
 		-- JumpRequest fires repeatedly while held: only the first request of a press counts.
 		local now = os.clock()
-		if now - lastJumpRequest > 0.2 then
-			jumpFlag = true
+		if now - lastJumpRequest > JUMP_REPEAT then
+			jumpEdge()
 		end
 		lastJumpRequest = now
+	end)
+	ProximityPromptService.PromptShown:Connect(function(prompt: ProximityPrompt)
+		if prompt.KeyboardKeyCode == Enum.KeyCode.F then
+			fPrompts[prompt] = true
+		end
+	end)
+	ProximityPromptService.PromptHidden:Connect(function(prompt: ProximityPrompt)
+		fPrompts[prompt] = nil
 	end)
 
 	player:GetAttributeChangedSignal("Aiming"):Connect(applyWalkSpeed)

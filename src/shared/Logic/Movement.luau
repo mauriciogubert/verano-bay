@@ -1,8 +1,8 @@
 --!strict
--- Pure movement state machine (combat-movement plan, group A). No Roblox calls, so Lune
--- can test it. step() mutates the state table it is given and returns it with the events
--- of this step: "exit:<State>", "enter:<State>" and "standUp" (Prone began to stand).
--- Timers live inside the state.
+-- Pure movement state machine (combat-movement plan, group A; reference video 2). No Roblox calls,
+-- so Lune can test it. step() mutates the state table it is given and returns it with the events
+-- of this step: "exit:<State>", "enter:<State>", "standUp" (Prone began to stand) and "wallJump"
+-- (Jump pressed during a wall run: the controller adds the jump-off impulse). Timers live inside the state.
 
 local Config = require("../Config/Movement")
 
@@ -12,14 +12,19 @@ export type State = {
 	slideCooldown: number, -- seconds until a slide may start again
 	wasGrounded: boolean, -- grounded at the previous step: the landing edge
 	standing: boolean, -- Prone only: the stand-up timer is running
-	vaultKind: string, -- Vault only: "vault" | "mantle"
-	vaultHeight: number, -- Vault only: height of the obstacle the scan found
+	autoStand: boolean, -- Prone only: a dive landing without the key held, which gets up by itself
+	vaultKind: string, -- Vault only: "mantle" (the ledge grab, the only climb)
 	airTime: number, -- seconds since the last grounded step (Crouch ends after too long in the air)
 	diveCooldown: number, -- seconds until a dive or roll key press works again
 	diveKind: string, -- Dive only: "slide" (slide + jump) | "air" (dive key in the air)
 	sprintLatch: boolean, -- Crouch only: sprint has been held since the crouch began, so it does not end it
+	wallSide: number, -- WallRun only: -1 wall on the left, 1 on the right
+	wallRunCooldown: number, -- seconds until a wall run may start again
+	stepSide: number, -- Sidestep only: -1 left, 1 right of the camera
+	stepCooldown: number, -- seconds until a sidestep may start again
 }
 
+-- The fields after `aiming` are optional so callers that predate them still work.
 export type Input = {
 	sprint: boolean, -- sprint held (or toggled)
 	crouchPressed: boolean, -- edge: pressed this step
@@ -27,15 +32,19 @@ export type Input = {
 	jumpPressed: boolean, -- edge: pressed this step
 	moving: boolean,
 	aiming: boolean,
+	diveHeld: boolean?, -- the dive key is down (a dive landing rolls instead of lying flat)
+	forward: boolean?, -- moving roughly the way the camera looks
+	stepPressed: number?, -- edge: -1 / 1 when A / D was double-tapped this step, else 0 or nil
 }
 
 export type Sensors = {
 	grounded: boolean,
 	speed: number, -- horizontal speed
 	fallSpeed: number, -- downward speed, the value just before touching down on a landing step
-	vault: string, -- "none" | "vault" | "mantle"
-	vaultHeight: number, -- height of the obstacle behind `vault` (0 when none)
+	vault: string, -- "none" | "mantle": a ledge ahead to grab (scanned only on an airborne jump press)
 	blocked: boolean, -- downed, jailed, stunned, seated or dead
+	wallSide: number?, -- -1 / 1 a wall to run on at that side, 0 or nil none
+	overhead: boolean?, -- Slide only: something within the headroom ray above the root
 }
 
 local Movement = {}
@@ -48,8 +57,11 @@ Movement.Prone = "Prone"
 Movement.Roll = "Roll"
 Movement.Vault = "Vault"
 Movement.Crouch = "Crouch"
+Movement.WallRun = "WallRun"
+Movement.Sidestep = "Sidestep"
 
-Movement.names = { "Walk", "Sprint", "Slide", "Dive", "Prone", "Roll", "Vault", "Crouch" }
+-- Letters only, at most 8 each: the MoveState remote's limit.
+Movement.names = { "Walk", "Sprint", "Slide", "Dive", "Prone", "Roll", "Vault", "Crouch", "WallRun", "Sidestep" }
 
 function Movement.isValidName(name: string): boolean
 	return table.find(Movement.names, name) ~= nil
@@ -62,22 +74,44 @@ function Movement.newState(): State
 		slideCooldown = 0,
 		wasGrounded = true,
 		standing = false,
-		vaultKind = "vault",
-		vaultHeight = 0,
+		autoStand = false,
+		vaultKind = "mantle",
 		airTime = 0,
 		diveCooldown = 0,
 		diveKind = "slide",
 		sprintLatch = false,
+		wallSide = 0,
+		wallRunCooldown = 0,
+		stepSide = 0,
+		stepCooldown = 0,
 	}
 end
 
--- How long the current Vault lasts. A mantle takes longer the higher the ledge.
-function Movement.vaultDuration(state: State): number
-	local v = Config.vault
-	if state.vaultKind == "mantle" then
-		return v.mantleTime + v.mantleTimePerStud * math.max(0, state.vaultHeight - v.mantleBaseHeight)
-	end
-	return v.vaultTime
+-- How long a Vault (the ledge climb) lasts.
+function Movement.vaultDuration(): number
+	return Config.vault.mantleTime
+end
+
+-- Slide speed `t` seconds in: from `entry` down to endSpeed over the duration with most of the
+-- slow-down early, then endSpeed (a slide kept going under a ceiling).
+function Movement.slideSpeed(entry: number, t: number): number
+	local c = Config.slide
+	local left = 1 - math.clamp(t / c.duration, 0, 1)
+	return c.endSpeed + (entry - c.endSpeed) * left ^ c.decelPower
+end
+
+-- Sidestep speed `t` seconds in: a straight ease-out to endFraction of the start speed, sized so the
+-- whole dash covers `distance`.
+function Movement.sidestepSpeed(t: number): number
+	local c = Config.sidestep
+	local start = 2 * c.distance / (c.duration * (1 + c.endFraction))
+	local alpha = math.clamp(t / c.duration, 0, 1)
+	return start * (1 - (1 - c.endFraction) * alpha)
+end
+
+-- A second tap of the same key within the window. `lastTap` is -math.huge when there was none.
+function Movement.isDoubleTap(lastTap: number, now: number): boolean
+	return now - lastTap <= Config.sidestep.tapWindow
 end
 
 local function go(state: State, to: string, events: { string })
@@ -87,13 +121,25 @@ local function go(state: State, to: string, events: { string })
 		state.slideCooldown = Config.slide.cooldown
 	elseif from == "Roll" or (from == "Dive" and to == "Prone") then
 		state.diveCooldown = Config.roll.cooldown
+	elseif from == "WallRun" then
+		state.wallRunCooldown = Config.wallRun.cooldown
+	elseif from == "Sidestep" then
+		state.stepCooldown = Config.sidestep.cooldown
 	end
 	state.name = to
 	state.timer = 0
 	state.standing = false
+	state.autoStand = false
 	-- Sprint still held from before the crouch must not end it: only a fresh press does.
 	state.sprintLatch = to == "Crouch"
 	table.insert(events, `enter:{to}`)
+end
+
+local function tickCooldowns(state: State, dt: number)
+	state.slideCooldown = math.max(0, state.slideCooldown - dt)
+	state.diveCooldown = math.max(0, state.diveCooldown - dt)
+	state.wallRunCooldown = math.max(0, state.wallRunCooldown - dt)
+	state.stepCooldown = math.max(0, state.stepCooldown - dt)
 end
 
 -- Staying in Sprint needs no ground, so a sprint-jump keeps its speed.
@@ -110,6 +156,11 @@ local function canDive(state: State, input: Input): boolean
 	return input.divePressed and state.diveCooldown <= 0
 end
 
+-- Walk and Crouch: the dive key rolls only while moving; standing still on the ground it does nothing.
+local function canDiveFromFeet(state: State, input: Input, sensors: Sensors): boolean
+	return canDive(state, input) and (input.moving or not sensors.grounded)
+end
+
 -- The dive key: a roll on the ground, a head-first dive in the air.
 local function diveKey(state: State, sensors: Sensors, events: { string })
 	if sensors.grounded then
@@ -120,19 +171,48 @@ local function diveKey(state: State, sensors: Sensors, events: { string })
 	end
 end
 
--- Transitions shared by Walk and Sprint. Returns true when it moved to another state.
-local function fromGround(state: State, input: Input, sensors: Sensors, landed: boolean, events: { string }): boolean
-	if landed and input.moving and sensors.fallSpeed >= Config.roll.fallSpeedForRoll then
-		go(state, "Roll", events)
-		return true
+-- A hard landing while moving rolls (Walk and Sprint).
+local function hardLanding(input: Input, sensors: Sensors, landed: boolean): boolean
+	return landed and input.moving and sensors.fallSpeed >= Config.roll.fallSpeedForRoll
+end
+
+-- The ledge grab: a jump press in the air, long enough after takeoff, with a ledge ahead.
+local function canGrab(state: State, input: Input, sensors: Sensors): boolean
+	return input.jumpPressed
+		and not sensors.grounded
+		and sensors.vault ~= "none"
+		and state.airTime >= Config.vault.grabAfter
+		and state.name ~= "Vault"
+		and state.name ~= "WallRun"
+end
+
+-- A double-tapped A or D on the ground (Walk, Sprint and Crouch call this).
+local function tryStep(state: State, input: Input, sensors: Sensors, events: { string }): boolean
+	local side = input.stepPressed or 0
+	if side == 0 or not sensors.grounded or state.stepCooldown > 0 then
+		return false
 	end
-	if input.jumpPressed and sensors.grounded and sensors.vault ~= "none" then
-		state.vaultKind = sensors.vault
-		state.vaultHeight = sensors.vaultHeight
-		go(state, "Vault", events)
-		return true
+	state.stepSide = if side < 0 then -1 else 1
+	go(state, "Sidestep", events)
+	return true
+end
+
+-- Airborne with sprint held, moving forward, beside a wall (Walk and Sprint call this).
+local function tryWallRun(state: State, input: Input, sensors: Sensors, events: { string }): boolean
+	local side = sensors.wallSide or 0
+	if
+		side == 0
+		or sensors.grounded
+		or not canKeepSprint(input)
+		or input.forward ~= true
+		or state.wallRunCooldown > 0
+		or state.airTime < Config.wallRun.minAirTime
+	then
+		return false
 	end
-	return false
+	state.wallSide = if side < 0 then -1 else 1
+	go(state, "WallRun", events)
+	return true
 end
 
 function Movement.step(state: State, input: Input, sensors: Sensors, dt: number): (State, { string })
@@ -145,34 +225,41 @@ function Movement.step(state: State, input: Input, sensors: Sensors, dt: number)
 		if state.name ~= "Walk" then
 			go(state, "Walk", events)
 		end
-		state.slideCooldown = math.max(0, state.slideCooldown - dt)
-		state.diveCooldown = math.max(0, state.diveCooldown - dt)
+		tickCooldowns(state, dt)
 		return state, events
 	end
 
 	state.timer += dt
-	state.slideCooldown = math.max(0, state.slideCooldown - dt)
-	state.diveCooldown = math.max(0, state.diveCooldown - dt)
+	tickCooldowns(state, dt)
 	local name = state.name
 
+	if canGrab(state, input, sensors) then
+		state.vaultKind = sensors.vault
+		go(state, "Vault", events)
+		return state, events
+	end
+
 	if name == "Walk" then
-		if fromGround(state, input, sensors, landed, events) then
-			return state, events
-		end
-		if canDive(state, input) then
+		if hardLanding(input, sensors, landed) then
+			go(state, "Roll", events)
+		elseif canDiveFromFeet(state, input, sensors) then
 			diveKey(state, sensors, events)
+		elseif tryStep(state, input, sensors, events) then
+			return state, events
 		elseif input.crouchPressed and sensors.grounded then
 			go(state, "Crouch", events)
 		elseif canStartSprint(input, sensors) then
 			go(state, "Sprint", events)
+		else
+			tryWallRun(state, input, sensors, events)
 		end
 	elseif name == "Crouch" then
 		if not input.sprint then
 			state.sprintLatch = false
 		end
-		if canDive(state, input) then
+		if canDiveFromFeet(state, input, sensors) then
 			diveKey(state, sensors, events)
-		else
+		elseif not tryStep(state, input, sensors, events) then
 			-- Crouch or jump stands up; failing that a fresh sprint press runs; failing that a long fall stands up.
 			local stand = input.crouchPressed or input.jumpPressed
 			if not stand and not state.sprintLatch and canStartSprint(input, sensors) then
@@ -182,11 +269,12 @@ function Movement.step(state: State, input: Input, sensors: Sensors, dt: number)
 			end
 		end
 	elseif name == "Sprint" then
-		if fromGround(state, input, sensors, landed, events) then
-			return state, events
-		end
-		if canDive(state, input) then
+		if hardLanding(input, sensors, landed) then
+			go(state, "Roll", events)
+		elseif canDive(state, input) then
 			diveKey(state, sensors, events)
+		elseif tryStep(state, input, sensors, events) then
+			return state, events
 		elseif
 			input.crouchPressed
 			and sensors.grounded
@@ -196,6 +284,8 @@ function Movement.step(state: State, input: Input, sensors: Sensors, dt: number)
 			go(state, "Slide", events)
 		elseif input.crouchPressed and sensors.grounded then
 			go(state, "Crouch", events)
+		elseif tryWallRun(state, input, sensors, events) then
+			return state, events
 		elseif not canKeepSprint(input) then
 			go(state, "Walk", events)
 		end
@@ -208,20 +298,32 @@ function Movement.step(state: State, input: Input, sensors: Sensors, dt: number)
 		elseif input.crouchPressed and state.timer >= Config.slide.cancelAfter then
 			go(state, "Crouch", events)
 		elseif state.timer >= Config.slide.duration then
-			go(state, "Walk", events)
+			-- Never stand up under something: slide on at endSpeed, then crouch if it is still there.
+			if sensors.overhead ~= true then
+				go(state, "Walk", events)
+			elseif state.timer >= Config.slide.maxDuration then
+				go(state, "Crouch", events)
+			end
 		end
 	elseif name == "Dive" then
 		if sensors.grounded and state.timer >= Config.dive.minAirTime then
-			go(state, if input.moving then "Roll" else "Prone", events)
+			if input.diveHeld == true then
+				go(state, "Roll", events)
+			else
+				go(state, "Prone", events)
+				state.autoStand = true
+			end
 		end
 	elseif name == "Prone" then
+		-- A dive landing without the key held gets up by itself after landStand.
+		local autoUp = state.autoStand and state.timer >= Config.dive.landStand
 		if state.standing then
 			if state.timer >= Config.prone.standUp then
 				go(state, "Walk", events)
 			end
 		elseif canDive(state, input) then
 			go(state, "Roll", events)
-		elseif input.crouchPressed or input.jumpPressed then
+		elseif input.crouchPressed or input.jumpPressed or autoUp then
 			state.standing = true
 			state.timer = 0
 			table.insert(events, "standUp")
@@ -231,7 +333,23 @@ function Movement.step(state: State, input: Input, sensors: Sensors, dt: number)
 			go(state, "Walk", events)
 		end
 	elseif name == "Vault" then
-		if state.timer >= Movement.vaultDuration(state) then
+		if state.timer >= Movement.vaultDuration() then
+			go(state, "Walk", events)
+		end
+	elseif name == "WallRun" then
+		-- Leaving lands in Sprint while it is still held.
+		local after = if canKeepSprint(input) then "Sprint" else "Walk"
+		local wallGone = sensors.wallSide ~= state.wallSide
+		if input.jumpPressed then
+			table.insert(events, "wallJump")
+			go(state, after, events)
+		elseif sensors.grounded or wallGone or input.forward ~= true or state.timer >= Config.wallRun.duration then
+			go(state, after, events)
+		end
+	elseif name == "Sidestep" then
+		if canDive(state, input) then
+			diveKey(state, sensors, events)
+		elseif state.timer >= Config.sidestep.duration then
 			go(state, "Walk", events)
 		end
 	end

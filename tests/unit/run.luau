@@ -23,6 +23,7 @@ local specs: { Spec } = {
 	{ name = "Progression", tests = require("./Progression.spec") },
 	{ name = "Heat", tests = require("./Heat.spec") },
 	{ name = "Weapons", tests = require("./Weapons.spec") },
+	{ name = "Grenade", tests = require("./Grenade.spec") },
 	{ name = "Police", tests = require("./Police.spec") },
 	{ name = "Robberies", tests = require("./Robberies.spec") },
 	{ name = "Movement", tests = require("./Movement.spec") },

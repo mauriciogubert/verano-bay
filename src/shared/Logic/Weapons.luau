@@ -1,5 +1,5 @@
 --!strict
--- Pure weapon maths: damage, armor, fire rate, pellet spread, shop checks.
+-- Pure weapon maths: damage, armor, fire rate, pellet spread, shop checks, the gun slung on the back.
 
 local Config = require("../Config/Weapons")
 
@@ -57,10 +57,26 @@ function Weapons.canBuy(def: Config.WeaponDef?, rank: number, owned: boolean, ca
 	return true, nil
 end
 
+-- The long gun slung on the back: the first id in shop order whose class is in Config.longClasses, that the
+-- player carries (carried[id]) and is not holding (held). nil when there is none.
+function Weapons.slungId(carried: { [string]: boolean }, held: string?): string?
+	for _, id in Config.order do
+		local def = Config.list[id]
+		if def ~= nil and carried[id] == true and id ~= held and Config.longClasses[def.class] == true then
+			return id
+		end
+	end
+	return nil
+end
+
 -- Rounds a purchase of `count` can actually add, and its cost.
-function Weapons.ammoPurchase(count: number, have: number): (number, number)
-	local add = math.clamp(math.floor(count), 0, math.max(0, Config.maxAmmo - have))
-	return add, add * Config.ammoPrice
+-- Rounds a purchase adds and what it costs. A def with `restock` (grenades) has its own price and cap.
+function Weapons.ammoPurchase(count: number, have: number, def: Config.WeaponDef?): (number, number)
+	local restock = if def then def.restock else nil
+	local cap = if restock then restock.max else Config.maxAmmo
+	local price = if restock then restock.price else Config.ammoPrice
+	local add = math.clamp(math.floor(count), 0, math.max(0, cap - have))
+	return add, add * price
 end
 
 return Weapons

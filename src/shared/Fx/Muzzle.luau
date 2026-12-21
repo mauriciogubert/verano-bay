@@ -1,9 +1,9 @@
 --!strict
--- Muzzle.flash(attachment, at): a short flash part with a PointLight, a big soft white bloom
--- ball and a couple of grey smoke puffs, at the attachment's world position when it is given
--- and still in the world, otherwise at `at`. The flash lasts Config.Fx.muzzleSeconds, the
--- bloom Config.Fx.muzzle.bloomTime, the smoke Config.Fx.muzzle.smokeTime. Client only. Every
--- part is anchored, non-colliding and animated by one RenderStepped loop.
+-- Muzzle.flash(attachment, at): a white glow blob (a neon ball about 0.4 of a torso width, with a
+-- white PointLight) for one frame, Config.Fx.muzzleSeconds, and a couple of grey smoke puffs, at
+-- the attachment's world position when it is given and still in the world, otherwise at `at`.
+-- The smoke lasts Config.Fx.muzzle.smokeTime. Client only. Every part is anchored, non-colliding
+-- and animated by one RenderStepped loop.
 
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -13,15 +13,16 @@ local Config = require("../Config/Fx")
 local FOLDER_NAME = "Fx"
 local MAX_ACTIVE = 40
 local MAX_SMOKE = 60
-local COLOR = Color3.fromRGB(255, 200, 120)
+local FLASH_SIZE = 0.8 -- studs: about 0.4 of a 2-stud torso
+local FLASH_TRANSPARENCY = 0.1
+local COLOR = Color3.new(1, 1, 1)
 local SMOKE_COLOR = Color3.fromRGB(150, 150, 150)
-local BLOOM_TRANSPARENCY = 0.3
 local SMOKE_START_SIZE = 0.5
 local SMOKE_END_SIZE = 1.6
 local SMOKE_START_TRANSPARENCY = 0.6
 local SMOKE_DRIFT = 1.5 -- studs up over the smoke's life
 
-type Flash = { part: Part, bloom: Part, age: number }
+type Flash = { part: Part, age: number }
 type Smoke = { part: Part, origin: Vector3, age: number }
 
 local Muzzle = {}
@@ -41,20 +42,15 @@ local function getFolder(): Folder
 	return folder
 end
 
-local function newPart(name: string, material: Enum.Material): Part
-	local part = Instance.new("Part")
-	part.Name = name
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.CastShadow = false
-	part.Material = material
-	return part
-end
-
 local function newBall(name: string, material: Enum.Material, color: Color3, size: number): Part
-	local ball = newPart(name, material)
+	local ball = Instance.new("Part")
+	ball.Name = name
+	ball.Anchored = true
+	ball.CanCollide = false
+	ball.CanQuery = false
+	ball.CanTouch = false
+	ball.CastShadow = false
+	ball.Material = material
 	ball.Shape = Enum.PartType.Ball
 	ball.Color = color
 	ball.Size = Vector3.new(size, size, size)
@@ -62,16 +58,11 @@ local function newBall(name: string, material: Enum.Material, color: Color3, siz
 end
 
 local function step(dt: number)
-	local bloomTime = Config.muzzle.bloomTime
 	for i = #flashes, 1, -1 do
 		local flash = flashes[i]
 		flash.age += dt
-		if flash.age >= bloomTime and flash.bloom.Parent then
-			flash.bloom:Destroy()
-		end
 		if flash.age >= Config.muzzleSeconds or flash.part.Parent == nil then
 			flash.part:Destroy()
-			flash.bloom:Destroy()
 			table.remove(flashes, i)
 		end
 	end
@@ -106,13 +97,11 @@ function Muzzle.flash(attachment: Attachment?, at: Vector3)
 	end
 	while #flashes >= MAX_ACTIVE do
 		flashes[1].part:Destroy()
-		flashes[1].bloom:Destroy()
 		table.remove(flashes, 1)
 	end
 	local folder = getFolder()
-	local part = newPart("MuzzleFlash", Enum.Material.Neon)
-	part.Color = COLOR
-	part.Size = Vector3.new(0.35, 0.35, 0.5)
+	local part = newBall("MuzzleFlash", Enum.Material.Neon, COLOR, FLASH_SIZE)
+	part.Transparency = FLASH_TRANSPARENCY
 	part.CFrame = cframe
 	local light = Instance.new("PointLight")
 	light.Color = COLOR
@@ -120,12 +109,7 @@ function Muzzle.flash(attachment: Attachment?, at: Vector3)
 	light.Brightness = 4
 	light.Parent = part
 	part.Parent = folder
-
-	local bloom = newBall("MuzzleBloom", Enum.Material.Neon, Color3.new(1, 1, 1), Config.muzzle.bloom)
-	bloom.Transparency = BLOOM_TRANSPARENCY
-	bloom.CFrame = cframe
-	bloom.Parent = folder
-	table.insert(flashes, { part = part, bloom = bloom, age = 0 })
+	table.insert(flashes, { part = part, age = 0 })
 
 	for _ = 1, Config.muzzle.smoke do
 		while #smokes >= MAX_SMOKE do

@@ -61,5 +61,64 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(add, 49)
 			expect.eq(cost, 98)
 		end,
+		["grenades refill at their own price and cap"] = function()
+			local add, cost = Weapons.ammoPurchase(3, 1, Config.list.FRAG)
+			expect.eq(add, 3)
+			expect.eq(cost, 900)
+			add, cost = Weapons.ammoPurchase(3, 4, Config.list.FRAG)
+			expect.eq(add, 1, "capped at 5")
+			expect.eq(cost, 300)
+			add = Weapons.ammoPurchase(100, 0, Config.list.MX)
+			expect.eq(add, 100, "guns keep the round price and cap")
+		end,
+		["every weapon has one of the six classes and a crosshair"] = function()
+			local classes = { "pistol", "revolver", "rifle", "sniper", "shotgun", "grenade" }
+			for id, def in Config.list do
+				expect.eq(def.id, id, id .. ".id")
+				expect.truthy(#id <= 8, id .. " fits the 8-byte remote id")
+				expect.truthy(table.find(classes, def.class) ~= nil, id .. ".class " .. tostring(def.class))
+				expect.eq(type(def.cross), "table", id .. ".cross")
+				for _, key in { "rest", "move", "aim", "perShot", "max" } do
+					local n = def.cross[key]
+					expect.truthy(type(n) == "number" and n >= 0, id .. ".cross." .. key)
+				end
+				expect.truthy(def.cross.recover > 0, id .. ".cross.recover")
+			end
+		end,
+		["long classes are rifle, sniper and shotgun"] = function()
+			expect.deepEq(Config.longClasses, { rifle = true, sniper = true, shotgun = true })
+			expect.eq(Config.list.MX.class, "rifle")
+			expect.eq(Config.list.K7.class, "rifle")
+			expect.eq(Config.list.SR1.class, "sniper")
+			expect.eq(Config.list.R12.class, "shotgun")
+			expect.eq(Config.list.P9.class, "pistol")
+			expect.eq(Config.list.RV6.class, "revolver")
+			expect.eq(Config.list.FRAG.class, "grenade")
+		end,
+		["the shop sells the seven weapons in order"] = function()
+			expect.deepEq(Config.order, { "P9", "RV6", "MX", "R12", "K7", "SR1", "FRAG" })
+			for _, id in Config.order do
+				expect.truthy(Config.list[id] ~= nil, id .. " is defined")
+			end
+			expect.eq((Weapons.canBuy(Config.list.RV6, 3, false, 3500)), true)
+			expect.eq(select(2, Weapons.canBuy(Config.list.FRAG, 7, false, 100000)), "needs rank 8")
+		end,
+		["only grenades carry grenade numbers and only the sniper a scope"] = function()
+			for id, def in Config.list do
+				expect.eq(def.grenade ~= nil, def.class == "grenade", id .. ".grenade")
+				expect.eq(def.scope ~= nil, def.class == "sniper", id .. ".scope")
+			end
+			local g = Config.list.FRAG.grenade
+			expect.truthy(g.speed > 0 and g.radius > 0 and g.fuse >= 0, "FRAG numbers")
+			expect.truthy(g.fuse < g.maxFlight, "the fuse is shorter than the flight cap")
+			expect.deepEq(Config.list.SR1.scope, { 25, 9 })
+		end,
+		["the first carried long gun not in the hands is slung"] = function()
+			expect.eq(Weapons.slungId({ MX = true, K7 = true }, nil), "MX")
+			expect.eq(Weapons.slungId({ MX = true, K7 = true }, "MX"), "K7")
+			expect.eq(Weapons.slungId({ SR1 = true, R12 = true }, "P9"), "R12")
+			expect.eq(Weapons.slungId({ SR1 = true }, "SR1"), nil)
+			expect.eq(Weapons.slungId({ P9 = true, RV6 = true, FRAG = true }, nil), nil)
+		end,
 	}
 end

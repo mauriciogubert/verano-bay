@@ -11,8 +11,9 @@
 --   NpcDown / PlatformStand (outside drive, sit, slump): ragdoll or tumble owns the rig, so it is released.
 --   Layers:   base clip crossfaded over 0.22 s (stride clips advance by distance), an idle fidget on top,
 --             head awareness of the local player, tremble, steering and breathing as additive offsets.
---   Armed:    a rig holding a Tool with a "WeaponId" attribute carries it low-ready, runs the "Chase" gait,
---             and raises the arm straight out (with a recoil flick) when "NpcShotAt" changes.
+--   Armed:    a rig holding a Tool with a "WeaponId" attribute (or a police officer) uses the player's pistol
+--             hold: the right arm straight forward, the left arm free. It runs the "Chase" gait (pistol forward)
+--             and steadies the arm on the target (with a recoil flick) when "NpcShotAt" changes.
 --   Hit:      a change of "HitAt" adds a 0.35 s stagger (lean back, arms flung out) over any layer.
 --   Lean:     a rig on the move tips toward where it is going and pivots at the feet (shared/Anim/Lean.luau),
 --             the same way players do.
@@ -103,12 +104,11 @@ local HEAD_TURN_DEG = 30
 local HEAD_TURN_EASE, HEAD_TURN_HOLD = 0.5, 1
 local BREATH_STUDS = 0.012 -- studs
 local BREATH_HZ = 0.28
--- Armed NPCs: low-ready while walking or standing, arm straight out for a moment after each shot.
-local READY_RIGHT = { pitch = 52, roll = -14, yaw = 0 }
-local READY_LEFT = { pitch = 14, roll = 5, yaw = 0 }
+-- Armed NPCs: the pistol class hold (the right arm straight forward, adducted a little inward, the left arm the
+-- clip's own) while walking or standing, steadied on the target for a moment after each shot.
+local READY_RIGHT = { pitch = 90, roll = -10, yaw = 0 }
 local FIRE_RIGHT = { pitch = 88, roll = -4, yaw = 0 }
-local FIRE_LEFT = { pitch = 18, roll = 6, yaw = 0 }
-local READY_FADE = 0.2 -- seconds to raise or lower the low-ready arms
+local READY_FADE = 0.2 -- seconds to raise or lower the held arm
 local FIRE_HOLD = 1.2 -- seconds the firing pose lasts after a shot
 local FIRE_IN, FIRE_OUT = 0.12, 0.25
 local RECOIL_DEG = 9
@@ -467,9 +467,9 @@ end
 
 -- Frame -------------------------------------------------------------------------------------------
 
--- Armed layer: the low-ready gun arm while standing or walking (the run gaits already carry the right hand up)
--- and the arm straight out for FIRE_HOLD seconds after each NpcShotAt change, with a recoil flick. On the move
--- the left arm is left to the walk's own swing; standing, it hangs at READY_LEFT.
+-- Armed layer: the pistol hold while standing or walking (Chase already holds it forward) and the arm steadied
+-- on the target for FIRE_HOLD seconds after each NpcShotAt change, with a recoil flick. The left arm is never
+-- held: it is the clip's own (the walk's swing, the idle's hang).
 local function applyArmed(actor: Actor, pose: Pose, state: string, armed: boolean, dt: number): Pose
 	local active = armed and state == ""
 	local shotAt = numberAttr(actor.rig, "NpcShotAt")
@@ -483,14 +483,10 @@ local function applyArmed(actor: Actor, pose: Pose, state: string, armed: boolea
 	actor.shotW = Sampler.stepWeight(actor.shotW, if firing then 1 else 0, dt, if firing then FIRE_IN else FIRE_OUT)
 	actor.recoil *= 0.5 ^ (dt / RECOIL_HALF_LIFE)
 	if actor.armW > 0 then
-		local held: Pose = { rightArm = READY_RIGHT }
-		if NpcClips.clips[actor.cur].stride == nil then
-			held.leftArm = READY_LEFT
-		end
-		pose = Sampler.overlay(pose, held, Sampler.ease("sine", actor.armW))
+		pose = Sampler.overlay(pose, { rightArm = READY_RIGHT }, Sampler.ease("sine", actor.armW))
 	end
 	if actor.shotW > 0 then
-		pose = Sampler.overlay(pose, { rightArm = FIRE_RIGHT, leftArm = FIRE_LEFT }, Sampler.ease("sine", actor.shotW))
+		pose = Sampler.overlay(pose, { rightArm = FIRE_RIGHT }, Sampler.ease("sine", actor.shotW))
 	end
 	return pose
 end

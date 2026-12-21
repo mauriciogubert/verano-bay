@@ -1,8 +1,33 @@
 --!strict
--- Pure maths for the on-foot camera feel: damping, roll, field of view, zoom and shot kick. Numbers only (no
--- Roblox datatypes), so Lune can test it. Yaw rate is positive when the camera turns left.
+-- Pure maths for the on-foot camera feel: damping, roll, field of view, zoom distance and shot kick. Numbers only
+-- (no Roblox datatypes), so Lune can test it. Yaw rate is positive when the camera turns left.
 
 local Config = require("../Config/Camera")
+
+-- The roll numbers. The shipped ones (Config/Camera) are all 0; tests and tuning pass their own.
+export type RollTuning = {
+	rollPerYawRate: number,
+	rollStrafe: number,
+	strafeCap: number,
+	rollSlide: number,
+	rollDrop: number,
+	rollDive: number,
+	rollRoll: number,
+	rollMax: number,
+	climbFallSpeed: number,
+}
+
+local SHIPPED_ROLL: RollTuning = {
+	rollPerYawRate = Config.rollPerYawRate,
+	rollStrafe = Config.rollStrafe,
+	strafeCap = Config.strafeCap,
+	rollSlide = Config.rollSlide,
+	rollDrop = Config.rollDrop,
+	rollDive = Config.rollDive,
+	rollRoll = Config.rollRoll,
+	rollMax = Config.rollMax,
+	climbFallSpeed = Config.climbFallSpeed,
+}
 
 local CameraFeel = {}
 
@@ -14,61 +39,100 @@ function CameraFeel.damp(current: number, target: number, dt: number, tau: numbe
 	return target + (current - target) * math.exp(-dt / tau)
 end
 
-local function sign(x: number): number
-	return if x < 0 then -1 else 1
-end
-
 -- Roll in degrees; positive leans the view into a right turn. `strafe` is the sideways speed in camera space over
--- Config.strafeSpeed (positive = moving right).
-function CameraFeel.rollTarget(yawRateDeg: number, strafe: number, state: string, verticalSpeed: number): number
-	local c = Config
+-- Config.strafeSpeed (positive = moving right). `side` is the camera shoulder (1 right, -1 left): the state leans
+-- go toward the strafe, or toward the shoulder when there is no strafe.
+function CameraFeel.rollTarget(
+	yawRateDeg: number,
+	strafe: number,
+	state: string,
+	verticalSpeed: number,
+	side: number,
+	tuning: RollTuning?
+): number
+	local c: RollTuning = tuning or SHIPPED_ROLL
 	local strafeTerm = math.clamp(strafe, -c.strafeCap, c.strafeCap) * c.rollStrafe
+	local lean = if strafeTerm > 0 then 1 elseif strafeTerm < 0 then -1 elseif side < 0 then -1 else 1
 	local roll = -yawRateDeg * c.rollPerYawRate + strafeTerm
 	if state == "Slide" then
-		roll += c.rollSlide
+		roll += c.rollSlide * (if side < 0 then -1 else 1)
 	end
 	if state == "Dive" then
-		roll += c.rollDive * sign(strafeTerm)
+		roll += c.rollDive * lean
 	elseif state == "Roll" then
-		roll += c.rollRoll * sign(strafeTerm)
+		roll += c.rollRoll * lean
 		if verticalSpeed < -c.climbFallSpeed then
-			roll += c.rollDrop * sign(strafeTerm)
+			roll += c.rollDrop * lean
 		end
 	elseif state == "Vault" or verticalSpeed < -c.climbFallSpeed then
-		roll += c.rollDrop * sign(strafeTerm)
+		roll += c.rollDrop * lean
 	end
 	return math.clamp(roll, -c.rollMax, c.rollMax)
 end
 
-function CameraFeel.fovTarget(state: string, speed: number, aiming: boolean, scoped: boolean, scopeFov: number): number
+-- Field of view of the scope step `step` (1-based, clamped to the steps there are), or nil without steps.
+function CameraFeel.scopeFov(steps: { number }?, step: number): number?
+	if steps == nil or #steps == 0 then
+		return nil
+	end
+	return steps[math.clamp(math.floor(step + 0.5), 1, #steps)]
+end
+
+-- `scopeFov` is the scope step's field of view while scoped, nil otherwise.
+function CameraFeel.fovTarget(state: string, speed: number, aiming: boolean, scopeFov: number?): number
 	local c = Config
-	if scoped then
+	if scopeFov then
 		return scopeFov
 	end
 	if aiming then
 		return c.baseFov * c.aimFovScale
 	end
 	if state == "Sprint" then
-		return c.baseFov + (c.sprintFov - c.baseFov) * math.clamp((speed - 16) / 9, 0, 1)
+		local t = math.clamp((speed - c.sprintFovFrom) / (c.sprintFovTo - c.sprintFovFrom), 0, 1)
+		return c.baseFov + (c.sprintFov - c.baseFov) * t
 	end
 	return c.baseFov
 end
 
-function CameraFeel.zoomTarget(state: string, verticalSpeed: number, firing: boolean, aiming: boolean): number
-	local c = Config
+-- Which camera distance applies (a key of Config.zoom). Hip fire does not change it.
+function CameraFeel.zoomKey(state: string, verticalSpeed: number, aiming: boolean): string
 	if state == "Dive" then
-		return c.zoomDive
+		return "Dive"
 	end
-	if state == "Vault" or verticalSpeed < -c.climbFallSpeed then
-		return c.zoomClimb
+	if state == "Vault" then
+		return "Climb"
 	end
-	if firing or aiming then
-		return c.zoomFiring
+	if state == "WallRun" then
+		return "WallRun"
+	end
+	if verticalSpeed < -Config.climbFallSpeed then
+		return "Climb"
+	end
+	if aiming then
+		return "Aim"
 	end
 	if state == "Sprint" or state == "Roll" then
-		return c.zoomSprint
+		return "Sprint"
 	end
-	return c.zoomNormal
+	return "Normal"
+end
+
+function CameraFeel.zoomDistance(key: string): number
+	local stop = Config.zoom[key] or Config.zoom.Normal
+	return stop.distance
+end
+
+-- Time constant of the ease from distance `fromKey` to distance `toKey`: the enter time of the new distance, or
+-- the leave time of the old one when going back to normal.
+function CameraFeel.zoomTau(fromKey: string, toKey: string): number
+	local to = Config.zoom[toKey]
+	local enter = if to then to.enter else nil
+	if enter then
+		return enter / Config.zoomSettle
+	end
+	local from = Config.zoom[fromKey]
+	local leave = if from then from.leave else nil
+	return (leave or 0) / Config.zoomSettle
 end
 
 -- Pitch kick in degrees for one shot.

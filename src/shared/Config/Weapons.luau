@@ -1,8 +1,44 @@
 --!strict
 -- Weapons, ammo and armor (GAME_PROMPT 7.6 starting values).
 
+-- Crosshair ring diameters in reference pixels: pixels of a 480-wide frame (the reference
+-- video), scaled on screen by viewport width / 480. The ring is also the shot cone: a bullet
+-- leaves anywhere inside it.
+export type Crosshair = {
+	rest: number, -- hip, standing still
+	move: number, -- hip, at walk speed or faster
+	aim: number, -- aiming (right click), standing still
+	perShot: number, -- bloom added by each shot
+	max: number, -- bloom cap
+	recover: number, -- seconds for bloom to fall back to the base size
+	hideStill: boolean?, -- no ring at all while standing still at the hip (sniper)
+}
+
+-- Thrown weapons (class "grenade").
+export type Grenade = {
+	speed: number, -- studs/s at release
+	radius: number, -- studs: full damage inside half of this, falling to 25% at the edge
+	fuse: number, -- seconds from first ground contact to the blast
+	maxFlight: number, -- seconds: it blows in the air after this
+}
+
+-- A refill priced per item, sold in these pack sizes, carried up to max.
+export type Restock = { price: number, packs: { number }, max: number }
+
+-- Hold classes, read by AnimController and WeaponController:
+-- "pistol"   compact handgun held level in front, arm straight forward ("in the middle")
+-- "revolver" long revolver held barrel-up beside the head
+-- "rifle"    two-handed long gun, low-ready muzzle down, shouldered to aim
+-- "sniper"   two-handed long gun held across the chest, full-screen scope to aim
+-- "shotgun"  two-handed pump gun, high-ready barrel up, pumps after each shot
+-- "grenade"  thrown: right hand up with the grenade, aim arc, underarm throw
 export type WeaponDef = {
 	id: string,
+	class: string,
+	cross: Crosshair,
+	scope: { number }?, -- sniper: field of view (degrees) of each scope zoom step, scroll or re-aim to step
+	grenade: Grenade?,
+	restock: Restock?, -- own refill price and cap (grenades); without it, Weapons.ammoPrice and maxAmmo
 	name: string,
 	damage: number, -- per bullet (per pellet for the shotgun)
 	rpm: number, -- the most shots a minute
@@ -22,12 +58,18 @@ export type WeaponDef = {
 	recoilDeg: number, -- pitch kick per shot, degrees
 }
 
+
 local Weapons = {}
+
+-- Long guns (rifle, sniper, shotgun) hang slung across the back while not in the hands.
+Weapons.longClasses = { rifle = true, sniper = true, shotgun = true } :: { [string]: boolean }
 
 Weapons.list = {
 	P9 = {
 		id = "P9",
 		name = "P9 Pistol",
+		class = "pistol",
+		cross = { rest = 9, move = 16, aim = 6, perShot = 5, max = 19, recover = 0.3 },
 		damage = 18,
 		rpm = 300,
 		auto = false,
@@ -45,6 +87,8 @@ Weapons.list = {
 	MX = {
 		id = "MX",
 		name = "MX SMG",
+		class = "rifle",
+		cross = { rest = 14, move = 18, aim = 7, perShot = 3, max = 24, recover = 0.5 },
 		damage = 12,
 		rpm = 750,
 		auto = true,
@@ -62,6 +106,8 @@ Weapons.list = {
 	R12 = {
 		id = "R12",
 		name = "R12 Shotgun",
+		class = "shotgun",
+		cross = { rest = 24, move = 30, aim = 17, perShot = 6, max = 47, recover = 0.25 },
 		damage = 8,
 		rpm = 70,
 		auto = false,
@@ -79,6 +125,8 @@ Weapons.list = {
 	K7 = {
 		id = "K7",
 		name = "K7 Rifle",
+		class = "rifle",
+		cross = { rest = 12, move = 17, aim = 5.5, perShot = 3.5, max = 27, recover = 0.5 },
 		damage = 22,
 		rpm = 600,
 		auto = true,
@@ -96,6 +144,8 @@ Weapons.list = {
 	STUN = {
 		id = "STUN",
 		name = "Stun Gun",
+		class = "pistol",
+		cross = { rest = 9, move = 16, aim = 6, perShot = 5, max = 19, recover = 0.3 },
 		damage = 0,
 		rpm = 10,
 		auto = false,
@@ -113,6 +163,66 @@ Weapons.list = {
 		cooldown = 6,
 		policeOnly = true,
 	},
+	RV6 = {
+		id = "RV6",
+		name = "RV6 Revolver",
+		class = "revolver",
+		cross = { rest = 11, move = 20, aim = 6.5, perShot = 12, max = 27, recover = 0.4 },
+		damage = 34,
+		rpm = 150,
+		auto = false,
+		mag = 6,
+		range = 300,
+		price = 3500,
+		rank = 3,
+		pellets = 1,
+		spreadDeg = 0,
+		reloadSeconds = 2.2,
+		color = Color3.fromRGB(170, 175, 210),
+		size = Vector3.new(0.35, 0.8, 2.0),
+		recoilDeg = 2.4,
+	},
+	SR1 = {
+		id = "SR1",
+		name = "SR1 Sniper",
+		class = "sniper",
+		cross = { rest = 38, move = 112, aim = 14, perShot = 40, max = 115, recover = 0.6, hideStill = true },
+		scope = { 25, 9 },
+		damage = 100,
+		rpm = 40,
+		auto = false,
+		mag = 1,
+		range = 900,
+		price = 30000,
+		rank = 25,
+		pellets = 1,
+		spreadDeg = 0,
+		reloadSeconds = 1.5,
+		color = Color3.fromRGB(45, 55, 80),
+		size = Vector3.new(0.45, 1, 4.2),
+		recoilDeg = 7,
+	},
+	FRAG = {
+		id = "FRAG",
+		name = "Frag Grenade",
+		class = "grenade",
+		cross = { rest = 0, move = 0, aim = 0, perShot = 0, max = 0, recover = 0.1 },
+		grenade = { speed = 75, radius = 16, fuse = 0.15, maxFlight = 4 },
+		restock = { price = 300, packs = { 1, 3 }, max = 5 },
+		damage = 85,
+		rpm = 60,
+		auto = false,
+		mag = 1,
+		range = 60,
+		price = 2500,
+		rank = 8,
+		pellets = 1,
+		spreadDeg = 0,
+		reloadSeconds = 0.6,
+		color = Color3.fromRGB(215, 120, 40),
+		size = Vector3.new(0.6, 0.8, 0.6),
+		recoilDeg = 0.1,
+	},
 } :: { [string]: WeaponDef }
 
 -- The police kit (GAME_PROMPT 7.5): given on duty instead of owned weapons, with
@@ -121,7 +231,7 @@ Weapons.policeKit = { "STUN", "P9", "R12" }
 Weapons.stunSeconds = 3
 
 -- Shop order.
-Weapons.order = { "P9", "MX", "R12", "K7" }
+Weapons.order = { "P9", "RV6", "MX", "R12", "K7", "SR1", "FRAG" }
 
 Weapons.ammoPrice = 2 -- dollars a round
 Weapons.ammoPacks = { 30, 100 }
@@ -146,12 +256,13 @@ Weapons.aim = {
 	swayMinSpeed = 0.5, -- studs/s below which there is no sway
 	recoilYawFraction = 0.3, -- yaw kick is up to this fraction of recoilDeg, either way
 	recoilDecay = 9, -- recoil falls off as exp(-recoilDecay * t)
-	scopeFov = 18, -- K7 only (the aim FOV otherwise comes from Config/Camera)
 	offset = { x = 2.3, y = 1.45, z = 0 }, -- Humanoid.CameraOffset on foot (the shoulder camera is always on)
 	aimOffset = { x = 2.0, y = 1.25, z = 0 }, -- while aiming
 	offsetEaseSeconds = 0.12, -- time constant of the low-camera Y ease
-	lowOffsetY = { Prone = -0.9, Slide = -0.2, Dive = 0.9, Crouch = 0.1 }, -- CameraOffset Y while the body is low
-	crosshairBase = 18, -- pixels
+	lowOffsetY = { Prone = -0.9, Slide = -1.6, Dive = 0.9, Crouch = 0.1 }, -- CameraOffset Y while the body is low
+	crosshairRefWidth = 480, -- Crosshair numbers are pixels of a frame this wide
+	shoulderSwapTap = 0.35, -- seconds: Q pressed twice within this swaps the camera shoulder
+	shoulderSwapTau = 0.12, -- time constant of the shoulder swap ease (about 0.45 s to settle)
 }
 
 -- Heat from gunfire.

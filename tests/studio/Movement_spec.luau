@@ -21,7 +21,7 @@ return function(Shared: Instance): { [string]: () -> () }
 	end
 
 	local function sensors(overrides: { [string]: any }?): any
-		local s: any = { grounded = true, speed = 0, fallSpeed = 0, vault = "none", vaultHeight = 0, blocked = false }
+		local s: any = { grounded = true, speed = 0, fallSpeed = 0, vault = "none", blocked = false }
 		for k, v in overrides or {} do
 			s[k] = v
 		end
@@ -35,6 +35,14 @@ return function(Shared: Instance): { [string]: () -> () }
 		return s
 	end
 
+	-- A state in `name` well into the air (past every take-off delay).
+	local function airborne(name: string): any
+		local s = stateIn(name)
+		s.wasGrounded = false
+		s.airTime = 0.5
+		return s
+	end
+
 	local function step(state: any, i: any, s: any, dt: number?): { string }
 		local _, events = Movement.step(state, i, s, dt or 0.016)
 		return events
@@ -42,6 +50,7 @@ return function(Shared: Instance): { [string]: () -> () }
 
 	local sprinting = { sprint = true, moving = true }
 	local crouching = { sprint = true, moving = true, crouchPressed = true }
+	local running = { sprint = true, moving = true, forward = true }
 
 	return {
 		["a new state is Walk with no timers running"] = function()
@@ -50,8 +59,25 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(s.timer, 0)
 			expect.eq(s.slideCooldown, 0)
 		end,
-		["state names are the eight the remote allows"] = function()
-			expect.deepEq(Movement.names, { "Walk", "Sprint", "Slide", "Dive", "Prone", "Roll", "Vault", "Crouch" })
+		["state names are the ten the remote allows"] = function()
+			local names = {
+				"Walk",
+				"Sprint",
+				"Slide",
+				"Dive",
+				"Prone",
+				"Roll",
+				"Vault",
+				"Crouch",
+				"WallRun",
+				"Sidestep",
+			}
+			expect.deepEq(Movement.names, names)
+			for _, name in Movement.names do
+				expect.truthy(#name <= 8 and string.match(name, "^%a+$") ~= nil, name)
+			end
+			expect.truthy(Movement.isValidName("WallRun"))
+			expect.truthy(Movement.isValidName("Sidestep"))
 			expect.truthy(Movement.isValidName("Crouch"))
 			expect.truthy(Movement.isValidName("Prone"))
 			expect.falsy(Movement.isValidName("Fly"))
@@ -141,17 +167,37 @@ return function(Shared: Instance): { [string]: () -> () }
 			step(s, input(), sensors({ grounded = true }), Config.dive.minAirTime - 0.05)
 			expect.eq(s.name, "Dive")
 		end,
-		["a Dive lands in Roll when a movement key is held, Prone when not"] = function()
+		["a Dive lands in Roll when the dive key is held, Prone when not"] = function()
 			local plain = stateIn("Dive")
 			step(plain, input(), sensors(), Config.dive.minAirTime + 0.01)
 			expect.eq(plain.name, "Prone")
-			local rolling = stateIn("Dive")
-			step(rolling, input({ moving = true }), sensors(), Config.dive.minAirTime + 0.01)
-			expect.eq(rolling.name, "Roll", "moving without sprint")
-			expect.eq(rolling.diveCooldown, 0, "landing in Roll starts no cooldown")
-			local heldStill = stateIn("Dive")
-			step(heldStill, input({ sprint = true }), sensors(), Config.dive.minAirTime + 0.01)
-			expect.eq(heldStill.name, "Prone", "sprint without moving")
+			expect.truthy(plain.autoStand, "a dive landing gets up by itself")
+			local moving = stateIn("Dive")
+			step(moving, input({ sprint = true, moving = true }), sensors(), Config.dive.minAirTime + 0.01)
+			expect.eq(moving.name, "Prone", "moving without the key")
+			local held = stateIn("Dive")
+			step(held, input({ diveHeld = true }), sensors(), Config.dive.minAirTime + 0.01)
+			expect.eq(held.name, "Roll", "key held")
+			expect.eq(held.diveCooldown, 0, "landing in Roll starts no cooldown")
+		end,
+		["a dive landing in Prone gets up by itself after landStand"] = function()
+			local s = stateIn("Dive")
+			step(s, input(), sensors(), Config.dive.minAirTime + 0.01)
+			expect.eq(s.name, "Prone")
+			local events = step(s, input(), sensors(), Config.dive.landStand - 0.05)
+			expect.falsy(s.standing, "still lying")
+			expect.deepEq(events, {})
+			events = step(s, input(), sensors(), 0.06)
+			expect.truthy(s.standing, "getting up")
+			expect.deepEq(events, { "standUp" })
+			step(s, input(), sensors(), Config.prone.standUp + 0.01)
+			expect.eq(s.name, "Walk")
+		end,
+		["a Prone that is not a dive landing stays down"] = function()
+			local s = stateIn("Prone")
+			step(s, input(), sensors(), Config.dive.landStand + 1)
+			expect.eq(s.name, "Prone")
+			expect.falsy(s.standing)
 		end,
 		["a Dive stays a Dive while airborne"] = function()
 			local s = stateIn("Dive")
@@ -246,73 +292,205 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(s.name, "Prone")
 			expect.truthy(s.timer < Config.prone.standUp, "timer not reset by more input")
 		end,
-		["jump at a low wall vaults, at a ledge mantles"] = function()
-			local walk = Movement.newState()
-			local events = step(walk, input({ jumpPressed = true }), sensors({ vault = "vault" }))
-			expect.eq(walk.name, "Vault")
-			expect.eq(walk.vaultKind, "vault")
-			expect.deepEq(events, { "exit:Walk", "enter:Vault" })
-			local sprint = stateIn("Sprint")
-			step(sprint, input({ sprint = true, moving = true, jumpPressed = true }), sensors({ vault = "mantle" }))
-			expect.eq(sprint.name, "Vault", "from Sprint")
-			expect.eq(sprint.vaultKind, "mantle")
+		["a jump on the ground never vaults: a plain jump clears low cover"] = function()
+			for _, name in { "Walk", "Sprint" } do
+				local s = stateIn(name)
+				step(s, input({ sprint = true, moving = true, jumpPressed = true }), sensors({ vault = "mantle" }))
+				expect.truthy(s.name ~= "Vault", name)
+			end
 		end,
-		["no vault without the sensor, the jump press or the ground"] = function()
-			local a = Movement.newState()
-			step(a, input({ jumpPressed = true }), sensors({ vault = "none" }))
-			expect.eq(a.name, "Walk", "nothing to vault")
-			local b = Movement.newState()
-			step(b, input(), sensors({ vault = "vault" }))
-			expect.eq(b.name, "Walk", "no jump press")
-			local c = Movement.newState()
-			step(c, input({ jumpPressed = true }), sensors({ vault = "vault", grounded = false }))
-			expect.eq(c.name, "Walk", "airborne")
+		["a second jump press in the air grabs a ledge"] = function()
+			for _, name in { "Walk", "Sprint", "Dive" } do
+				local s = airborne(name)
+				local events = step(s, input({ jumpPressed = true }), sensors({ grounded = false, vault = "mantle" }))
+				expect.eq(s.name, "Vault", name)
+				expect.eq(s.vaultKind, "mantle", name)
+				expect.deepEq(events, { `exit:{name}`, "enter:Vault" }, name)
+			end
 		end,
-		["Vault lasts vaultTime and mantle lasts mantleTime"] = function()
-			local vault = stateIn("Vault")
-			vault.vaultKind = "vault"
-			step(vault, input(), sensors(), Config.vault.vaultTime - 0.05)
-			expect.eq(vault.name, "Vault")
-			step(vault, input(), sensors(), 0.06)
-			expect.eq(vault.name, "Walk")
-			local mantle = stateIn("Vault")
-			mantle.vaultKind = "mantle"
-			step(mantle, input(), sensors(), Config.vault.vaultTime + 0.05)
-			expect.eq(mantle.name, "Vault", "mantle is longer")
-			step(mantle, input(), sensors(), Config.vault.mantleTime)
-			expect.eq(mantle.name, "Walk")
+		["a ledge grab needs the air, the press, a ledge and grabAfter since takeoff"] = function()
+			local ground = Movement.newState()
+			step(ground, input({ jumpPressed = true }), sensors({ vault = "mantle" }))
+			expect.eq(ground.name, "Walk", "grounded")
+			local noPress = airborne("Walk")
+			step(noPress, input(), sensors({ grounded = false, vault = "mantle" }))
+			expect.eq(noPress.name, "Walk", "no jump press")
+			local noLedge = airborne("Walk")
+			step(noLedge, input({ jumpPressed = true }), sensors({ grounded = false }))
+			expect.eq(noLedge.name, "Walk", "no ledge")
+			local early = Movement.newState()
+			local ledge = sensors({ grounded = false, vault = "mantle" })
+			step(early, input(), sensors({ grounded = false }), 0.1)
+			step(early, input({ jumpPressed = true }), ledge, 0.03)
+			expect.eq(early.name, "Walk", "too soon after takeoff")
+			step(early, input({ jumpPressed = true }), ledge, 0.03)
+			expect.eq(early.name, "Vault", "grabAfter passed")
 		end,
-		["a mantle lasts longer the higher the ledge"] = function()
-			local low = stateIn("Vault")
-			low.vaultKind = "mantle"
-			low.vaultHeight = 7
-			expect.truthy(math.abs(Movement.vaultDuration(low) - 0.5) < 1e-6, "height 7")
-			local high = stateIn("Vault")
-			high.vaultKind = "mantle"
-			high.vaultHeight = 9
-			expect.truthy(math.abs(Movement.vaultDuration(high) - 0.7) < 1e-6, "height 9")
-			step(high, input(), sensors(), 0.6)
-			expect.eq(high.name, "Vault", "still climbing")
-			step(high, input(), sensors(), 0.11)
-			expect.eq(high.name, "Walk")
-		end,
-		["a vault keeps vaultTime whatever the height"] = function()
+		["a ledge climb lasts mantleTime (0.9 s)"] = function()
+			expect.truthy(math.abs(Movement.vaultDuration() - 0.9) < 1e-6, "0.9 s")
 			local s = stateIn("Vault")
-			s.vaultKind = "vault"
-			s.vaultHeight = 4
-			expect.eq(Movement.vaultDuration(s), Config.vault.vaultTime)
+			step(s, input(), sensors(), Config.vault.mantleTime - 0.05)
+			expect.eq(s.name, "Vault", "still climbing")
+			local events = step(s, input(), sensors(), 0.06)
+			expect.eq(s.name, "Walk")
+			expect.deepEq(events, { "exit:Vault", "enter:Walk" })
 		end,
-		["entering Vault stores the obstacle height"] = function()
+		["a sprint jump beside a wall starts a wall run"] = function()
+			for _, side in { 1, -1 } do
+				local s = airborne("Sprint")
+				local events = step(s, input(running), sensors({ grounded = false, wallSide = side }))
+				expect.eq(s.name, "WallRun", `side {side}`)
+				expect.eq(s.wallSide, side, `side {side}`)
+				expect.deepEq(events, { "exit:Sprint", "enter:WallRun" }, `side {side}`)
+			end
+		end,
+		["no wall run without sprint, forward, the air, a wall or minAirTime"] = function()
+			local function runs(i: { [string]: any }, s: { [string]: any }, fresh: boolean?): boolean
+				local st = if fresh then stateIn("Sprint") else airborne("Sprint")
+				st.wasGrounded = false
+				step(st, input(i), sensors(s))
+				return st.name == "WallRun"
+			end
+			local wall = { grounded = false, wallSide = 1 }
+			expect.truthy(runs(running, wall), "all set")
+			expect.falsy(runs({ moving = true, forward = true }, wall), "sprint released")
+			expect.falsy(runs({ sprint = true, moving = true }, wall), "not forward")
+			expect.falsy(runs({ sprint = true, moving = true, forward = true, aiming = true }, wall), "aiming")
+			expect.falsy(runs(running, { grounded = false, wallSide = 0 }), "no wall")
+			expect.falsy(runs(running, { wallSide = 1 }), "grounded")
+			expect.falsy(runs(running, wall, true), "just took off")
+		end,
+		["a wall run ends on its timer and lands back in Sprint"] = function()
+			local s = airborne("WallRun")
+			s.wallSide = 1
+			local wall = sensors({ grounded = false, wallSide = 1 })
+			step(s, input(running), wall, Config.wallRun.duration - 0.05)
+			expect.eq(s.name, "WallRun", "still running")
+			local events = step(s, input(running), wall, 0.06)
+			expect.eq(s.name, "Sprint")
+			expect.deepEq(events, { "exit:WallRun", "enter:Sprint" })
+		end,
+		["Jump during a wall run jumps off it"] = function()
+			local s = airborne("WallRun")
+			s.wallSide = -1
+			local jump = { sprint = true, moving = true, forward = true, jumpPressed = true }
+			local events = step(s, input(jump), sensors({ grounded = false, wallSide = -1, vault = "mantle" }))
+			expect.eq(s.name, "Sprint")
+			expect.deepEq(events, { "wallJump", "exit:WallRun", "enter:Sprint" })
+			local walk = airborne("WallRun")
+			walk.wallSide = 1
+			local walking = input({ moving = true, forward = true, jumpPressed = true })
+			step(walk, walking, sensors({ grounded = false, wallSide = 1 }))
+			expect.eq(walk.name, "Walk", "sprint released")
+		end,
+		["a wall run ends when the wall, forward or the air is lost"] = function()
+			local function ends(i: { [string]: any }, s: { [string]: any }): boolean
+				local st = airborne("WallRun")
+				st.wallSide = 1
+				local events = step(st, input(i), sensors(s))
+				return st.name ~= "WallRun" and events[1] == "exit:WallRun"
+			end
+			local wall = { grounded = false, wallSide = 1 }
+			expect.truthy(ends(running, { grounded = false, wallSide = 0 }), "wall ends")
+			expect.truthy(ends(running, { grounded = false, wallSide = -1 }), "other side")
+			expect.truthy(ends({ sprint = true, moving = true }, wall), "forward released")
+			expect.truthy(ends(running, { wallSide = 1 }), "grounded")
+			expect.falsy(ends(running, wall), "still on the wall")
+		end,
+		["a wall run cooldown blocks the next one"] = function()
+			local s = airborne("WallRun")
+			s.wallSide = 1
+			local wall = sensors({ grounded = false, wallSide = 1 })
+			step(s, input(running), sensors({ grounded = false, wallSide = 0 }))
+			expect.eq(s.name, "Sprint", "wall ended")
+			expect.eq(s.wallRunCooldown, Config.wallRun.cooldown)
+			step(s, input(running), wall)
+			expect.eq(s.name, "Sprint", "cooling down")
+			step(s, input(running), sensors({ grounded = false }), Config.wallRun.cooldown)
+			step(s, input(running), wall)
+			expect.eq(s.name, "WallRun", "cooldown over")
+		end,
+		["a double-tapped A or D sidesteps from Walk, Sprint and Crouch"] = function()
+			for _, name in { "Walk", "Sprint", "Crouch" } do
+				local s = stateIn(name)
+				local events = step(s, input({ sprint = true, moving = true, stepPressed = -1 }), sensors())
+				expect.eq(s.name, "Sidestep", name)
+				expect.eq(s.stepSide, -1, name)
+				expect.deepEq(events, { `exit:{name}`, "enter:Sidestep" }, name)
+			end
+		end,
+		["no sidestep in the air, without a tap or from a slide"] = function()
+			local air = Movement.newState()
+			step(air, input({ stepPressed = 1 }), sensors({ grounded = false }))
+			expect.eq(air.name, "Walk", "airborne")
+			local none = Movement.newState()
+			step(none, input({ stepPressed = 0 }), sensors())
+			expect.eq(none.name, "Walk", "no tap")
+			local slide = stateIn("Slide")
+			step(slide, input({ stepPressed = 1 }), sensors())
+			expect.eq(slide.name, "Slide", "sliding")
+		end,
+		["a Sidestep lasts its duration, then a cooldown"] = function()
 			local s = Movement.newState()
-			step(s, input({ jumpPressed = true }), sensors({ vault = "mantle", vaultHeight = 8.5 }))
-			expect.eq(s.name, "Vault")
-			expect.eq(s.vaultHeight, 8.5)
+			step(s, input({ stepPressed = 1 }), sensors())
+			expect.eq(s.name, "Sidestep")
+			expect.eq(s.stepSide, 1)
+			step(s, input(), sensors(), Config.sidestep.duration - 0.05)
+			expect.eq(s.name, "Sidestep", "still stepping")
+			local events = step(s, input(), sensors(), 0.06)
+			expect.eq(s.name, "Walk")
+			expect.deepEq(events, { "exit:Sidestep", "enter:Walk" })
+			expect.eq(s.stepCooldown, Config.sidestep.cooldown)
+			step(s, input({ stepPressed = -1 }), sensors())
+			expect.eq(s.name, "Walk", "cooling down")
+			step(s, input(), sensors(), Config.sidestep.cooldown)
+			step(s, input({ stepPressed = -1 }), sensors())
+			expect.eq(s.name, "Sidestep", "cooldown over")
+			expect.eq(s.stepSide, -1)
+		end,
+		["a sidestep covers its distance and eases out"] = function()
+			local c = Config.sidestep
+			local n = 300
+			local dist = 0
+			for i = 1, n do
+				dist += Movement.sidestepSpeed((i - 0.5) * c.duration / n) * c.duration / n
+			end
+			expect.truthy(math.abs(dist - c.distance) < 0.01, `distance {dist}`)
+			expect.truthy(Movement.sidestepSpeed(0) > Movement.sidestepSpeed(c.duration), "eases out")
+		end,
+		["a double tap is two taps within tapWindow"] = function()
+			expect.truthy(Movement.isDoubleTap(1, 1 + Config.sidestep.tapWindow - 0.01), "inside")
+			expect.falsy(Movement.isDoubleTap(1, 1 + Config.sidestep.tapWindow + 0.01), "too slow")
+			expect.falsy(Movement.isDoubleTap(-math.huge, 5), "no first tap")
+		end,
+		["a Slide under something keeps going, then crouches at maxDuration"] = function()
+			local s = stateIn("Slide")
+			step(s, input(), sensors({ overhead = true }), Config.slide.duration + 0.01)
+			expect.eq(s.name, "Slide", "ceiling: keeps sliding")
+			step(s, input(), sensors({ overhead = false }))
+			expect.eq(s.name, "Walk", "clear: stands up")
+			local stuck = stateIn("Slide")
+			step(stuck, input(), sensors({ overhead = true }), Config.slide.maxDuration - 0.05)
+			expect.eq(stuck.name, "Slide", "still under")
+			local events = step(stuck, input(), sensors({ overhead = true }), 0.06)
+			expect.eq(stuck.name, "Crouch")
+			expect.deepEq(events, { "exit:Slide", "enter:Crouch" })
+		end,
+		["slide speed drops mostly early and ends at endSpeed"] = function()
+			local c = Config.slide
+			local entry = 31
+			expect.eq(Movement.slideSpeed(entry, 0), entry)
+			expect.truthy(math.abs(Movement.slideSpeed(entry, c.duration) - c.endSpeed) < 1e-6, "end")
+			expect.truthy(math.abs(Movement.slideSpeed(entry, c.maxDuration) - c.endSpeed) < 1e-6, "kept going")
+			local early = (entry - Movement.slideSpeed(entry, 0.4)) / (entry - c.endSpeed)
+			expect.truthy(early > 0.7, `{early} of the slow-down in 0.4 s`)
 		end,
 		["a hard landing while moving rolls"] = function()
 			local s = Movement.newState()
-			step(s, input({ moving = true }), sensors({ grounded = false, fallSpeed = 60 }))
+			local hard = Config.roll.fallSpeedForRoll + 5
+			step(s, input({ moving = true }), sensors({ grounded = false, fallSpeed = hard }))
 			expect.eq(s.name, "Walk", "still falling")
-			local events = step(s, input({ moving = true }), sensors({ grounded = true, fallSpeed = 60 }))
+			local events = step(s, input({ moving = true }), sensors({ grounded = true, fallSpeed = hard }))
 			expect.eq(s.name, "Roll")
 			expect.deepEq(events, { "exit:Walk", "enter:Roll" })
 		end,
@@ -362,10 +540,21 @@ return function(Shared: Instance): { [string]: () -> () }
 		["the dive key does nothing during the cooldown and works after it"] = function()
 			local s = Movement.newState()
 			s.diveCooldown = 0.3
-			step(s, input({ divePressed = true }), sensors(), 0.1)
+			step(s, input({ divePressed = true, moving = true }), sensors(), 0.1)
 			expect.eq(s.name, "Walk", "cooling down")
-			step(s, input({ divePressed = true }), sensors(), 0.3)
+			step(s, input({ divePressed = true, moving = true }), sensors(), 0.3)
 			expect.eq(s.name, "Roll", "cooldown over")
+		end,
+		["the dive key does nothing standing still on the ground, and dives in the air"] = function()
+			for _, name in { "Walk", "Crouch" } do
+				local s = stateIn(name)
+				step(s, input({ divePressed = true }), sensors(), 0.016)
+				expect.eq(s.name, name, name .. " standing still")
+			end
+			local air = Movement.newState()
+			air.wasGrounded = false
+			step(air, input({ divePressed = true }), sensors({ grounded = false }), 0.016)
+			expect.eq(air.name, "Dive", "in the air")
 		end,
 		["leaving Roll starts the dive cooldown"] = function()
 			local s = stateIn("Roll")
@@ -386,7 +575,7 @@ return function(Shared: Instance): { [string]: () -> () }
 			s.diveCooldown = 0.3
 			step(s, input(), sensors({ blocked = true }), 0.4)
 			expect.eq(s.diveCooldown, 0)
-			step(s, input({ divePressed = true }), sensors(), 0.016)
+			step(s, input({ divePressed = true, moving = true }), sensors(), 0.016)
 			expect.eq(s.name, "Roll")
 		end,
 		["Crouch in the air plus the dive key is an air dive"] = function()
@@ -437,7 +626,7 @@ return function(Shared: Instance): { [string]: () -> () }
 		["blocked ignores every input"] = function()
 			local s = Movement.newState()
 			local everything = { sprint = true, moving = true, crouchPressed = true, jumpPressed = true }
-			step(s, input(everything), sensors({ blocked = true, vault = "vault", speed = 30 }))
+			step(s, input(everything), sensors({ blocked = true, vault = "mantle", wallSide = 1, speed = 30 }))
 			expect.eq(s.name, "Walk")
 		end,
 		["leaving a slide by block still starts the cooldown"] = function()

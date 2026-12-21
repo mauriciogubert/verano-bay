@@ -1,25 +1,28 @@
 --!strict
 -- NPC keyframe clips for NpcAnimController: gaits, idles, fidgets, panic and seated loops.
 -- Same shape as Clips.luau ({ length, loop, stride?, keys }, angles in degrees, Rig6 pose space).
--- Walk styles, Jog and Flee are cycles of length 1 with a stride (studs per cycle). Idles and
+-- Walk styles, Jog, Chase and Flee are cycles of length 1 with a stride (studs per cycle). Idles and
 -- Cower / HandsUp loop by time. Fidgets are one-shots that start and end on neutral zeros, so they
 -- blend over an idle cleanly. DriveIdle and SitIdle are ADDITIVE: small offsets on top of the seated
 -- C0 pose the server keeps (NpcRig "sit").
+-- Gaits follow the player's (docs/plans/reference-video-2.md section 1): walks upright with the arms swinging
+-- +-30 and no spread on a cycle near 1.05 s; runs are the player's sprint (arms +100 / -75, spread 15, a
+-- 0.55 s cycle); an armed runner (Chase) holds the pistol forward the way the player's pistol sprint does.
 -- Pure: no Instances, so Lune can test it.
 
 local Rig6 = require("./Rig6")
+local Stance = require("./Stance")
 
 export type Pose = Rig6.Pose
 export type Key = { t: number, ease: string, pose: Pose }
 export type Clip = { length: number, loop: boolean, stride: number?, keys: { Key } }
 
--- Speeds the services give NPCs (studs/s). Walk strides are one cycle (two steps) per second at the
--- walking speed; run strides give 3.5 steps a second (one cycle per 1.75 studs/s of speed).
+-- Speeds the services give NPCs (studs/s), and the seconds per gait cycle (two steps): stride = speed * cycle.
 local WALK_SPEED = 7 -- PedestrianService WALK_SPEED
 local RUN_SPEED = 20 -- PedestrianService RUN_SPEED (jog and flee)
 local OFFICER_RUN_SPEED = 17 -- Police.officerRunSpeed (Config/Police.luau)
-local RUN_STEPS_DIVISOR = 1.75 -- run speed / this = run stride
-local NECK_RATIO = 0.7 -- neck pitch as a share of the torso lean
+local WALK_CYCLE = 1.05
+local RUN_CYCLE = 0.55
 
 local function key(t: number, pose: Pose): Key
 	return { t = t, ease = "sine", pose = pose }
@@ -44,7 +47,7 @@ type Gait = {
 	armFwd: number,
 	armBack: number,
 	armRoll: number,
-	hold: number?, -- run gaits: the right arm is carried up at this pitch instead of swinging
+	hold: boolean?, -- the right arm holds the pistol forward (Stance.PISTOL_SPRINT) instead of swinging
 	rootPitch: number,
 	yawAmp: number,
 	rollAmp: number,
@@ -54,12 +57,10 @@ type Gait = {
 }
 
 local ARM_LAG = 0.06 -- cycles: the arms trail their legs
-local HOLD_PUMP = 5 -- degrees the carried right arm pumps either way with the stride
-local HOLD_ROLL = -6 -- a carried arm sits a little in toward the chest
 
 -- One walk or run cycle: 9 keys at i / 8 (contact, down, passing, up, then the mirror), last = first.
--- Arms swing opposite their own-side leg. With `hold` the right arm is carried up, the way the player carries a
--- pistol, and only the left arm swings.
+-- Arms swing opposite their own-side leg. With `hold` the right arm holds the pistol forward, pumping with the
+-- stride, and only the left arm swings.
 local function gait(g: Gait): Clip
 	local keys: { Key } = {}
 	for i = 0, 8 do
@@ -92,9 +93,10 @@ local function gait(g: Gait): Clip
 		local w = (1 - math.cos(2 * math.pi * (phase - ARM_LAG))) / 2 -- 0 at the right leg's contact + lag
 		local rightArm = g.armBack + (g.armFwd - g.armBack) * w
 		local rightRoll = g.armRoll
-		if g.hold ~= nil then
-			rightArm = g.hold + HOLD_PUMP * (2 * w - 1)
-			rightRoll = HOLD_ROLL
+		if g.hold == true then
+			local held = Stance.PISTOL_SPRINT
+			rightArm = held.pitch + held.pump * (2 * w - 1)
+			rightRoll = held.roll
 		end
 		local leftArm = g.armFwd + (g.armBack - g.armFwd) * w
 		keys[i + 1] = key(i / 8, {
@@ -113,95 +115,95 @@ end
 
 local clips: { [string]: Clip } = {}
 
+-- Walks: upright (no forward lean), arms +-30 with no spread; the styles differ in the legs and the tempo.
+local WALK_ARM = 30
 clips.Stroll = gait({
-	stride = WALK_SPEED,
+	stride = WALK_SPEED * WALK_CYCLE,
 	legFwd = 26,
 	legBack = -24,
 	legPass = 10,
-	armFwd = 26,
-	armBack = -22,
-	armRoll = 5,
-	rootPitch = 9,
-	yawAmp = 6,
+	armFwd = WALK_ARM,
+	armBack = -WALK_ARM,
+	armRoll = 0,
+	rootPitch = 0,
+	yawAmp = 4,
 	rollAmp = 3,
 	bobDown = 0.06,
 	bobUp = 0.05,
-	neckPitch = NECK_RATIO * 9,
+	neckPitch = 0,
 })
 clips.Brisk = gait({
-	stride = WALK_SPEED * 1.06,
+	stride = WALK_SPEED * WALK_CYCLE * 1.06,
 	legFwd = 30,
 	legBack = -30,
 	legPass = 14,
-	armFwd = 16,
-	armBack = -14,
-	armRoll = 3,
-	rootPitch = 12,
-	yawAmp = 4,
+	armFwd = WALK_ARM,
+	armBack = -WALK_ARM,
+	armRoll = 0,
+	rootPitch = 0,
+	yawAmp = 3,
 	rollAmp = 1.5,
 	bobDown = 0.07,
 	bobUp = 0.06,
-	neckPitch = NECK_RATIO * 12,
+	neckPitch = 0,
 })
 clips.Slouch = gait({
-	stride = WALK_SPEED * 0.94,
+	stride = WALK_SPEED * WALK_CYCLE * 0.94,
 	legFwd = 22,
 	legBack = -20,
 	legPass = 8,
-	armFwd = 9,
-	armBack = -8,
-	armRoll = 2,
-	rootPitch = 15,
-	yawAmp = 3,
+	armFwd = WALK_ARM,
+	armBack = -WALK_ARM,
+	armRoll = 0,
+	rootPitch = 0,
+	yawAmp = 2,
 	rollAmp = 2.5,
 	bobDown = 0.05,
 	bobUp = 0.03,
-	neckPitch = NECK_RATIO * 15,
+	neckPitch = 0,
 })
 
--- Run gaits carry themselves as the player does: the right hand up in front of the shoulder, the left arm
--- swinging loose with the stride.
-local RUN_HOLD = 80
-local RUN_ARM_ROLL = 6
-local function jog(stride: number): Clip
+-- Runs: the player's sprint. The torso leans 13 here and the travel lean (Lean.luau) adds about 5 at run speed,
+-- about 18 in all; the neck gives the clip's lean back so the head looks ahead.
+local RUN_LEAN = 13
+local function run(stride: number, hold: boolean): Clip
 	return gait({
 		stride = stride,
-		legFwd = 52,
-		legBack = -42,
-		kick = -54, -- the back leg follows through behind the body, as the player's run does
-		legPass = 6,
-		armFwd = 42,
-		armBack = -32,
-		armRoll = RUN_ARM_ROLL,
-		hold = RUN_HOLD,
-		rootPitch = 20,
-		yawAmp = 6,
-		rollAmp = 2.5,
+		legFwd = 45,
+		legBack = -60,
+		kick = -65, -- the back leg follows through nearly flat behind the body, as the player's run does
+		legPass = -10,
+		armFwd = 100,
+		armBack = -75,
+		armRoll = 15,
+		hold = hold,
+		rootPitch = RUN_LEAN,
+		yawAmp = 15,
+		rollAmp = 7,
 		bobDown = 0.12,
-		bobUp = 0.1,
-		neckPitch = NECK_RATIO * 20,
+		bobUp = 0.12,
+		neckPitch = RUN_LEAN,
 	})
 end
-clips.Jog = jog(RUN_SPEED / RUN_STEPS_DIVISOR)
--- Officers run at their own speed with the jog's pose.
-clips.Chase = jog(OFFICER_RUN_SPEED / RUN_STEPS_DIVISOR)
--- Panic: a wider swing, a deeper lean and a shoulder swing.
+clips.Jog = run(RUN_SPEED * RUN_CYCLE, false)
+-- Officers and armed NPCs run at their own speed with the pistol held forward.
+clips.Chase = run(OFFICER_RUN_SPEED * RUN_CYCLE, true)
+-- Panic: the sprint with a deeper lean and more shoulder swing.
 clips.Flee = gait({
-	stride = RUN_SPEED / RUN_STEPS_DIVISOR,
-	legFwd = 58,
-	legBack = -48,
-	kick = -60,
-	legPass = 0,
-	armFwd = 56,
-	armBack = -42,
-	armRoll = RUN_ARM_ROLL,
-	hold = RUN_HOLD,
-	rootPitch = 24,
-	yawAmp = 8,
-	rollAmp = 5,
-	bobDown = 0.16,
+	stride = RUN_SPEED * RUN_CYCLE,
+	legFwd = 48,
+	legBack = -60,
+	kick = -65,
+	legPass = -12,
+	armFwd = 100,
+	armBack = -75,
+	armRoll = 15,
+	rootPitch = 16,
+	yawAmp = 18,
+	rollAmp = 8,
+	bobDown = 0.14,
 	bobUp = 0.13,
-	neckPitch = NECK_RATIO * 24,
+	neckPitch = 16,
 })
 
 -- Idles: relaxed stand, hands on hips, arms folded low. All share the hunch (root pitch +6, neck +4).
@@ -423,9 +425,10 @@ NpcClips.clips = clips
 NpcClips.WALK_SPEED = WALK_SPEED
 NpcClips.RUN_SPEED = RUN_SPEED
 NpcClips.OFFICER_RUN_SPEED = OFFICER_RUN_SPEED
-NpcClips.RUN_STEPS_DIVISOR = RUN_STEPS_DIVISOR
+NpcClips.WALK_CYCLE = WALK_CYCLE
+NpcClips.RUN_CYCLE = RUN_CYCLE
 
--- The run clips: both arms are held in front, so the armed low-ready arm pose does not apply to them.
+-- The run clips: the armed hold overlay does not apply to them (Chase already holds the pistol forward).
 NpcClips.RUN_CLIPS = { Jog = true, Chase = true, Flee = true } :: { [string]: boolean }
 
 NpcClips.FIDGETS = { "CheckWatch", "ScratchHead", "LookAround", "Stretch" } :: { string }

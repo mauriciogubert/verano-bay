@@ -4,6 +4,7 @@ local expect = require("./expect")
 return function(Shared: Instance): { [string]: () -> () }
 	local Rig6 = (require :: any)((Shared :: any).Anim.Rig6)
 	local NpcClips = (require :: any)((Shared :: any).Anim.NpcClips)
+	local Lean = (require :: any)((Shared :: any).Anim.Lean)
 	local Sampler = (require :: any)((Shared :: any).Anim.Sampler)
 
 	local function near(a: number, b: number, eps: number?): boolean
@@ -84,52 +85,73 @@ return function(Shared: Instance): { [string]: () -> () }
 				expect.eq(#clip.keys, 9, name .. " key count")
 			end
 		end,
-		["NpcClips run gaits carry the right hand up and swing the left arm"] = function()
+		["NpcClips runs: Jog and Flee pump both arms, Chase holds the pistol forward"] = function()
+			local function range(name: string, joint: string, field: string): (number, number)
+				local low, high = math.huge, -math.huge
+				for _, k in clips[name].keys do
+					local value = k.pose[joint][field]
+					low = math.min(low, value)
+					high = math.max(high, value)
+				end
+				return low, high
+			end
 			for _, name in { "Jog", "Chase", "Flee" } do
 				expect.truthy(NpcClips.RUN_CLIPS[name] == true, name .. " is a run clip")
-				local low, high = math.huge, -math.huge
-				for i, k in clips[name].keys do
-					local held = k.pose.rightArm.pitch
-					expect.truthy(held >= 74 and held <= 86, `{name} key {i} right arm pitch {held}`)
-					low = math.min(low, k.pose.leftArm.pitch)
-					high = math.max(high, k.pose.leftArm.pitch)
-				end
-				expect.truthy(low < -20 and high > 30, `{name} left arm swings from {low} to {high}`)
+				local low, high = range(name, "leftArm", "pitch")
+				expect.truthy(low < -60 and high > 90, `{name} left arm swings from {low} to {high}`)
+				expect.eq(clips[name].keys[1].pose.leftArm.roll, 15, name .. " arms spread 15")
 			end
-			-- The walks swing both arms.
+			for _, name in { "Jog", "Flee" } do
+				local low, high = range(name, "rightArm", "pitch")
+				expect.truthy(low < -60 and high > 90, `{name} right arm swings from {low} to {high}`)
+			end
+			local low, high = range("Chase", "rightArm", "pitch")
+			expect.truthy(low >= 70 and high <= 95 and high - low > 15, `Chase pistol pumps from {low} to {high}`)
+			expect.eq(clips.Chase.keys[1].pose.rightArm.roll, -10, "Chase pistol adducted inward")
+		end,
+		["NpcClips walks: upright, arms +-30 with no spread"] = function()
 			for _, name in { "Stroll", "Brisk", "Slouch" } do
 				local keys = clips[name].keys
 				local right, left = keys[1].pose.rightArm.pitch, keys[5].pose.leftArm.pitch
 				expect.truthy(near(right, left, 1e-9), name .. " mirrored arms")
+				for i, k in keys do
+					expect.eq(k.pose.root.pitch, 0, `{name} key {i} no lean`)
+					expect.eq(k.pose.neck.pitch, 0, `{name} key {i} head level`)
+					expect.eq(k.pose.rightArm.roll, 0, `{name} key {i} no spread`)
+					expect.truthy(math.abs(k.pose.rightArm.pitch) <= 30, `{name} key {i} arm within 30`)
+					expect.truthy(math.abs(k.pose.leftArm.pitch) <= 30, `{name} key {i} arm within 30`)
+				end
+				local swing = keys[5].pose.rightArm.pitch - keys[1].pose.rightArm.pitch
+				expect.truthy(swing > 50, `{name} arms swing {swing}`)
 			end
 		end,
-		["NpcClips walk gaits lean between 8 and 16 degrees"] = function()
-			for _, name in { "Stroll", "Brisk", "Slouch" } do
+		["NpcClips runs lean about 18 degrees with the travel lean"] = function()
+			for _, pair in { { "Jog", NpcClips.RUN_SPEED }, { "Chase", NpcClips.OFFICER_RUN_SPEED } } do
+				local name, speed = pair[1], pair[2]
+				local travel = Lean.target(speed, 0, 1)
 				for i, k in clips[name].keys do
-					local lean = k.pose.root.pitch
-					expect.truthy(lean >= 8 and lean <= 16, `{name} key {i} lean {lean}`)
+					local lean = k.pose.root.pitch + travel
+					expect.truthy(near(lean, 18, 1.5), `{name} key {i} lean {lean}`)
+					expect.eq(k.pose.neck.pitch, k.pose.root.pitch, `{name} key {i} the head looks ahead`)
 				end
 			end
-		end,
-		["NpcClips run gaits lean 20 to 25 degrees"] = function()
-			for _, name in { "Jog", "Chase", "Flee" } do
-				for i, k in clips[name].keys do
-					local lean = k.pose.root.pitch
-					expect.truthy(lean >= 20 and lean <= 25, `{name} key {i} lean {lean}`)
-				end
+			for i, k in clips.Flee.keys do
+				expect.truthy(k.pose.root.pitch >= 13, `Flee key {i} leans at least as far as the jog`)
 			end
 		end,
-		["NpcClips strides give about 2 steps a second walking and 3.5 running"] = function()
-			-- A cycle is two steps; steps a second = 2 * speed / stride.
-			local function stepsPerSecond(name: string, speed: number): number
-				return 2 * speed / clips[name].stride
+		["NpcClips cycles take about 1.05 s walking and 0.55 s running"] = function()
+			-- Seconds per cycle (two steps) = stride / speed.
+			local function cycle(name: string, speed: number): number
+				return clips[name].stride / speed
 			end
-			expect.truthy(near(stepsPerSecond("Stroll", NpcClips.WALK_SPEED), 2, 0.01), "Stroll")
-			expect.truthy(near(stepsPerSecond("Brisk", NpcClips.WALK_SPEED), 2 / 1.06, 0.01), "Brisk")
-			expect.truthy(near(stepsPerSecond("Slouch", NpcClips.WALK_SPEED), 2 / 0.94, 0.01), "Slouch")
-			expect.truthy(near(stepsPerSecond("Jog", NpcClips.RUN_SPEED), 3.5, 0.01), "Jog")
-			expect.truthy(near(stepsPerSecond("Flee", NpcClips.RUN_SPEED), 3.5, 0.01), "Flee")
-			expect.truthy(near(stepsPerSecond("Chase", NpcClips.OFFICER_RUN_SPEED), 3.5, 0.01), "Chase")
+			expect.eq(NpcClips.WALK_CYCLE, 1.05)
+			expect.eq(NpcClips.RUN_CYCLE, 0.55)
+			expect.truthy(near(cycle("Stroll", NpcClips.WALK_SPEED), 1.05, 0.01), "Stroll")
+			expect.truthy(near(cycle("Brisk", NpcClips.WALK_SPEED), 1.05, 0.07), "Brisk")
+			expect.truthy(near(cycle("Slouch", NpcClips.WALK_SPEED), 1.05, 0.07), "Slouch")
+			expect.truthy(near(cycle("Jog", NpcClips.RUN_SPEED), 0.55, 0.01), "Jog")
+			expect.truthy(near(cycle("Flee", NpcClips.RUN_SPEED), 0.55, 0.01), "Flee")
+			expect.truthy(near(cycle("Chase", NpcClips.OFFICER_RUN_SPEED), 0.55, 0.01), "Chase")
 		end,
 		["NpcClips idles share the hunch"] = function()
 			for _, name in { "IdleA", "IdleB", "IdleC" } do

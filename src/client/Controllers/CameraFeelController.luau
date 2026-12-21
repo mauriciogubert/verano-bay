@@ -1,10 +1,11 @@
 --!strict
--- CameraFeelController (docs/plans/video-look.md): the on-foot camera feel. Owns the field of view and the zoom
--- distance on foot, and bends the default camera's CFrame once a frame: dutch roll that follows turns, strafes
--- and slides, a camera that trails the body, a push-in and a small kick while firing. A soft depth of field and a
--- blur in turns and hard sprints sit under the other post effects.
--- Reads Player attributes: LocalMove, Aiming, Scoped, LocalShotAt, Downed. Idle while seated, downed, dead or
--- when another controller owns the camera (CameraType not Custom).
+-- CameraFeelController (docs/plans/reference-video-2.md section 3): the on-foot camera feel. Owns the field of
+-- view (aim, sniper scope steps) and the zoom distance on foot (sprint pull-back, aim push-in, dive, wall run, climb,
+-- each with its own in and out time), and bends the default camera's CFrame once a frame: a camera that trails the
+-- body and a kick per shot that settles back. Horizon roll and blur are tuned to 0 but keep their code paths; a soft
+-- depth of field sits under the other post effects.
+-- Reads Player attributes: LocalMove, Aiming, Scoped, ScopeStep, ShoulderSide, LocalShotAt, Downed. Idle while
+-- seated, downed, dead or when another controller owns the camera (CameraType not Custom).
 
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
@@ -30,7 +31,9 @@ local rng = Random.new()
 local active = false
 local savedZoomMin = 0.5
 local savedZoomMax = 128
-local zoom = Config.zoomNormal
+local zoom = CameraFeel.zoomDistance("Normal")
+local zoomKey = "Normal" -- the distance being eased to
+local zoomTau = 0 -- its time constant, fixed when the change of distance starts
 local roll = 0
 local yawRate = 0
 local lastYaw = 0
@@ -68,6 +71,7 @@ local function buildEffects()
 		blur = Instance.new("BlurEffect")
 		blur.Name = "FeelBlur"
 		blur.Size = 0
+		blur.Enabled = false
 		blur.Parent = Lighting
 	end
 end
@@ -96,6 +100,8 @@ local function deactivate()
 	active = false
 	haveYaw = false
 	lastShotAt = nil
+	zoomKey = "Normal"
+	zoomTau = 0
 	roll = 0
 	yawRate = 0
 	kickPitch = 0
@@ -106,18 +112,20 @@ local function deactivate()
 	player.CameraMaxZoomDistance = savedZoomMax
 	player.CameraMinZoomDistance = savedZoomMin
 	blur.Size = 0
+	blur.Enabled = false
 end
 
-local function equippedRecoil(char: Model): number
+-- The equipped weapon's recoil (1 unarmed) and its scope steps (nil without a scope).
+local function equippedWeapon(char: Model): (number, { number }?)
 	local tool = char:FindFirstChildOfClass("Tool")
 	local id = if tool then tool:GetAttribute("WeaponId") else nil
 	if type(id) == "string" then
 		local def = Weapons.list[id]
 		if def then
-			return def.recoilDeg
+			return def.recoilDeg, def.scope
 		end
 	end
-	return 1
+	return 1, nil
 end
 
 local function step(dt: number)
@@ -150,7 +158,9 @@ local function step(dt: number)
 		active = true
 		savedZoomMin = player.CameraMinZoomDistance
 		savedZoomMax = player.CameraMaxZoomDistance
-		zoom = Config.zoomNormal
+		zoom = CameraFeel.zoomDistance("Normal")
+		zoomKey = "Normal"
+		zoomTau = 0
 		smoothed = root.Position
 		local shot = player:GetAttribute("LocalShotAt")
 		lastShotAt = if type(shot) == "number" then shot else nil
@@ -181,20 +191,32 @@ local function step(dt: number)
 	end
 	local aiming = player:GetAttribute("Aiming") == true
 	local scoped = player:GetAttribute("Scoped") == true
+	local sideAttr = player:GetAttribute("ShoulderSide")
+	local side = if type(sideAttr) == "number" and sideAttr < 0 then -1 else 1
 	local shotAttr = player:GetAttribute("LocalShotAt")
-	local shotAt = if type(shotAttr) == "number" then shotAttr else -math.huge
-	local firing = os.clock() - shotAt < Config.fireHold
+	local recoilDeg, scopeSteps = equippedWeapon(char)
 
-	-- (c) Field of view.
-	local fov = CameraFeel.fovTarget(state, speed, aiming, scoped, Weapons.aim.scopeFov)
+	-- (c) Field of view. Scoped, it is the weapon's current scope step (ScopeStep, 1-based, default 1).
+	local scopeFov: number? = nil
+	if scoped then
+		local stepAttr = player:GetAttribute("ScopeStep")
+		scopeFov = CameraFeel.scopeFov(scopeSteps, if type(stepAttr) == "number" then stepAttr else 1)
+	end
+	local fov = CameraFeel.fovTarget(state, speed, aiming, scopeFov)
 	camera.FieldOfView += (fov - camera.FieldOfView) * math.min(1, dt * Config.fovSpeed)
 
-	-- (d) Zoom distance.
-	zoom = CameraFeel.damp(zoom, CameraFeel.zoomTarget(state, velocity.Y, firing, aiming), dt, Config.zoomTau)
+	-- (d) Zoom distance. A change of distance eases with the enter time of the new one (or the leave time of the
+	-- old one, going back to normal), fixed when the change starts. Hip fire does not push in.
+	local key = CameraFeel.zoomKey(state, velocity.Y, aiming)
+	if key ~= zoomKey then
+		zoomTau = CameraFeel.zoomTau(zoomKey, key)
+		zoomKey = key
+	end
+	zoom = CameraFeel.damp(zoom, CameraFeel.zoomDistance(key), dt, zoomTau)
 	writeZoom(zoom)
 
-	-- (e) Roll.
-	roll = CameraFeel.damp(roll, CameraFeel.rollTarget(yawRate, strafe, state, velocity.Y), dt, Config.rollTau)
+	-- (e) Roll. Every roll number is 0 today; the state leans would mirror with the camera shoulder.
+	roll = CameraFeel.damp(roll, CameraFeel.rollTarget(yawRate, strafe, state, velocity.Y, side), dt, Config.rollTau)
 
 	-- (f) Lag: the camera trails a smoothed copy of the body position.
 	local rootPos = root.Position
@@ -213,7 +235,7 @@ local function step(dt: number)
 	-- (g) Shot kick.
 	if type(shotAttr) == "number" and shotAttr ~= lastShotAt then
 		lastShotAt = shotAttr
-		local kick = CameraFeel.kick(equippedRecoil(char))
+		local kick = CameraFeel.kick(recoilDeg)
 		kickPitch += kick
 		kickYaw += kick * Config.kickYawFraction * (if rng:NextInteger(0, 1) == 0 then -1 else 1)
 	end
@@ -223,10 +245,13 @@ local function step(dt: number)
 
 	-- (h) Apply once. The default camera rebuilds position and roll every frame but keeps the look direction, so
 	-- the kick goes in as its change since last frame: it climbs with the shot and settles back as it decays.
-	-- A scope only gets the field of view.
+	-- A scope gets the kick (a sniper shot throws the scope up) but no lag or roll. Every frame writes its
+	-- delta, so a kick always nets to zero even when the scope opens or closes while it decays.
 	local kickDp, kickDy = kickPitch - appliedPitch, kickYaw - appliedYaw
 	appliedPitch, appliedYaw = kickPitch, kickYaw
-	if not scoped then
+	if scoped then
+		camera.CFrame = camera.CFrame * CFrame.Angles(math.rad(kickDp), math.rad(kickDy), 0)
+	else
 		camera.CFrame = (camera.CFrame + Vector3.new(lagX, lagY, lagZ))
 			* CFrame.Angles(math.rad(kickDp), math.rad(kickDy), 0)
 			* CFrame.Angles(0, 0, -math.rad(roll))
@@ -243,6 +268,7 @@ local function step(dt: number)
 		blurTarget += Config.blurSprint
 	end
 	blur.Size = CameraFeel.damp(blur.Size, blurTarget, dt, BLUR_TAU)
+	blur.Enabled = blur.Size > 0.01
 end
 
 function CameraFeelController:Start()

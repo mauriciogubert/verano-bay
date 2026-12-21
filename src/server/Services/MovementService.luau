@@ -1,8 +1,10 @@
 --!strict
 -- MovementService (combat-movement plan, group A): mirrors each client's movement state
 -- and aim pitch onto its character as attributes, so other clients can pose it.
---   MoveState(state)   -> character attribute MoveState (Walk Sprint Slide Dive Prone Roll Vault Crouch)
+--   MoveState(state)   -> character attribute MoveState (any of Logic.Movement.names: Walk Sprint Slide
+--                         Dive Prone Roll Vault Crouch WallRun Sidestep; "Mantle" is Vault + VaultKind)
 --   AimPitch(radians)  -> character attribute AimPitch, rounded to 0.01
+-- Wall side and step side are not sent: other clients infer them (side rays, velocity).
 -- The poses are cosmetic: nothing here moves a character or gates a weapon.
 
 local Players = game:GetService("Players")

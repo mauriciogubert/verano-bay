@@ -29,5 +29,17 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(Remotes.HitFx.dir, "s2c")
 			expect.eq(Remotes.HitFx.reliable, false)
 		end,
+		["ThrowGrenade takes an origin and a velocity, 2 a second"] = function()
+			local def = Remotes.ThrowGrenade
+			expect.eq(def.dir, "c2s")
+			expect.eq(def.reliable, true)
+			expect.deepEq(def.args, { { type = "Vector3" }, { type = "Vector3" } })
+			expect.eq(def.ratePerSec, 2)
+			expect.eq(def.burst, 3)
+		end,
+		["GrenadeFx is a reliable s2c remote"] = function()
+			expect.eq(Remotes.GrenadeFx.dir, "s2c")
+			expect.eq(Remotes.GrenadeFx.reliable, true)
+		end,
 	}
 end

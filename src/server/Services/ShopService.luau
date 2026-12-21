@@ -77,7 +77,7 @@ local function buyAmmo(player: Player, id: string, count: number)
 	if data == nil or def == nil or def.policeOnly == true or not data.ownedWeapons[id] or not atCounter(player) then
 		return
 	end
-	local add, cost = Logic.ammoPurchase(count, data.ammo[id] or 0)
+	local add, cost = Logic.ammoPurchase(count, data.ammo[id] or 0, def)
 	if add <= 0 then
 		Notify.send(player, "You can't carry more of that ammo", "bad")
 		return

@@ -505,6 +505,10 @@ function HudController:Start()
 		end
 	end)
 	RunService.RenderStepped:Connect(update)
+	-- A sniper scope fills the screen: the minimap, money and toasts hide while it is up.
+	player:GetAttributeChangedSignal("Scoped"):Connect(function()
+		gui.Enabled = player:GetAttribute("Scoped") ~= true
+	end)
 	gui.Parent = player:WaitForChild("PlayerGui")
 end
 

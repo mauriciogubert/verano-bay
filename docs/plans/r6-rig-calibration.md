@@ -51,3 +51,21 @@ Outward roll is −X on both sides: the left shoulder's C0 mirrors the right, so
 - Neck and root: the same order (pitch, roll, yaw).
 
 **Check.** Right arm pitch 90 gives Transform = `CFrame.Angles(0, 0, math.rad(90))`. That makes down = (0, 0, −1): the arm points straight forward.
+
+## Held tool (RightGrip)
+
+**Not measured.** This section is the engine default as documented, not a Studio measurement. Check it in a playtest before tuning the grip directions.
+
+- Equipping a `Tool` makes a `Weld` named `RightGrip` in the Right Arm. Its Part0 is the Right Arm and its Part1 is the tool's `Handle`.
+- Its C0 is `CFrame.new(0, -1, 0) * CFrame.Angles(math.rad(-90), 0, 0)`, which is the hand at the bottom of the arm. Its C1 is the tool's `Grip`.
+- Our tools set `Grip` to a pure translation (WeaponService `buildTool`). The handle's look vector (−Z), which is the barrel, therefore runs along the arm from shoulder to hand. A gun "continues the arm line".
+
+**How AnimController turns the barrel** (`writeGrip`, after `writePose`):
+1. The class gives a barrel direction in torso space: `Stance.GRIP` blended by `Stance.gripDir`.
+2. The arm's rotation in the torso is `(Shoulder.C0 * Shoulder.Transform * Shoulder.C1:Inverse()).Rotation`, which uses this frame's Transform.
+3. `look = armInTorso:VectorToObjectSpace(dir)`, with torso up carried into the arm's frame the same way.
+4. `C0 = C0default:Lerp(CFrame.new(C0default.Position) * CFrame.lookAt(Vector3.zero, look, up), mix)`. The hand stays where it is. Only the gun turns.
+
+**When the grip resets.** The weld's own C0 is saved and put back when the tool changes, when the actor is released, and at `mix` 0. `mix` is 0 while aiming, so an aimed barrel continues the arm, which points at the camera.
+
+**Uncertain.** The grip directions are torso-relative, so the torso twist turns the gun with the body.

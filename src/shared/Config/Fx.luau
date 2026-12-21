@@ -23,7 +23,7 @@ return {
 		wallReach = 7,
 		wallSquares = 4,
 	},
-	muzzle = { bloom = 2.2, bloomTime = 0.05, smoke = 2, smokeTime = 0.28 },
+	muzzle = { smoke = 2, smokeTime = 0.28 },
 	tracer = { width = 0.07, time = 0.06 },
 	numbers = { pool = 24, rise = 2.2, time = 0.55 },
 	flash = { hit = 0.28, hitAlpha = 0.3, kill = 0.5, killAlpha = 0.5, hurt = 0.45, hurtAlpha = 0.4 },

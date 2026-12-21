@@ -100,9 +100,11 @@ local function rebuild()
 		local r = row(i)
 		nameLabel(r, def.name)
 		if have[id] then
-			for _, count in Config.ammoPacks do
-				local cost = count * Config.ammoPrice
-				button(r, `+{count} ammo  ${cost}`, 130, cash >= cost, function()
+			local restock = def.restock
+			local word = if restock then "more" else "ammo"
+			for _, count in if restock then restock.packs else Config.ammoPacks do
+				local cost = count * (if restock then restock.price else Config.ammoPrice)
+				button(r, `+{count} {word}  ${cost}`, 130, cash >= cost, function()
 					Net.fireServer("BuyAmmo", id, count)
 				end)
 			end
