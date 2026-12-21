@@ -45,10 +45,12 @@ return function(Shared: Instance): { [string]: () -> () }
 		end,
 		["a grip sits under the hand"] = function()
 			for _, g in guns() do
-				local hand = Vector3.new(0, -0.3 * g.def.size.Y, 0.2 * g.def.size.Z)
+				-- The hand in handle space: (0, -0.3 height, 0.2 length). Plain numbers, so it runs without Vector3.
+				local hx, hy, hz = 0, -0.3 * g.def.size.Y, 0.2 * g.def.size.Z
 				local found = false
 				for _, box in GunModels[g.id].boxes do
-					if box.name == "Grip" and (box.pos - hand).Magnitude < 0.35 then
+					local dx, dy, dz = box.pos.X - hx, box.pos.Y - hy, box.pos.Z - hz
+					if box.name == "Grip" and math.sqrt(dx * dx + dy * dy + dz * dz) < 0.35 then
 						found = true
 					end
 				end
