@@ -119,17 +119,17 @@ local function deactivate()
 	blur.Enabled = false
 end
 
--- The equipped weapon's recoil (1 unarmed) and its scope steps (nil without a scope).
-local function equippedWeapon(char: Model): (number, { number }?)
+-- The equipped weapon's recoil (1 unarmed), its scope steps (nil without a scope) and whether it is a handgun.
+local function equippedWeapon(char: Model): (number, { number }?, boolean)
 	local tool = char:FindFirstChildOfClass("Tool")
 	local id = if tool then tool:GetAttribute("WeaponId") else nil
 	if type(id) == "string" then
 		local def = Weapons.list[id]
 		if def then
-			return def.recoilDeg, def.scope
+			return def.recoilDeg, def.scope, def.class == "pistol" or def.class == "revolver"
 		end
 	end
-	return 1, nil
+	return 1, nil, false
 end
 
 local function step(dt: number)
@@ -199,7 +199,7 @@ local function step(dt: number)
 	local sideAttr = player:GetAttribute("ShoulderSide")
 	local side = if type(sideAttr) == "number" and sideAttr < 0 then -1 else 1
 	local shotAttr = player:GetAttribute("LocalShotAt")
-	local recoilDeg, scopeSteps = equippedWeapon(char)
+	local recoilDeg, scopeSteps, handgun = equippedWeapon(char)
 
 	-- (c) Field of view. Scoped, it is the weapon's current scope step (ScopeStep, 1-based, default 1).
 	local scopeFov: number? = nil
@@ -216,7 +216,7 @@ local function step(dt: number)
 	-- whose travel points against the camera's look keeps the normal distance.
 	local lookFlat = Vector3.new(look.X, 0, look.Z)
 	local backward = lookFlat.Magnitude > 1e-3 and velocity:Dot(lookFlat.Unit) < -BACKWARD_FRACTION * speed
-	local key = CameraFeel.zoomKey(state, velocity.Y, aiming, zoomKey, backward)
+	local key = CameraFeel.zoomKey(state, velocity.Y, aiming, zoomKey, backward, handgun)
 	if key ~= zoomKey then
 		zoomSettle = CameraFeel.zoomSettle(zoomKey, key)
 		zoomKey = key

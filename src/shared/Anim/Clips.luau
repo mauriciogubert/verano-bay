@@ -342,16 +342,17 @@ end
 
 -- Gun draws (right arm only, laid over the hold; the last key is the hold itself).
 Clips.PistolDraw = {
-	length = 0.4,
+	length = 0.6,
 	loop = false,
-	-- A low-forward rise, not the revolver's arm overhead: the arm comes out low (45), rises to just past level
-	-- (104 at 0.27) and settles on the hold. The muzzle flick is the gun on the wrist (Stance), not the arm.
+	-- A low-forward rise, not the revolver's arm overhead: the arm comes out low (about 50 for 0.2 s), rises to just
+	-- past level (106 at 0.45) and settles on the hold at 0.6. The muzzle flick is the gun on the wrist (Stance).
 	keys = {
-		key(0, "out", { rightArm = { pitch = 15, roll = 5 } }),
-		key(0.1, "sine", { rightArm = { pitch = 45, roll = 0 } }),
-		key(0.2, "out", { rightArm = { pitch = 82, roll = -6 } }),
-		key(0.27, "sine", { rightArm = { pitch = 104, roll = -8 } }),
-		key(0.4, "linear", { rightArm = { pitch = 90, roll = -10 } }),
+		key(0, "out", { rightArm = { pitch = 30, roll = 5 } }),
+		key(0.1, "cubic", { rightArm = { pitch = 50, roll = 0 } }), -- low-forward, pistol level
+		key(0.2, "cubic", { rightArm = { pitch = 62, roll = -4 } }),
+		key(0.32, "cubic", { rightArm = { pitch = 98, roll = -8 } }),
+		key(0.45, "sine", { rightArm = { pitch = 106, roll = -8 } }), -- top of the rise
+		key(0.6, "linear", { rightArm = { pitch = 90, roll = -10 } }), -- the hold
 	},
 }
 
@@ -409,10 +410,10 @@ do
 end
 
 -- Jump: timed from takeoff (AnimController samples it at the time since the jump). The right arm swings up
--- forward (hand just above the shoulder) with the left back and the right leg trailing, both arms open into a T
--- by 0.25 s (the right arm about 20 forward and level, the left about 10 low and slightly back), the right arm
--- leads the drop before touchdown (0.47) and a plain jump lands at about 0.54 with the arms 25 out. The pose then
--- holds to 0.7 so AirDown only shows on longer air time. "out" keys snap into the reach and into the T.
+-- forward (hand just above the shoulder) at 0.15 with the left back and the right leg trailing, both arms open
+-- into a T at 0.34 (the right arm about 20 forward and level, the left about 10 low and slightly back) and stay
+-- spread through touchdown at about 0.55; the landing fade lowers them. The pose holds to 0.7 so AirDown only shows
+-- on longer air time. The "out" key snaps the reach open.
 local function airKey(
 	t: number,
 	ease: string,
@@ -434,19 +435,18 @@ end
 do
 	local tRight: Rig6.Angles = { pitch = 80, roll = 70 }
 	local tLeft: Rig6.Angles = { pitch = -30, roll = 78 }
-	local landed: Rig6.Angles = { pitch = 10, roll = 25 }
+	local tLeftLow: Rig6.Angles = { pitch = -30, roll = 62 } -- the left sags about 25 by touchdown
 	Clips.AirUp = {
 		length = 0.7,
 		loop = false,
 		keys = {
-			airKey(0, "out", { pitch = 95, roll = 25 }, { pitch = -25, roll = 10 }, -30, 0), -- takeoff
-			airKey(0.07, "cubic", { pitch = 120, roll = 30 }, { pitch = -30, roll = 12 }, -30, 0), -- reach
-			airKey(0.16, "out", { pitch = 120, roll = 30 }, { pitch = -25, roll = 25 }, -15, 0), -- start opening
-			airKey(0.25, "cubic", tRight, tLeft, 0, 0), -- T
-			airKey(0.38, "cubic", tRight, tLeft, 0, 0), -- T held 0.13 s
-			airKey(0.47, "cubic", { pitch = 15, roll = 32 }, { pitch = 10, roll = 60 }, 2, -2), -- the right arm leads
-			airKey(0.55, "cubic", landed, landed, 2, -2), -- touchdown pose
-			airKey(0.7, "cubic", landed, landed, 2, -2),
+			airKey(0, "cubic", { pitch = 15, roll = 10 }, { pitch = -8, roll = 8 }, -30, 0), -- takeoff: arms still low
+			airKey(0.15, "cubic", { pitch = 120, roll = 30 }, { pitch = -30, roll = 12 }, -30, 0), -- reach
+			airKey(0.25, "out", { pitch = 120, roll = 30 }, { pitch = -28, roll = 18 }, -15, 0), -- snap open
+			airKey(0.34, "cubic", tRight, tLeft, 0, 0), -- T
+			airKey(0.42, "cubic", tRight, tLeft, 0, 0), -- T held
+			airKey(0.55, "cubic", tRight, tLeftLow, 0, 0), -- touchdown, still spread
+			airKey(0.7, "cubic", tRight, tLeftLow, 0, 0), -- then AirDown (spread) takes over on long air time
 		},
 	}
 end
@@ -525,7 +525,7 @@ do
 	}
 end
 
--- Dive takeoff (the first 0.2 s of a dive): both arms out to the sides, 20 below level, opening to the T the
+-- Dive takeoff (the first 0.2 s of a dive): both arms out-down, 45 below level, opening nearly to the T (85) the
 -- flight starts from as the body pitches over. (The jump itself carries the forward-up right arm.)
 Clips.DiveStart = {
 	length = 0.2,
@@ -533,15 +533,15 @@ Clips.DiveStart = {
 	keys = {
 		key(0, "out", {
 			neck = { pitch = 20 },
-			rightArm = { pitch = 0, roll = 70 },
-			leftArm = { pitch = 0, roll = 70 },
+			rightArm = { pitch = 0, roll = 45 },
+			leftArm = { pitch = 0, roll = 45 },
 			rightLeg = { pitch = 0 },
 			leftLeg = { pitch = -15 },
 		}),
 		key(0.2, "sine", {
 			neck = { pitch = 15 },
-			rightArm = { pitch = 0, roll = 90 },
-			leftArm = { pitch = 0, roll = 90 },
+			rightArm = { pitch = 0, roll = 85 },
+			leftArm = { pitch = 0, roll = 85 },
 			rightLeg = { pitch = -2 },
 			leftLeg = { pitch = -10 },
 		}),
@@ -569,14 +569,15 @@ do
 	}
 end
 
--- A normal air dive rights itself in the air and lands on its feet (0.2 s, played from the state change Dive ->
+-- A normal air dive rights itself in the air and lands on its feet (0.3 s, played from the state change Dive ->
 -- Walk/Sprint). Root pitch stands in for the physical tilt MovementController has just removed: it starts at the
--- plank's 80 and comes upright by 0.12 s, the arms coming down from the T, the legs swinging under the body.
+-- plank's 80, passes a half-pitched frame (45 at 0.1) and is upright by 0.3 s, the arms coming down from the T,
+-- the legs swinging under the body.
 Clips.DiveRecover = {
-	length = 0.2,
+	length = 0.3,
 	loop = false,
 	keys = {
-		key(0, "out", {
+		key(0, "cubic", {
 			root = { pitch = 80 },
 			neck = { pitch = 10 },
 			rightArm = { pitch = 0, roll = 90 },
@@ -584,15 +585,23 @@ Clips.DiveRecover = {
 			rightLeg = { pitch = -4 },
 			leftLeg = { pitch = -4 },
 		}),
-		key(0.12, "cubic", {
-			root = { pitch = 10 },
+		key(0.1, "cubic", {
+			root = { pitch = 45 },
+			neck = { pitch = 5 },
+			rightArm = { pitch = 20, roll = 50 },
+			leftArm = { pitch = 20, roll = 50 },
+			rightLeg = { pitch = 10 },
+			leftLeg = { pitch = 10 },
+		}),
+		key(0.2, "cubic", {
+			root = { pitch = 15 },
 			neck = { pitch = 0 },
-			rightArm = { pitch = 40, roll = 30 },
-			leftArm = { pitch = 40, roll = 30 },
+			rightArm = { pitch = 35, roll = 40 },
+			leftArm = { pitch = 35, roll = 40 },
 			rightLeg = { pitch = 30 },
 			leftLeg = { pitch = 30 },
 		}),
-		key(0.2, "cubic", {
+		key(0.3, "cubic", {
 			root = { pitch = 0 },
 			neck = { pitch = 0 },
 			rightArm = { pitch = 30, roll = 20 },

@@ -51,7 +51,8 @@ Stance.PISTOL_LOW = { yaw = 0 } -- armToward yaw, degrees left of the camera
 -- The sprint clip's arm; AnimController only takes its +-pump bob on top of the low hold, which follows the look.
 Stance.PISTOL_SPRINT = { pitch = 82.5, roll = -10, pump = 4 }
 -- The draw's wrist flick: seconds into the draw, degrees the muzzle is cocked up off the arm line.
-Stance.PISTOL_DRAW_FLIP = { { 0, 0 }, { 0.12, 0 }, { 0.2, 30 }, { 0.27, 55 }, { 0.34, 35 }, { 0.4, 0 } }
+Stance.PISTOL_DRAW_FLIP =
+	{ { 0, 0 }, { 0.22, 0 }, { 0.32, 40 }, { 0.42, 60 }, { 0.5, 60 }, { 0.56, 25 }, { 0.6, 0 } }
 -- revolver: barrel up beside the head, the gun continuing the arm line; the free left arm spreads.
 Stance.REVOLVER_UP = { pitch = 145, roll = 9 }
 Stance.REVOLVER_SPRINT = { pitch = 130, roll = 9, rock = 5 }
@@ -103,6 +104,8 @@ Stance.GRIP = {
 -- Aimed long guns sit on top of the arm with the butt at the shoulder (the engine grip hides them behind the arm).
 -- Arm space: -X inward, +Y back toward the shoulder, -Z up while the arm is raised.
 Stance.GRIP_SHOULDER = { rifle = true, sniper = true, shotgun = true } :: { [string]: boolean }
+-- Classes whose low and sprint carry also ride on top of the arm, butt toward the shoulder (reference 222.2-229.5)
+Stance.CARRY_ON_ARM = { rifle = true } :: { [string]: boolean }
 Stance.SHOULDER_LIFT = 0.45 -- studs the gun rises off the arm axis
 Stance.SHOULDER_IN = 0.35 -- studs it moves inward, beside the cheek
 Stance.SHOULDER_BUTT_Y = 0.6 -- arm-space Y the butt ends at, just in front of the arm's rear face

@@ -97,13 +97,15 @@ end
 -- Which camera distance applies (a key of Config.zoom). Hip fire does not change it. `previousKey` is the distance
 -- in use: a roll keeps it, so a roll from a walk stays close and one out of a sprint does not pump in and out.
 -- `backward` is true while the body travels against the camera's look: a backward sprint keeps the normal distance.
--- Dive and Vault use Normal (the reference does not pull back for them).
+-- `handgun` is true with a pistol or revolver in hand: its sprint keeps the normal distance (the reference
+-- handgun run stays near the idle size). Dive and Vault use Normal (the reference does not pull back for them).
 function CameraFeel.zoomKey(
 	state: string,
 	verticalSpeed: number,
 	aiming: boolean,
 	previousKey: string?,
-	backward: boolean?
+	backward: boolean?,
+	handgun: boolean?
 ): string
 	if state == "WallRun" then
 		return "WallRun"
@@ -120,7 +122,7 @@ function CameraFeel.zoomKey(
 	if state == "Crouch" then
 		return "Crouch"
 	end
-	if state == "Sprint" and backward ~= true then
+	if state == "Sprint" and backward ~= true and handgun ~= true then
 		return "Sprint"
 	end
 	return "Normal"

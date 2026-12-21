@@ -181,12 +181,12 @@ local FADE_OUT: { [string]: number } = {
 	Walk = 0.3, -- back to hanging in 0.3 s
 	Run = 0.2, -- the arms hang 0.2 s after the last full swing
 	RunBack = 0.25,
-	AirUp = 0.2, -- landing: the arms hang again in 0.2 s
+	AirUp = 0.15, -- landing: the spread arms drop to hanging in 0.15 s (half down 0.06 s after touchdown)
 	AirDown = 0.2,
 	Fall = 0.2,
-	Crouch = 0.1, -- standing up from a crouch is near a cut
-	CrouchWalk = 0.1,
-	Roll = 0.2, -- the roll's crouch rises to standing over 0.2 s
+	Crouch = 0.15, -- standing up from a crouch: half done 0.1 s in, upright by 0.2 s (r5a 108.02-108.22)
+	CrouchWalk = 0.15,
+	Roll = 0.28, -- the roll's end crouch holds, then rises into the run (fadeFor lets it win over FADE_IN)
 	DiveRecover = 0.1,
 	GetUpBack = 0.12,
 	Slide = 0.08, -- snaps straight back to the run
@@ -222,6 +222,9 @@ local SKID_RISE = 0.15 -- share of SKID_SECONDS the skid lean takes to arrive (n
 local SKID_FAST = 10 -- studs/s: faster than this counts as running
 local SKID_STOP = 1.5 -- studs/s: slower than this is stopped
 local SKID_WINDOW = 0.3 -- the fast-to-stopped drop must happen within this
+-- studs/s: with no move input, slower than this is already a stop (the Humanoid brakes its last studs/s over
+-- ~0.25 s, and a distance-driven cycle would freeze mid-swing; r5a_040 48.62 -> 48.82)
+local STOP_SPEED = 10
 local WINDED_SPRINT = 3 -- seconds of Run that leave the actor winded
 local WINDED_SECONDS = 4
 local WINDED_FADE = 1.5
@@ -576,6 +579,7 @@ end
 type Inputs = {
 	state: string,
 	speed: number,
+	braking: boolean, -- local player: no move input (Humanoid.MoveDirection ~ 0); false for everyone else
 	aimPitch: number, -- radians
 	class: string?, -- the held weapon's Stance class, nil for none
 	weaponId: string?,
@@ -625,6 +629,7 @@ local function readInputs(actor: Actor, char: Model, root: BasePart, now: number
 	local throwStart = 0
 	local pumpT: number? = nil
 	local faceYaw: number? = nil
+	local braking = false
 	local v = root.AssemblyLinearVelocity
 	if actor.dummy then
 		stateValue = char:GetAttribute("MoveState")
@@ -661,6 +666,7 @@ local function readInputs(actor: Actor, char: Model, root: BasePart, now: number
 			local pumped = numberOf(player:GetAttribute("LocalPumpAt"))
 			pumpT = if pumped ~= nil then now - pumped else nil
 			faceYaw = numberOf(player:GetAttribute("LocalFaceYaw"))
+			braking = actor.humanoid.MoveDirection.Magnitude < 0.05
 		else
 			stateValue = char:GetAttribute("MoveState")
 			pitchValue = char:GetAttribute("AimPitch")
@@ -689,6 +695,7 @@ local function readInputs(actor: Actor, char: Model, root: BasePart, now: number
 	return {
 		state = if type(stateValue) == "string" then stateValue else "Walk",
 		speed = speed,
+		braking = braking,
 		aimPitch = if type(pitchValue) == "number" then math.clamp(pitchValue, -1.5, 1.5) else 0,
 		class = class,
 		weaponId = weaponId,
@@ -830,7 +837,8 @@ local function chooseClip(actor: Actor, inputs: Inputs, airborne: boolean, now: 
 		return "Fall"
 	elseif state == "Crouch" then
 		return if speed < 1 then "Crouch" else "CrouchWalk"
-	elseif speed < 1 then
+	elseif speed < 1 or (inputs.braking and speed < STOP_SPEED) then
+		-- With no move input the Humanoid's braking tail is already a stop: the cycle would freeze mid-swing.
 		return "Idle"
 	end
 	local lv = inputs.dirVel
@@ -849,8 +857,12 @@ local function chooseClip(actor: Actor, inputs: Inputs, airborne: boolean, now: 
 	return if state == "Sprint" then "Run" else "Walk"
 end
 
--- The crossfade time from one clip to another: the shorter of the out time of `from` and the in time of `to`.
+-- The crossfade time from one clip to another: the shorter of the out time of `from` and the in time of `to`
+-- (a roll always takes its own out time into a ground move; a jump out of it keeps the quick blend).
 local function fadeFor(from: string, to: string): number
+	if from == "Roll" and FADE_OUT.Roll ~= nil and not AIR_CLIPS[to] then
+		return FADE_OUT.Roll -- the end crouch holds, then rises into the run (r5a 110.52-110.72, r5b 116.72-117.02)
+	end
 	local fadeIn, fadeOut = FADE_IN[to], FADE_OUT[from]
 	if fadeIn ~= nil and fadeOut ~= nil then
 		return math.min(fadeIn, fadeOut)
@@ -1758,6 +1770,11 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number, d
 		-- A shotgun pump turns the gun across the body even while aiming.
 		gripMix = upperW * math.max(1 - aimW, pumpW) * (1 - handRight)
 		local shoulderW = upperW * aimW * (1 - handRight)
+		if Stance.CARRY_ON_ARM[upperClass] then
+			-- the reference's carried rifle rides on the arm too: stock just above its inner top corner (the jump's
+			-- high port keeps the plain grip)
+			shoulderW = upperW * (1 - handRight) * math.max(aimW, 1 - airW)
+		end
 		if Stance.GRIP_SHOULDER[upperClass] and shoulderW > 0.001 then
 			local def = heldDef(inputs)
 			shoulder = Stance.shoulderOffset(if def ~= nil then def.size.Z else 2.2) * shoulderW

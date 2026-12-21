@@ -105,7 +105,7 @@ return function(Shared: Instance): { [string]: () -> () }
 		end,
 		["camera distances by situation"] = function()
 			expect.eq(CameraFeel.zoomDistance("Normal"), 5.2, "normal")
-			expect.eq(CameraFeel.zoomDistance("Sprint"), 6.2, "sprint")
+			expect.eq(CameraFeel.zoomDistance("Sprint"), 5.6, "sprint")
 			expect.eq(CameraFeel.zoomDistance("Aim"), 3.7, "aim")
 			expect.eq(CameraFeel.zoomDistance("Crouch"), 3.7, "crouch comes in")
 			expect.eq(CameraFeel.zoomDistance("WallRun"), 4.1, "wall run")
@@ -129,6 +129,7 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(CameraFeel.zoomKey("Sprint", 0, false), "Sprint", "sprint")
 			expect.eq(CameraFeel.zoomKey("Sprint", 0, false, "Normal", false), "Sprint", "forward sprint")
 			expect.eq(CameraFeel.zoomKey("Sprint", 0, false, "Sprint", true), "Normal", "backward sprint")
+			expect.eq(CameraFeel.zoomKey("Sprint", 0, false, nil, false, true), "Normal", "handgun sprint")
 			for _, state in { "Walk", "Slide", "Dive", "Prone", "Vault", "Sidestep", "Unknown" } do
 				expect.eq(CameraFeel.zoomKey(state, 0, false), "Normal", state)
 			end

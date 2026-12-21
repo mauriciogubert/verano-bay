@@ -21,8 +21,8 @@ local Camera = {
 	-- Camera distances by situation (see CameraFeel.zoomKey for which one applies). A roll keeps the distance it
 	-- started with. The reference never pulls back in a dive or a mantle, so those use Normal.
 	zoom = {
-		Normal = { distance = 5.2 }, -- walk, slide, dive, prone, vault, sidestep, backward sprint, any state not listed
-		Sprint = { distance = 6.2, enter = 0.15, leave = 0.35 }, -- forward sprint: about 0.78x the idle size
+		Normal = { distance = 5.2 }, -- walk, slide, dive, prone, vault, sidestep, backward/handgun sprint, the rest
+		Sprint = { distance = 5.6, enter = 0.15, leave = 0.35 }, -- forward sprint: about 0.76x the idle size
 		Aim = { distance = 3.7, enter = 0.25, leave = 0.35 }, -- with the aim FOV the head grows 1.65x in place
 		Crouch = { distance = 3.7, enter = 0.15, leave = 0.2 }, -- crouch and crouch-walk: the camera comes in
 		WallRun = { distance = 4.1, enter = 0.2, leave = 0.3 },
@@ -47,7 +47,7 @@ local Camera = {
 
 	-- Lag: the reference keeps the walk size within 5% and follows a jump's height almost exactly.
 	lagTau = 0.02, -- seconds, X and Z
-	lagTauY = 0.015, -- seconds, Y (a first-order lag leaves g * tau^2 at a jump's apex)
+	lagTauY = 0, -- seconds, Y: none, so the head keeps its row in a jump (a lag leaves v * tau at take-off/landing)
 	lagMax = 0.6, -- studs the camera may trail the body
 	lagResetDistance = 12, -- studs; a bigger gap means a teleport
 

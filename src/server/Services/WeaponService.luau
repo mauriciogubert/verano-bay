@@ -62,7 +62,7 @@ type FxHit = { pos: Vector3, kind: string }
 
 local SLING_NAME = "SlungWeapon"
 local SLING_GAP = 0.15 -- studs between the back and the slung gun
-local SLING_MUZZLE = Vector3.new(-0.95, 1.5, 0) -- Torso space: half a head above the left shoulder
+local SLING_MUZZLE = Vector3.new(-0.95, 1.5, 0) -- Torso space: beside the left ear (ref6 164-169)
 local GRENADE_CAP = Color3.fromRGB(80, 95, 120) -- the graybox grenade's blue-grey cap
 local SPEED_TOLERANCE = 1.05 -- a throw may be this much faster than grenade.speed
 

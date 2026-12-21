@@ -46,7 +46,6 @@ local Blood = require(ReplicatedStorage.Shared.Fx.Blood)
 local ASSIST_DEGREES = 6
 local AIM_SEND_INTERVAL = 0.1 -- seconds; at most 10 AimPitch messages a second
 local AIM_SEND_DELTA = 0.02 -- radians
-local OFFSET_SPEED = 12 -- CameraOffset Z ease rate
 local SWAY_SPEED = 6
 local AIM_IN_SECONDS = 0.3 -- the ring eases to its aim size over this
 local FIRE_FACE_SECONDS = 0.4 -- the body faces the camera this long after a shot
@@ -585,12 +584,18 @@ local function update(dt: number)
 	end
 	if move ~= camMove then
 		camYTau = if FAST_LEAVE[camMove] then cfg.offsetLeaveLowSeconds else cfg.offsetEaseSeconds
+		if move == "Slide" or camMove == "Slide" then
+			camXTau = camYTau -- X moves in and out with Y (0.07 in, 0.035 out)
+		end
 		camMove = move
 	end
 	local lowY: number? = (cfg.lowOffsetY :: any)[move]
-	camX = CameraFeel.damp(camX, offset.x * shoulderSide, dt, camXTau)
+	local slide = move == "Slide" and not useAim
+	local xTarget = if slide then cfg.slideOffset.x else offset.x
+	local zTarget = if slide then cfg.slideOffset.z else offset.z
+	camX = CameraFeel.damp(camX, xTarget * shoulderSide, dt, camXTau)
 	camY = CameraFeel.damp(camY, lowY or offset.y, dt, camYTau)
-	camZ += (offset.z - camZ) * math.min(1, dt * OFFSET_SPEED)
+	camZ = CameraFeel.damp(camZ, zTarget, dt, camYTau)
 	if isMouse() and UserInputService:GetFocusedTextBox() == nil and not GuiService.MenuIsOpen and not panelOpen() then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 		UserInputService.MouseIconEnabled = false

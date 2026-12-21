@@ -360,7 +360,7 @@ local function makeTests(): { [string]: () -> () }
 				Slide = { 0.4, true },
 				DiveStart = { 0.2, false },
 				Dive = { 0.8, true },
-				DiveRecover = { 0.2, false },
+				DiveRecover = { 0.3, false },
 				Prone = { 2.5, true },
 				ProneBack = { 1.6, true },
 				GetUpBack = { 0.45, false },
@@ -374,7 +374,7 @@ local function makeTests(): { [string]: () -> () }
 				WallRunLeft = { 0.5, true },
 				SidestepRight = { 0.3, false },
 				SidestepLeft = { 0.3, false },
-				PistolDraw = { 0.4, false },
+				PistolDraw = { 0.6, false },
 				RevolverDraw = { 0.4, false },
 				RevolverIdle = { 2.4, true },
 				GrenadeThrow = { 1.15, false },
@@ -525,18 +525,18 @@ local function makeTests(): { [string]: () -> () }
 		end,
 		["air clips: the jump arms run from takeoff, a fall throws the arms out"] = function()
 			expect.truthy(Clips.Air == Clips.AirUp, "Air is AirUp")
-			local reach = Sampler.sample(Clips.AirUp, 0.07)
+			local reach = Sampler.sample(Clips.AirUp, 0.15)
 			expect.eq(reach.rightArm.pitch, 120, "right arm forward-up, the hand just above the shoulder")
 			expect.eq(reach.rightArm.roll, 30)
 			expect.eq(reach.leftArm.pitch, -30, "left arm back")
 			expect.eq(reach.rightLeg.pitch, -30, "the right leg trails at takeoff")
 			expect.eq(reach.leftLeg.pitch, 0)
-			local held = Sampler.sample(Clips.AirUp, 0.1)
+			local held = Sampler.sample(Clips.AirUp, 0.2)
 			expect.eq(held.rightArm.pitch, 120, "the reach holds")
 			expect.eq(held.rightArm.roll, 30)
 			expect.truthy(near(held.leftArm.pitch, -30, 2), "left arm still back")
-			expect.truthy(held.rightLeg.pitch < -25, "the right leg still trails")
-			for _, t in { 0.25, 0.3, 0.38 } do
+			expect.truthy(held.rightLeg.pitch < -18, "the right leg still trails")
+			for _, t in { 0.34, 0.38, 0.42 } do
 				local apex = Sampler.sample(Clips.AirUp, t)
 				expect.eq(apex.rightArm.pitch, 80, `T at {t}: the right arm about 20 forward`)
 				expect.eq(apex.rightArm.roll, 70, `T at {t}`)
@@ -545,8 +545,8 @@ local function makeTests(): { [string]: () -> () }
 				expect.eq(apex.rightLeg.pitch, apex.leftLeg.pitch, "legs together")
 			end
 			local landing = Sampler.sample(Clips.AirUp, 0.6)
-			expect.eq(landing.rightArm.roll, 25, "touchdown: arms 25 out")
-			expect.eq(landing.leftArm.roll, 25)
+			expect.eq(landing.rightArm.roll, 70, "touchdown: still spread, the landing fade lowers the arms")
+			expect.eq(landing.leftArm.roll, 62)
 			local down = Sampler.sample(Clips.AirDown, 0)
 			expect.eq(down.rightArm.roll, 70, "long air time: the arms stay spread")
 			expect.eq(down.leftArm.roll, 78)
@@ -844,13 +844,16 @@ local function makeTests(): { [string]: () -> () }
 		end,
 		["draws end on the hold and the revolver idle wobbles"] = function()
 			-- The pistol rises low and forward to just past level; the arm never goes up beside the head.
-			local top = Sampler.sample(Clips.PistolDraw, 0.27).rightArm.pitch
+			local top = Sampler.sample(Clips.PistolDraw, 0.45).rightArm.pitch
 			expect.truthy(top >= 100 and top < 110, `the top of the rise is {top}`)
-			for i = 0, 40 do
+			for i = 0, 60 do
 				local pitch = Sampler.sample(Clips.PistolDraw, i / 100).rightArm.pitch
 				expect.truthy(pitch < 110, `no vertical arm at {i / 100} ({pitch})`)
 			end
-			expect.eq(Sampler.sample(Clips.PistolDraw, 0.4).rightArm.pitch, 90, "then level")
+			expect.eq(Sampler.sample(Clips.PistolDraw, 0.6).rightArm.pitch, 90, "then level")
+			expect.eq(Stance.pistolFlip(0.1), 0, "the flick waits for the low phase")
+			expect.eq(Stance.pistolFlip(0.45), 60, "the muzzle is cocked up about 60")
+			expect.eq(Stance.pistolFlip(0.6), 0, "and level again on the hold")
 			local revolver = Clips.RevolverDraw
 			expect.eq(Sampler.sample(revolver, 0).rightArm.pitch, 30)
 			expect.eq(Sampler.sample(revolver, 0.15).rightArm.pitch, 90)
@@ -925,9 +928,9 @@ local function makeTests(): { [string]: () -> () }
 			expect.eq(slide.leftLeg.roll, 3)
 			local start = Sampler.sample(Clips.DiveStart, 0.2)
 			expect.eq(start.rightArm.pitch, 0, "takeoff: no arm overhead")
-			expect.eq(start.rightArm.roll, 90, "both arms open to the T")
-			expect.eq(start.leftArm.roll, 90)
-			expect.eq(Sampler.sample(Clips.DiveStart, 0).rightArm.roll, 70, "out and down at the press")
+			expect.eq(start.rightArm.roll, 85, "both arms nearly open to the T")
+			expect.eq(start.leftArm.roll, 85)
+			expect.eq(Sampler.sample(Clips.DiveStart, 0).rightArm.roll, 45, "out and down at the press")
 			local wide = Sampler.sample(Clips.Dive, 0)
 			expect.eq(wide.rightArm.roll, 90, "flight: arms straight out to the sides")
 			local swept = Sampler.sample(Clips.Dive, 0.4)
@@ -938,8 +941,9 @@ local function makeTests(): { [string]: () -> () }
 		["dive outcomes: right itself, lie on the back, get up"] = function()
 			local recover = Clips.DiveRecover
 			expect.eq(Sampler.sample(recover, 0).root.pitch, 80, "starts as the plank")
-			expect.eq(Sampler.sample(recover, 0.12).root.pitch, 10, "nearly upright by 0.12 s")
-			expect.eq(Sampler.sample(recover, 0.2).root.pitch, 0, "upright to land on its feet")
+			expect.eq(Sampler.sample(recover, 0.1).root.pitch, 45, "half pitched at 0.1 s")
+			expect.eq(Sampler.sample(recover, 0.2).root.pitch, 15, "nearly upright at 0.2 s")
+			expect.eq(Sampler.sample(recover, 0.3).root.pitch, 0, "upright to land on its feet")
 			local back = Sampler.sample(Clips.ProneBack, 0)
 			expect.eq(back.rightArm.pitch, 90, "face-up: the arms point at the sky")
 			expect.eq(back.rightLeg.pitch, 0, "legs straight")

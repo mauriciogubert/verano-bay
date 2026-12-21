@@ -262,7 +262,10 @@ Weapons.aim = {
 	offsetEaseSeconds = 0.07, -- time constant of the Y ease (a crouch drop takes about 0.2 s)
 	offsetLeaveLowSeconds = 0.035, -- the Y time constant coming up out of a slide or prone (back in 0.1 s)
 	-- Offset Y while the body is low, world up. A lying body's camera stays well above the floor.
-	lowOffsetY = { Prone = 1.0, Slide = 1.0, Crouch = -0.9 },
+	lowOffsetY = { Prone = 1.0, Slide = 1.0, Crouch = -0.55 },
+	-- Slide only: the camera moves in over the lying body (studs right, studs back; z < 0 is forward), so it looks
+	-- down the body from above the head as the reference does at 130.1-130.8. Eases with the Y tau.
+	slideOffset = { x = 1.6, z = -1.7 },
 	crosshairRefWidth = 480, -- Crosshair numbers are pixels of a frame this wide
 	shoulderSwapTap = 0.35, -- seconds: Q pressed twice within this swaps the camera shoulder
 	shoulderSwapTau = 0.16, -- time constant of the shoulder swap ease (70% in 0.2 s, about 0.5 s to settle)
