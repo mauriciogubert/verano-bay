@@ -58,7 +58,6 @@ export type WeaponDef = {
 	recoilDeg: number, -- pitch kick per shot, degrees
 }
 
-
 local Weapons = {}
 
 -- Long guns (rifle, sniper, shotgun) hang slung across the back while not in the hands.
