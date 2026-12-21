@@ -51,8 +51,7 @@ Stance.PISTOL_LOW = { yaw = 0 } -- armToward yaw, degrees left of the camera
 -- The sprint clip's arm; AnimController only takes its +-pump bob on top of the low hold, which follows the look.
 Stance.PISTOL_SPRINT = { pitch = 82.5, roll = -10, pump = 4 }
 -- The draw's wrist flick: seconds into the draw, degrees the muzzle is cocked up off the arm line.
-Stance.PISTOL_DRAW_FLIP =
-	{ { 0, 0 }, { 0.22, 0 }, { 0.32, 40 }, { 0.42, 60 }, { 0.5, 60 }, { 0.56, 25 }, { 0.6, 0 } }
+Stance.PISTOL_DRAW_FLIP = { { 0, 0 }, { 0.22, 0 }, { 0.32, 40 }, { 0.42, 60 }, { 0.5, 60 }, { 0.56, 25 }, { 0.6, 0 } }
 -- revolver: barrel up beside the head, the gun continuing the arm line; the free left arm spreads.
 Stance.REVOLVER_UP = { pitch = 145, roll = 9 }
 Stance.REVOLVER_SPRINT = { pitch = 130, roll = 9, rock = 5 }
