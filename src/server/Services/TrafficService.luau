@@ -62,6 +62,7 @@ export type Agent = {
 	waiting: boolean, -- stopped for a light or a yield, or queued behind a car that is
 	committed: boolean, -- decided to go through the light ahead
 	blocked: boolean, -- somebody is in the way
+	why: string?, -- what it is following or stopping for (tests)
 	cutOff: boolean, -- a player's car made it brake hard
 	idm: TrafficLogic.IdmParams, -- how this driver drives
 	pace: number,
@@ -163,16 +164,13 @@ local hazards: { [number]: { Hazard } } = {}
 local crowds: { [Player]: { at: number, list: { Hazard } } } = {} -- the people each client draws for itself
 local drivers: { TrafficLogic.IdmParams } = {}
 for _, headway in Traffic.headways do
-	table.insert(
-		drivers,
-		{
-			accel = Traffic.idm.accel,
-			decel = Traffic.idm.decel,
-			minGap = Traffic.idm.minGap,
-			headway = headway,
-			delta = Traffic.idm.delta,
-		}
-	)
+	table.insert(drivers, {
+		accel = Traffic.idm.accel,
+		decel = Traffic.idm.decel,
+		minGap = Traffic.idm.minGap,
+		headway = headway,
+		delta = Traffic.idm.delta,
+	})
 end
 local rng = Random.new()
 local stats = {
@@ -483,6 +481,7 @@ local function newAgent(edge: Edge, progress: number, speed: number, place: Trip
 		waiting = false,
 		committed = false,
 		blocked = false,
+		why = nil,
 		cutOff = false,
 		idm = drivers[id % #drivers + 1],
 		pace = Traffic.paces[id % #Traffic.paces + 1],
@@ -822,10 +821,19 @@ local function stopLineGap(a: Agent, now: number): number?
 		if a.panicUntil > now then
 			return nil
 		end
-		if a.committed then
-			return nil
-		end
 		local state = intersections[info.intersection]
+		if a.committed then
+			-- Held up on the way to the line until the light went red: it can still stop, so it does.
+			local late = a.crossing == state
+				and a.haltNode ~= e.to
+				and (info.axis == "EW" or info.axis == "NS")
+				and TrafficLogic.signalFor(state.phase, info.axis) == "R"
+				and gap > a.speed * a.speed / (2 * Traffic.idm.decel) + 2
+			if not late then
+				return nil
+			end
+			leaveJunction(a)
+		end
 		local turn = a.route[k + 1]
 		local kind = if turn then turnKind[turn.index] or "S" else "S"
 		local exit: Edge? = nil
@@ -1105,6 +1113,7 @@ local function think(a: Agent, now: number)
 	a.accel = math.clamp(accel, -40, Traffic.idm.accel)
 	a.waiting = why == "stop" or why == "park" or (type(why) == "table" and (why :: Agent).waiting)
 	a.blocked = why == "hazard"
+	a.why = if type(why) == "table" then `behind {(why :: Agent).id}` elseif gap < math.huge then why else nil
 	a.cutOff = a.blocked and cutBy ~= nil and a.speed > 8 and a.accel < -Traffic.hardBrake
 end
 
@@ -2265,15 +2274,12 @@ local function sendSnapshots()
 				local p = RoadGraph.pointOnEdge(a.route[1], a.progress)
 				if (p - pos).Magnitude < Traffic.snapshotRadius then
 					local e = a.route[1]
-					table.insert(
-						cars,
-						{
-							id = a.id,
-							edge = e.index,
-							fraction = a.progress / math.max(e.length, 1e-3),
-							speed = if a.stage == "drive" then math.min(a.speed, 250) else 255,
-						}
-					)
+					table.insert(cars, {
+						id = a.id,
+						edge = e.index,
+						fraction = a.progress / math.max(e.length, 1e-3),
+						speed = if a.stage == "drive" then math.min(a.speed, 250) else 255,
+					})
 				end
 			end
 		end
@@ -2449,6 +2455,9 @@ function TrafficService:DebugAgents(): { { [string]: any } }
 			speed = a.speed,
 			edge = a.route[1].index,
 			waiting = a.waiting,
+			why = a.why,
+			committed = a.committed,
+			gun = a.panicUntil > os.clock(),
 			stage = a.stage,
 			queued = a.queuedFor,
 			glide = a.glide ~= nil,

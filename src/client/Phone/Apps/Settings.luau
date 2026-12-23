@@ -22,12 +22,14 @@ local function open(page: Frame): () -> ()
 			title = "Criminal",
 			sub = if cop then "Rob, steal, get away" else "That's you",
 			buttons = if cop
-				then { {
-					text = "Switch",
-					tap = function()
-						Net.fireServer("SetTeam", "Criminals")
-					end,
-				} }
+				then {
+					{
+						text = "Switch",
+						tap = function()
+							Net.fireServer("SetTeam", "Criminals")
+						end,
+					},
+				}
 				else nil,
 		})
 		Kit.row(list, {
@@ -36,12 +38,14 @@ local function open(page: Frame): () -> ()
 			sub = if cop then "That's you" else "Needs rank 5",
 			buttons = if cop
 				then nil
-				else { {
-					text = "Join",
-					tap = function()
-						Net.fireServer("SetTeam", "Police")
-					end,
-				} },
+				else {
+					{
+						text = "Join",
+						tap = function()
+							Net.fireServer("SetTeam", "Police")
+						end,
+					},
+				},
 		})
 		Kit.note(
 			list,

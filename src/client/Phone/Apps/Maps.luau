@@ -188,19 +188,14 @@ local function open(page: Frame, phone: any): () -> ()
 		{ font = Kit.HEAVY, at = UDim2.fromOffset(18, 20), size = UDim2.new(1, -90, 0, 24), z = 21 }
 	)
 	head.Name = "Head"
-	local count = Kit.text(
-		sheet,
-		"",
-		16,
-		{
-			font = Kit.BOLD,
-			color = Kit.ORANGE,
-			at = UDim2.new(1, -78, 0, 20),
-			size = UDim2.fromOffset(60, 24),
-			align = Enum.TextXAlignment.Right,
-			z = 21,
-		}
-	)
+	local count = Kit.text(sheet, "", 16, {
+		font = Kit.BOLD,
+		color = Kit.ORANGE,
+		at = UDim2.new(1, -78, 0, 20),
+		size = UDim2.fromOffset(60, 24),
+		align = Enum.TextXAlignment.Right,
+		z = 21,
+	})
 	local list = Kit.list(sheet, 56, 12)
 	list.ZIndex = 21
 	list.Visible = false

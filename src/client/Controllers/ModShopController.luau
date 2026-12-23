@@ -174,17 +174,12 @@ local function tile(
 	b.Size = UDim2.fromOffset(w, h)
 	Kit.round(b, 10)
 	local rim = cardStroke(b, if owned then ORANGE else Kit.LINE, if owned then 3 else 1.5)
-	Kit.text(
-		b,
-		name,
-		15,
-		{
-			font = Kit.BOLD,
-			align = Enum.TextXAlignment.Center,
-			at = UDim2.new(0, 2, 1, -38),
-			size = UDim2.new(1, -4, 0, 18),
-		}
-	)
+	Kit.text(b, name, 15, {
+		font = Kit.BOLD,
+		align = Enum.TextXAlignment.Center,
+		at = UDim2.new(0, 2, 1, -38),
+		size = UDim2.new(1, -4, 0, 18),
+	})
 	Kit.text(b, if owned then "Fitted" elseif price then money(price) else "", 14, {
 		color = if owned then ORANGE else Kit.SOFT,
 		align = Enum.TextXAlignment.Center,
@@ -243,18 +238,13 @@ local function wide(
 		14,
 		{ color = Kit.SOFT, at = UDim2.fromOffset(x, 35), size = UDim2.new(1, -x - 96, 0, 34), wrap = true }
 	)
-	Kit.text(
-		b,
-		price,
-		17,
-		{
-			font = Kit.BOLD,
-			color = if active then Kit.GREEN else Kit.SOFT,
-			align = Enum.TextXAlignment.Right,
-			at = UDim2.new(1, -112, 0, 0),
-			size = UDim2.new(0, 98, 1, 0),
-		}
-	)
+	Kit.text(b, price, 17, {
+		font = Kit.BOLD,
+		color = if active then Kit.GREEN else Kit.SOFT,
+		align = Enum.TextXAlignment.Right,
+		at = UDim2.new(1, -112, 0, 0),
+		size = UDim2.new(0, 98, 1, 0),
+	})
 	if active then
 		b.Activated:Connect(onTap)
 	end

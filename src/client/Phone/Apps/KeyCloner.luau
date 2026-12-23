@@ -91,18 +91,13 @@ local function open(page: Frame, _phone: any): () -> ()
 	)
 	local title =
 		Kit.text(scan, "", 22, { font = Kit.HEAVY, align = Enum.TextXAlignment.Center, at = UDim2.fromOffset(0, 244) })
-	local where = Kit.text(
-		scan,
-		"",
-		16,
-		{
-			color = Kit.SOFT,
-			align = Enum.TextXAlignment.Center,
-			at = UDim2.fromOffset(20, 276),
-			size = UDim2.new(1, -40, 0, 44),
-			wrap = true,
-		}
-	)
+	local where = Kit.text(scan, "", 16, {
+		color = Kit.SOFT,
+		align = Enum.TextXAlignment.Center,
+		at = UDim2.fromOffset(20, 276),
+		size = UDim2.new(1, -40, 0, 44),
+		wrap = true,
+	})
 	local bars: { Frame } = {}
 	for i = 1, 5 do
 		local h = 10 + i * 9

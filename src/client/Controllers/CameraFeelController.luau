@@ -1,7 +1,7 @@
 --!strict
 -- CameraFeelController (docs/plans/reference-video-2.md section 3): the on-foot camera feel. Owns the field of
 -- view (aim, sniper scope steps) and the zoom distance on foot (sprint pull-back, aim and crouch push-in, wall run,
--- fast fall, each with its own in and out time), and bends the default camera's CFrame once a frame: a camera that
+-- fast fall, each with its own in and out time; the player can zoom out from there), and bends the default camera's CFrame once a frame: a camera that
 -- trails the body and a kick per shot that settles back. Horizon roll and blur are tuned to 0 but keep their code
 -- paths; a soft depth of field sits under the other post effects.
 -- Reads Player attributes: LocalMove, Aiming, Scoped, ScopeStep, ShoulderSide, LocalShotAt, Downed. Idle while
@@ -11,12 +11,14 @@ local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config.Camera)
 local Weapons = require(ReplicatedStorage.Shared.Config.Weapons)
 local Aim = require(ReplicatedStorage.Shared.Logic.Aim)
 local CameraFeel = require(ReplicatedStorage.Shared.Logic.CameraFeel)
+local Modal = require(ReplicatedStorage.Shared.Util.Modal)
 
 local STEP_NAME = "VeranoCameraFeel"
 local YAW_RATE_TAU = 0.05
@@ -36,6 +38,7 @@ local savedZoomMax = 128
 local zoom = CameraFeel.zoomDistance("Normal")
 local zoomVel = 0 -- studs/s of the zoom spring
 local zoomKey = "Normal" -- the distance being eased to
+local zoomOut = 0 -- studs further out than the normal distance: the player's own choice (mouse wheel, pinch)
 local zoomSettle = 0 -- seconds the change takes, fixed when the change of distance starts
 local roll = 0
 local yawRate = 0
@@ -160,9 +163,9 @@ local function step(dt: number)
 
 	if not active then
 		active = true
-		savedZoomMin = player.CameraMinZoomDistance
+		savedZoomMin = math.max(player.CameraMinZoomDistance, CameraFeel.zoomDistance("Normal"))
 		savedZoomMax = player.CameraMaxZoomDistance
-		zoom = CameraFeel.zoomDistance("Normal")
+		zoom = CameraFeel.zoomDistance("Normal", zoomOut)
 		zoomVel = 0
 		zoomKey = "Normal"
 		zoomSettle = 0
@@ -222,7 +225,7 @@ local function step(dt: number)
 		zoomKey = key
 	end
 	local settle = math.max(zoomSettle, MIN_ZOOM_SETTLE)
-	zoom, zoomVel = CameraFeel.spring(zoom, zoomVel, CameraFeel.zoomDistance(key), dt, settle)
+	zoom, zoomVel = CameraFeel.spring(zoom, zoomVel, CameraFeel.zoomDistance(key, zoomOut), dt, settle)
 	writeZoom(zoom)
 
 	-- (e) Roll. Every roll number is 0 today; the state leans would mirror with the camera shoulder.
@@ -286,8 +289,32 @@ local function step(dt: number)
 	blur.Enabled = blur.Size > 0.01
 end
 
+local function zoomBy(factor: number)
+	if not active or zoomKey == "Aim" or player:GetAttribute("Scoped") == true or Modal.any() then
+		return
+	end
+	zoomOut = CameraFeel.zoomOut(zoomOut, factor)
+	zoomSettle = Config.zoomNotchSettle
+end
+
 function CameraFeelController:Start()
 	buildEffects()
+	UserInputService.InputChanged:Connect(function(input: InputObject, processed: boolean)
+		if not processed and input.UserInputType == Enum.UserInputType.MouseWheel and input.Position.Z ~= 0 then
+			zoomBy(Config.zoomNotch ^ -math.sign(input.Position.Z))
+		end
+	end)
+	local pinched = 1
+	UserInputService.TouchPinch:Connect(
+		function(_at: { any }, scale: number, _velocity: number, state: Enum.UserInputState, processed: boolean)
+			if state == Enum.UserInputState.Begin then
+				pinched = scale
+			elseif state == Enum.UserInputState.Change and not processed and scale > 0 then
+				zoomBy(pinched / scale)
+				pinched = scale
+			end
+		end
+	)
 	RunService:BindToRenderStep(STEP_NAME, Enum.RenderPriority.Camera.Value + 2, step)
 end
 

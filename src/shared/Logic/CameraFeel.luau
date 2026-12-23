@@ -128,9 +128,16 @@ function CameraFeel.zoomKey(
 	return "Normal"
 end
 
-function CameraFeel.zoomDistance(key: string): number
+function CameraFeel.zoomDistance(key: string, out: number?): number
 	local stop = Config.zoom[key] or Config.zoom.Normal
-	return stop.distance
+	return stop.distance + (if key == "Aim" then 0 else out or 0)
+end
+
+-- How far out the player has the camera (studs past the normal distance) after zooming: `factor` > 1 goes out, < 1
+-- comes in. 0 is the closest there is.
+function CameraFeel.zoomOut(out: number, factor: number): number
+	local near = Config.zoom.Normal.distance
+	return math.clamp((near + out) * factor, near, Config.zoomFarthest) - near
 end
 
 -- Seconds the change from distance `fromKey` to distance `toKey` takes (95% of the way): the enter time of the new

@@ -28,6 +28,10 @@ local Camera = {
 		WallRun = { distance = 4.1, enter = 0.2, leave = 0.3 },
 		Climb = { distance = 6.5, enter = 0.2, leave = 0.6 }, -- falling fast; the catch-up after a drop takes 0.6 s
 	} :: { [string]: ZoomStop },
+	-- The mouse wheel or a pinch moves the camera further out than the distances above, never closer. Aiming ignores it.
+	zoomFarthest = 20, -- studs from the head, walking
+	zoomNotch = 1.18, -- one wheel notch multiplies the distance by this
+	zoomNotchSettle = 0.18,
 	-- The distance moves on a critically damped spring that covers 95% of the change in the enter (or leave) time.
 	-- zoomSettle is that time in first-order time constants (3: 95%), for CameraFeel.zoomTau.
 	zoomSettle = 3,

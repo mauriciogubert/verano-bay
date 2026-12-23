@@ -153,57 +153,45 @@ function Cabin.places(spec: Vehicles.VehicleSpec): { Place }
 		for i, z in { -8.6, -5.4, -2.2, 4.4, 7.6, 10.8 } do
 			for _, side in { 1, -1 } do
 				local name = `Row{i}{if side > 0 then "R" else "L"}`
-				table.insert(
-					list,
-					{
-						name = name,
-						seat = "Seat_" .. name,
-						root = Vector3.new(2.25 * side, front.Y - 0.3, z - 0.6),
-						side = 1,
-						door = Vector3.new(out, 0.5, -16.4),
-						shared = true,
-					}
-				)
+				table.insert(list, {
+					name = name,
+					seat = "Seat_" .. name,
+					root = Vector3.new(2.25 * side, front.Y - 0.3, z - 0.6),
+					side = 1,
+					door = Vector3.new(out, 0.5, -16.4),
+					shared = true,
+				})
 			end
 		end
 	elseif spec.bike then
-		table.insert(
-			list,
-			{
-				name = "Pillion",
-				seat = "Seat_Pillion",
-				root = front + Vector3.new(0, 0.2, 1.3),
-				side = 1,
-				door = Vector3.new(out, 0.5, 1.2),
-			}
-		)
+		table.insert(list, {
+			name = "Pillion",
+			seat = "Seat_Pillion",
+			root = front + Vector3.new(0, 0.2, 1.3),
+			side = 1,
+			door = Vector3.new(out, 0.5, 1.2),
+		})
 	elseif not spec.tracks then
 		local right = front * Vector3.new(-1, 1, 1)
-		table.insert(
-			list,
-			{
-				name = "Passenger",
-				seat = "Seat_Passenger",
-				root = right,
-				side = 1,
-				door = Vector3.new(out, 0.5, -spec.size.Z * 0.05),
-			}
-		)
+		table.insert(list, {
+			name = "Passenger",
+			seat = "Seat_Passenger",
+			root = right,
+			side = 1,
+			door = Vector3.new(out, 0.5, -spec.size.Z * 0.05),
+		})
 		local bench = BENCH[spec.asset]
 		if bench then
 			for _, side in { -1, 1 } do
 				local name = if side < 0 then "RearLeft" else "RearRight"
 				local at = Vector3.new(math.abs(front.X) * 0.92 * side, front.Y, bench - 0.5)
-				table.insert(
-					list,
-					{
-						name = name,
-						seat = "Seat_" .. name,
-						root = at,
-						side = side,
-						door = Vector3.new(out * side, 0.5, bench - 0.6),
-					}
-				)
+				table.insert(list, {
+					name = name,
+					seat = "Seat_" .. name,
+					root = at,
+					side = side,
+					door = Vector3.new(out * side, 0.5, bench - 0.6),
+				})
 			end
 		end
 	end

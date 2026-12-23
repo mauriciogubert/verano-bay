@@ -114,6 +114,19 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(CameraFeel.zoomDistance("Dive"), 5.2, "a dive key falls back to normal")
 			expect.eq(CameraFeel.zoomDistance("Nope"), 5.2, "unknown key")
 		end,
+		["the player can zoom out but never closer than the normal distance"] = function()
+			local out = CameraFeel.zoomOut(0, 1 / Camera.zoomNotch)
+			expect.eq(out, 0, "in at the closest")
+			for _ = 1, 40 do
+				out = CameraFeel.zoomOut(out, Camera.zoomNotch)
+			end
+			expect.truthy(near(CameraFeel.zoomDistance("Normal", out), Camera.zoomFarthest), "farthest")
+			expect.eq(CameraFeel.zoomDistance("Aim", out), 3.7, "aiming stays at the shoulder")
+			for _ = 1, 40 do
+				out = CameraFeel.zoomOut(out, 1 / Camera.zoomNotch)
+			end
+			expect.truthy(near(CameraFeel.zoomDistance("Normal", out), 5.2), "back at the closest")
+		end,
 		["zoom priority is wall run, fast fall, aim, roll, crouch, forward sprint, normal"] = function()
 			local fast = -Camera.climbFallSpeed - 1
 			expect.eq(CameraFeel.zoomKey("WallRun", fast, true), "WallRun", "wall run")

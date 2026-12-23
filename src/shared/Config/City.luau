@@ -562,16 +562,13 @@ local function growSuburb(list, sub)
 							last.bulb, road.bulb = nil, nil
 							local out1 = a + (a - last.pts[#last.pts - 1]).Unit * 40
 							local out2 = b + (b - pts[#pts - 1]).Unit * 40
-							table.insert(
-								list,
-								{
-									name = `{sub.pad} Loop {#list}`,
-									district = sub.pad,
-									w = 28,
-									s = 6,
-									pts = City.smooth({ a, out1, out2, b }, 3),
-								}
-							)
+							table.insert(list, {
+								name = `{sub.pad} Loop {#list}`,
+								district = sub.pad,
+								w = 28,
+								s = 6,
+								pts = City.smooth({ a, out1, out2, b }, 3),
+							})
 							road = nil
 						end
 					end
@@ -595,30 +592,24 @@ function City.locals()
 	for _, g in City.LOCAL_GRIDS do
 		local cf = City.frame(g)
 		for i, u in g.us do
-			table.insert(
-				list,
-				{
-					name = `{g.name} {i} Street`,
-					district = g.name,
-					w = g.w,
-					s = g.s,
-					grid = g,
-					pts = { cf * Vector3.new(u, 0, g.vs[1]), cf * Vector3.new(u, 0, g.vs[#g.vs]) },
-				}
-			)
+			table.insert(list, {
+				name = `{g.name} {i} Street`,
+				district = g.name,
+				w = g.w,
+				s = g.s,
+				grid = g,
+				pts = { cf * Vector3.new(u, 0, g.vs[1]), cf * Vector3.new(u, 0, g.vs[#g.vs]) },
+			})
 		end
 		for j, v in g.vs do
-			table.insert(
-				list,
-				{
-					name = `{g.name} {j} Lane`,
-					district = g.name,
-					w = g.w,
-					s = g.s,
-					grid = g,
-					pts = { cf * Vector3.new(g.us[1], 0, v), cf * Vector3.new(g.us[#g.us], 0, v) },
-				}
-			)
+			table.insert(list, {
+				name = `{g.name} {j} Lane`,
+				district = g.name,
+				w = g.w,
+				s = g.s,
+				grid = g,
+				pts = { cf * Vector3.new(g.us[1], 0, v), cf * Vector3.new(g.us[#g.us], 0, v) },
+			})
 		end
 	end
 	for _, st in City.STREETS do
@@ -626,17 +617,14 @@ function City.locals()
 		for i, p in st.pts do
 			pts[i] = V(p)
 		end
-		table.insert(
-			list,
-			{
-				name = st.name,
-				district = "Roads",
-				w = st.w,
-				s = st.s,
-				dirt = st.dirt,
-				pts = if st.straight then pts else City.smooth(pts, 3),
-			}
-		)
+		table.insert(list, {
+			name = st.name,
+			district = "Roads",
+			w = st.w,
+			s = st.s,
+			dirt = st.dirt,
+			pts = if st.straight then pts else City.smooth(pts, 3),
+		})
 	end
 	for _, sub in City.SUBURBS do
 		growSuburb(list, sub)
@@ -644,31 +632,25 @@ function City.locals()
 	local f = City.FARM
 	for i, x in f.xs do
 		if x ~= -2300 then -- the highway runs up that line
-			table.insert(
-				list,
-				{
-					name = `Section {i} Road`,
-					district = "Valley",
-					w = 24,
-					s = 0,
-					dirt = true,
-					pts = { Vector3.new(x, 0, f.zs[1]), Vector3.new(x, 0, f.zs[#f.zs]) },
-				}
-			)
-		end
-	end
-	for j, z in f.zs do
-		table.insert(
-			list,
-			{
-				name = `Farm {j} Lane`,
+			table.insert(list, {
+				name = `Section {i} Road`,
 				district = "Valley",
 				w = 24,
 				s = 0,
 				dirt = true,
-				pts = { Vector3.new(f.xs[1], 0, z), Vector3.new(f.xs[#f.xs], 0, z) },
-			}
-		)
+				pts = { Vector3.new(x, 0, f.zs[1]), Vector3.new(x, 0, f.zs[#f.zs]) },
+			})
+		end
+	end
+	for j, z in f.zs do
+		table.insert(list, {
+			name = `Farm {j} Lane`,
+			district = "Valley",
+			w = 24,
+			s = 0,
+			dirt = true,
+			pts = { Vector3.new(f.xs[1], 0, z), Vector3.new(f.xs[#f.xs], 0, z) },
+		})
 	end
 	for _, st in list do
 		local mid = st.pts[math.ceil(#st.pts / 2)]
@@ -690,19 +672,16 @@ function City.localBlocks()
 		for i = 1, #g.us - 1 do
 			for j = 1, #g.vs - 1 do
 				local at = cf * CFrame.new((g.us[i] + g.us[i + 1]) / 2, 0, (g.vs[j] + g.vs[j + 1]) / 2)
-				table.insert(
-					list,
-					{
-						key = `{g.name}{i - 1}_{j - 1}`,
-						district = g.name,
-						i = i - 1,
-						j = j - 1,
-						cf = at + Vector3.new(0, level(at.X, at.Z), 0),
-						yaw = g.yaw,
-						w = g.us[i + 1] - g.us[i] - edge,
-						d = g.vs[j + 1] - g.vs[j] - edge,
-					}
-				)
+				table.insert(list, {
+					key = `{g.name}{i - 1}_{j - 1}`,
+					district = g.name,
+					i = i - 1,
+					j = j - 1,
+					cf = at + Vector3.new(0, level(at.X, at.Z), 0),
+					yaw = g.yaw,
+					w = g.us[i + 1] - g.us[i] - edge,
+					d = g.vs[j + 1] - g.vs[j] - edge,
+				})
 			end
 		end
 	end

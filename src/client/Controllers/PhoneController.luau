@@ -146,16 +146,11 @@ drawHome = function()
 	Kit.text(card, "Reminders", 15, { font = Kit.BOLD, at = UDim2.fromOffset(44, 12), size = UDim2.new(1, -56, 0, 20) })
 	local lines = {}
 	for i = 1, 3 do
-		lines[i] = Kit.text(
-			card,
-			"",
-			14,
-			{
-				color = Color3.fromRGB(222, 226, 238),
-				at = UDim2.fromOffset(16, 18 + i * 21),
-				size = UDim2.new(1, -30, 0, 20),
-			}
-		)
+		lines[i] = Kit.text(card, "", 14, {
+			color = Color3.fromRGB(222, 226, 238),
+			at = UDim2.fromOffset(16, 18 + i * 21),
+			size = UDim2.new(1, -30, 0, 20),
+		})
 	end
 
 	local shown = {}
@@ -178,17 +173,12 @@ drawHome = function()
 			openApp(app.id)
 		end)
 		b.Parent = content
-		Kit.text(
-			content,
-			app.title,
-			13,
-			{
-				font = Kit.BOLD,
-				at = UDim2.fromOffset(x - 4, y + 64),
-				size = UDim2.fromOffset(cell + 8, 18),
-				align = Enum.TextXAlignment.Center,
-			}
-		)
+		Kit.text(content, app.title, 13, {
+			font = Kit.BOLD,
+			at = UDim2.fromOffset(x - 4, y + 64),
+			size = UDim2.fromOffset(cell + 8, 18),
+			align = Enum.TextXAlignment.Center,
+		})
 		if app.badge then
 			local dot = Kit.frame(b, UDim2.new(1, -18, 0, -3), UDim2.fromOffset(22, 22), Kit.RED, 11)
 			local n = Kit.text(
