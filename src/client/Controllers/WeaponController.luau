@@ -2,18 +2,20 @@
 -- WeaponController (GAME_PROMPT 7.6, combat-movement plan Group B, docs/plans/reference-video-2.md section 4):
 -- fires the equipped weapon through the Input Action System. The client casts for instant feedback (muzzle
 -- flash, tracer, blood, hit marker) and sends FireWeapon; the server re-casts and applies the damage.
---   Fire: left mouse, R2, or the touch FIRE button. Reload: R, X, or the touch button. Aim: right mouse or L2
+--   Fire: left mouse, R2, or the touch FIRE button. Reload: R, X, or the touch button. Aim: right mouse, E or L2
 --   (CameraFeelController pushes the camera in and narrows the FOV). With a class "grenade" weapon these do
 --   nothing here: the grenade controller owns the throw.
 --   Aim is physical. The barrel hangs on a spring that swings after the camera (Weapons.heft: how heavy the class is),
 --   with sway and recoil on top; the arms and the gun follow it (Util/AimState, AnimController). A bullet leaves the
 --   muzzle along the barrel, straying at most as far as the ring is wide: it opens with every shot. The thin closed ring
---   is not a crosshair: it is drawn where the barrel points right now, wherever on the screen that is.
+--   is not a crosshair: it is drawn where the barrel of the gun in the hand points right now, wherever that is, so it
+--   swings with the arm on the move and is only steady while aiming.
 --   Scope (class "sniper"): aiming shows a full-screen scope; the mouse wheel steps through def.scope.
---   Shoulder: Q pressed twice (or DPadRight) swaps the camera shoulder, in the always-on InputContext "Camera".
+--   Shoulder: F (or DPadRight) swaps the camera shoulder, in the always-on InputContext "Camera".
 --   On foot, armed or not, the camera sits over the shoulder (in camera space, see writeOffset) with the mouse
 --   locked, and the body turns on a spring to face the camera (aiming, firing, a grenade in hand, a sidestep,
---   standing still, a gun out) or its travel (see Aim.facingYaw).
+--   standing still) or its travel (see Aim.facingYaw). A gun that is out but not aimed or fired rests in its carry
+--   pose, and the ring lies wherever that points. Firing brings the gun up first (LocalReady); the shot follows.
 --   Touch: the target gets a 6 degree aim assist. Mouse and gamepad: no assist.
 -- Player attributes written here (client only): LocalAimPitch (barrel pitch, radians), Aiming and Scoped (booleans), ScopeStep (1-based index into def.scope while scoped),
 -- ShoulderSide (1 right shoulder, -1 left), LocalShotAt (os.clock of the last shot), LocalPumpAt (os.clock
@@ -23,7 +25,6 @@
 -- space and written as Humanoid.CameraOffset just before the camera module runs, so it does not turn with the body.
 
 local CollectionService = game:GetService("CollectionService")
-local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -44,17 +45,23 @@ local Blood = require(ReplicatedStorage.Shared.Fx.Blood)
 local AimState = require(ReplicatedStorage.Shared.Util.AimState)
 local Limbs = require(ReplicatedStorage.Shared.Logic.Limbs)
 local AmbientCrowd = require(script.Parent.AmbientCrowdController)
+local MouseLock = require(ReplicatedStorage.Shared.Util.MouseLock)
 local Feedback = require(script.Parent.FeedbackController)
 
 local ASSIST_DEGREES = 6
 local AIM_SEND_INTERVAL = 0.1 -- seconds; at most 10 AimPitch messages a second
 local AIM_SEND_DELTA = 0.03 -- radians
 local SWAY_SPEED = 6
+local FIRE_FACE_SECONDS = 0.4 -- the body faces the camera this long after a shot
 local CLOSE = 5 -- studs from the muzzle: anything nearer than this is aimed at as if it were further off
 local REACH_TAU = 0.04 -- seconds: how fast the ring's depth follows what the barrel points at
 local DROP_TAU = 0.09 -- the muzzle going down for a reload and back
 local PUMP_DELAY = 0.15 -- seconds from a shotgun shot to its pump (LocalPumpAt)
+local HIP_TAU = 0.07 -- seconds: the ring closes this fast when the gun comes up to the eye
 local BLOOM_TAU = 0.045 -- seconds: how fast the drawn ring follows the bloom
+local GUN_UP = 0.9 -- a shot waits until the arms have the gun up this far ...
+local GUN_UP_WAIT = 0.25 -- ... or this many seconds (diving, rolling: it goes where the gun points)
+local READY_SECONDS = 0.3 -- the gun stays up this long after a shot
 local RING_COLOR = Color3.new(1, 1, 1)
 local RING_TARGET = Color3.fromRGB(235, 40, 36) -- ring colour over a body
 local HIT_REF = 12 -- hit marker size, reference pixels
@@ -84,6 +91,7 @@ local BODY_OWNED: { [string]: boolean } = { Slide = true, Dive = true, Prone = t
 local FAST_LEAVE: { [string]: boolean } = { Slide = true, Prone = true }
 local HEAD_HEIGHT = 1.5 -- studs: the camera module's focus height over an R6 root, added in the root's frame
 local OFFSET_STEP = "VeranoCameraOffset"
+local GUN_STEP = "VeranoGun" -- after the camera has settled for the frame, so the ring lies on the barrel as it is drawn
 local BODY_YAW_MAX_RATE = 720 -- degrees/s the body-yaw spring may turn at
 local FACE_YAW_DELTA = 0.01 -- radians LocalFaceYaw has to move before it is written again
 
@@ -106,12 +114,17 @@ local camActive = false
 local gunActive = false -- the barrel, crosshair and aim attributes are live (a gun is out)
 local camHumanoid: Humanoid? = nil
 local prevAutoRotate = true
-local prevMouseIcon = true
 local spring: Aim.Spring? = nil
 local recoil = Aim.newRecoil()
 local bloom = 0 -- degrees shots stray from the barrel; the ring is drawn this wide
 local bloomShown = 0
+local hip, hipShown = 0, 0 -- degrees more from the hip (Config.aim.hip), gone while aiming
 local swayAmp = 0
+local stride, stepAmp = 0, 0 -- the stride's phase (radians) and how far its steps throw the barrel (degrees)
+local barrelDir = Vector3.new(0, 0, -1) -- where the gun in the hand points, as it is drawn
+local waitingShot: number? = nil -- os.clock of a trigger pull that waits for the gun to come up
+local ready = false -- LocalReady as last written
+local aimMouse, aimKey = false, false -- the two buttons that aim
 local bodyYaw: number? = nil -- the eased facing of the body, radians; nil while the body is not ours
 local bodyYawVel = 0 -- rad/s of the body-yaw spring (the rate of the body's lag behind its target)
 local lastFaceYaw: number? = nil -- LocalFaceYaw as last written
@@ -128,6 +141,8 @@ local lastYawSent = 0
 local reach = 100 -- studs from the muzzle to what the barrel points at, eased
 local drop = 0 -- degrees the muzzle is down for a reload
 local ringAt = Vector2.zero -- where the barrel points, viewport pixels
+local ringPoint: Vector3? = nil -- and in the world: what the ring lies on
+local lastRaised = 0 -- AimState.raised as the barrel spring last saw it
 local lastScoped = false
 local lastAimSent = 0
 local lastAimSentAt = -math.huge
@@ -139,7 +154,6 @@ local rng = Random.new()
 local hudShown = false
 local lastViewport = Vector2.zero
 local shoulderSide = 1 -- 1 right shoulder, -1 left
-local lastShoulderTap = -math.huge
 
 -- Scope.
 local scopeStep = 1
@@ -185,10 +199,6 @@ end
 
 local function isTouch(): boolean
 	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
-end
-
-local function isMouse(): boolean
-	return UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
 end
 
 local function isGrenade(d: Config.WeaponDef?): boolean
@@ -281,6 +291,13 @@ local function muzzleOf(tool: Tool): Attachment?
 	return nil
 end
 
+-- Where the barrel is aimed from: the muzzle once the arms are up. In a carry pose the muzzle swings with the stride
+-- (or stands beside the head), which would shake the ring, so then it is a point at the chest.
+local function barrelOrigin(root: BasePart, muzzle: Attachment?): Vector3
+	local chest = root.Position + Vector3.new(0, 1.5, 0)
+	return if muzzle then chest:Lerp(muzzle.WorldPosition, AimState.raised) else chest
+end
+
 -- Where the camera ray through the screen centre lands, as a world point, and what it hit (touch: with assist).
 local function aimPoint(camera: Camera, d: Config.WeaponDef, params: RaycastParams): (Vector3, Instance?)
 	local size = camera.ViewportSize
@@ -362,7 +379,7 @@ local function layoutHud(viewport: Vector2)
 	layoutScope(viewport)
 	local hitSize = math.floor(HIT_REF * Aim.refScale(viewport.X) + 0.5)
 	hitMarker.Size = UDim2.fromOffset(hitSize, hitSize)
-	ringStroke.Thickness = math.max(1, math.floor(viewport.Y / 1000 + 0.5))
+	ringStroke.Thickness = math.max(2, math.floor(viewport.Y / 480 + 0.5))
 end
 
 -- The scope's BlurEffect in Lighting: made on first use, sized, or removed with nil.
@@ -393,6 +410,14 @@ local function sendAimPitch(pitch: number, lookYaw: number)
 	Net.fireServer("AimPitch", math.clamp(pitch, -1.6, 1.6), lookYaw)
 end
 
+-- LocalReady: AnimController holds the gun up along the barrel, without the aiming camera.
+local function setReady(on: boolean)
+	if on ~= ready then
+		ready = on
+		player:SetAttribute("LocalReady", if on then true else nil)
+	end
+end
+
 -- Puts the gun state back: barrel spring, aim attributes, crosshair, scope and its blur.
 local function releaseGun()
 	if not gunActive then
@@ -400,11 +425,16 @@ local function releaseGun()
 	end
 	gunActive = false
 	spring = nil
-	swayAmp = 0
+	swayAmp, stepAmp = 0, 0
+	waitingShot = nil
+	setReady(false)
 	recoil = Aim.newRecoil()
 	bloom, bloomShown = 0, 0
 	drop = 0
 	AimState.on = false
+	AimState.raised = 0
+	lastRaised = 0
+	ringPoint = nil
 	scopeAlpha = 0
 	setBlur(nil)
 	player:SetAttribute("LocalAimPitch", nil)
@@ -450,34 +480,7 @@ local function releaseCamera()
 	bodyYaw = nil
 	bodyYawVel = 0
 	setFaceYaw(nil)
-	if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
-		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-	end
-	UserInputService.MouseIconEnabled = prevMouseIcon
-end
-
--- True while a click-driven panel (shop, dealer, phone) is showing: the mouse must stay free for it.
-local PANEL_GUIS = { "ShopPanel", "Dealer", "Phone" }
-
-local function panelOpen(): boolean
-	if Modal.wantsMouse() then
-		return true
-	end
-	local playerGui = player:FindFirstChildOfClass("PlayerGui")
-	if playerGui == nil then
-		return false
-	end
-	for _, name in PANEL_GUIS do
-		local screen = playerGui:FindFirstChild(name)
-		if screen then
-			for _, child in screen:GetChildren() do
-				if child:IsA("Frame") and child.Visible then
-					return true
-				end
-			end
-		end
-	end
-	return false
+	MouseLock.release()
 end
 
 -- Once a frame on foot: the locked shoulder camera and body facing (always on), then, with a gun out, the
@@ -507,7 +510,6 @@ local function update(dt: number)
 		camActive = true
 		camHumanoid = humanoid
 		prevAutoRotate = humanoid.AutoRotate
-		prevMouseIcon = UserInputService.MouseIconEnabled
 	end
 	local armed = tool ~= nil and d ~= nil
 	if armed and not gunActive then
@@ -559,19 +561,11 @@ local function update(dt: number)
 	camX = CameraFeel.damp(camX, xTarget * side, dt, camXTau)
 	camY = CameraFeel.damp(camY, lowY or offset.y, dt, camYTau)
 	camZ = CameraFeel.damp(camZ, zTarget, dt, camYTau)
-	if isMouse() and UserInputService:GetFocusedTextBox() == nil and not GuiService.MenuIsOpen and not panelOpen() then
-		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		UserInputService.MouseIconEnabled = false
-	else
-		if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
-			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-		end
-		UserInputService.MouseIconEnabled = prevMouseIcon
-	end
+	MouseLock.hold()
 
-	-- Body facing: the camera yaw while aiming, firing, holding a grenade or sidestepping, and standing still;
-	-- otherwise the travel direction (back-pedalling faces the camera; an unarmed walking back-pedal turns its right
-	-- flank to it instead). The body's lag behind that target rides a critically damped spring (bodyYawSettle,
+	-- Body facing: the camera yaw while aiming, firing, holding a grenade or sidestepping, with a gun that has
+	-- no carry pose (right arm broken, crawling), and standing still; otherwise the travel direction (back-pedalling
+	-- faces the camera; an unarmed walking back-pedal turns a flank to it instead). The body's lag behind that target rides a critically damped spring (bodyYawSettle,
 	-- bodyYawAimSettle facing the camera), so a 90 degree turn takes 0.2-0.3 s with no jump on its first frame.
 	-- LocalFaceYaw tells AnimController the target, so a body still turning does not flip the walk to a strafe.
 	-- MovementController's AlignOrientation owns the body in BODY_OWNED states.
@@ -580,16 +574,16 @@ local function update(dt: number)
 		local look = camera.CFrame.LookVector
 		local camYaw = math.atan2(-look.X, -look.Z)
 		local travelYaw: number? = if speed >= 1 then math.atan2(-velocity.X, -velocity.Z) else nil
-		local faceCamera = move == "Sidestep" or armed
+		local noCarry = rightHurt or Limbs.crawls(tostring(char:GetAttribute("Broken") or ""))
+		local busy = aiming or ready or now - lastShot < FIRE_FACE_SECONDS or isGrenade(d) or noCarry
+		local faceCamera = move == "Sidestep" or (armed and busy)
 		local targetYaw = Aim.facingYaw(camYaw, travelYaw, faceCamera)
-		if
-			not armed
-			and move == "Walk"
-			and not faceCamera
-			and travelYaw ~= nil
-			and math.abs(Aim.angleDiff(camYaw, travelYaw)) > math.rad(110) -- Aim's BACKPEDAL_DEG
-		then
-			targetYaw = camYaw - math.rad(75) -- walking back-pedal: right flank to the camera (r5a_056 67.32-68.42)
+		if not armed and move == "Walk" and not faceCamera and travelYaw ~= nil then
+			local off = math.deg(Aim.angleDiff(camYaw, travelYaw)) -- positive to the left
+			if math.abs(off) > 110 then -- Aim's BACKPEDAL_DEG
+				-- walking back-pedal: right flank to the camera (r5a_056 67.32-68.42), the left one going back-left
+				targetYaw = camYaw + math.rad(if off > 0 and off < 155 then 75 else -75)
+			end
 		end
 		local forward = root.CFrame.LookVector
 		local rootYaw = math.atan2(-forward.X, -forward.Z)
@@ -617,7 +611,10 @@ local function update(dt: number)
 	local function tell(pitch: number)
 		if
 			now - lastAimSentAt >= AIM_SEND_INTERVAL
-			and (math.abs(pitch - lastAimSent) > AIM_SEND_DELTA or math.abs(Aim.angleDiff(lastYawSent, lookYaw)) > AIM_SEND_DELTA * 2)
+			and (
+				math.abs(pitch - lastAimSent) > AIM_SEND_DELTA
+				or math.abs(Aim.angleDiff(lastYawSent, lookYaw)) > AIM_SEND_DELTA * 2
+			)
 		then
 			sendAimPitch(pitch, lookYaw)
 		end
@@ -629,10 +626,12 @@ local function update(dt: number)
 		return
 	end
 
-	-- The barrel: a spring toward what the camera looks at, plus sway, recoil and the dip of a reload.
+	setReady(waitingShot ~= nil or (firing and d.auto and localMag > 0) or now - lastShot < READY_SECONDS)
+
+	-- The barrel: a spring toward what the camera looks at, plus sway, steps, recoil and the dip of a reload.
 	local params = paramsFor(char)
 	local muzzle = muzzleOf(tool)
-	local origin = if muzzle then muzzle.WorldPosition else root.Position + Vector3.new(0, 1.5, 0)
+	local origin = barrelOrigin(root, muzzle)
 	local scoped = isScoped()
 	local target = aimPoint(camera, d, params)
 	local toTarget = target - origin
@@ -644,9 +643,18 @@ local function update(dt: number)
 	if barrel == nil then
 		barrel = Aim.newSpring(targetYaw, targetPitch)
 		spring = barrel
+	elseif muzzle ~= nil and AimState.raised ~= lastRaised then
+		-- The origin slid between the chest and the muzzle: turn the barrel by what that did to the target's
+		-- angles, or the spring's lag would drag the ring off what it lies on.
+		local chest = root.Position + Vector3.new(0, 1.5, 0)
+		local old = origin + toTarget - chest:Lerp(muzzle.WorldPosition, lastRaised)
+		local oldYaw, oldPitch = Aim.dirToAngles(old.X, old.Y, old.Z)
+		barrel.yaw += Aim.angleDiff(oldYaw, targetYaw)
+		barrel.pitch += targetPitch - oldPitch
 	end
+	lastRaised = AimState.raised
 	local oneArm = Limbs.armsLeft(tostring(char:GetAttribute("Broken") or "")) < 2
-	local heft = (Config.heft[d.class] or Config.heft.rifle) * (if aiming then cfg.heftAiming else 1)
+	local heft = (Config.heft[d.kind] or Config.heft.rifle) * (if aiming then cfg.heftAiming else 1)
 	Aim.step(barrel, targetYaw, targetPitch, dt, heft * (if oneArm then cfg.heftHurt else 1))
 	if scoped then
 		barrel = Aim.newSpring(targetYaw, targetPitch) -- through the glass the eye is on the barrel
@@ -657,9 +665,18 @@ local function update(dt: number)
 		* (if oneArm then cfg.swayHurt else 1)
 	swayAmp += (ampTarget - swayAmp) * math.min(1, dt * SWAY_SPEED)
 	local swayYaw, swayPitch = Aim.sway(now, swayAmp)
+	local stepTarget, turned = Aim.stride(move, speed, dt)
+	stride = (stride + turned) % (2 * math.pi)
+	stepTarget *= if scoped then 0 elseif aiming then cfg.stepAiming else 1
+	stepAmp += (stepTarget - stepAmp) * math.min(1, dt * SWAY_SPEED)
+	local bobYaw, bobPitch = Aim.bob(stride, stepAmp)
+	swayYaw += bobYaw
+	swayPitch += bobPitch
 	Aim.decay(recoil, dt)
 	bloom = Aim.bloomClose(bloom, dt, now - lastShot)
 	bloomShown = CameraFeel.damp(bloomShown, bloom, dt, BLOOM_TAU)
+	hip = if aiming then 0 else cfg.hip[d.class] or 0
+	hipShown = CameraFeel.damp(hipShown, hip, dt, HIP_TAU)
 	local reloading = now < reloadingUntil
 	drop = CameraFeel.damp(drop, if reloading then cfg.reloadDrop else 0, dt, DROP_TAU)
 	local yaw, pitch = Aim.compose(barrel, swayYaw, swayPitch - drop, recoil)
@@ -674,23 +691,33 @@ local function update(dt: number)
 	player:SetAttribute("Aiming", aiming)
 	tell(pitch)
 
-	-- The ring: where the barrel points, projected. Its depth is eased, so that it does not jump at an edge.
-	local result = Workspace:Raycast(origin, dir * d.range, params)
-	local away = if result then (result.Position - origin).Magnitude else d.range
+	-- The ring: where the gun in the hand points, projected. The arms hold it along `dir` once they are up; before that
+	-- the muzzle itself says where. Its depth is eased while the gun is up, so that it does not jump at an edge.
+	barrelDir = dir
+	if muzzle then
+		local mixed = muzzle.WorldCFrame.LookVector:Lerp(dir, AimState.raised)
+		if mixed.Magnitude > 0.05 then
+			barrelDir = mixed.Unit
+		end
+	end
+	local tip = if muzzle then muzzle.WorldPosition else origin
+	local result = Workspace:Raycast(tip, barrelDir * d.range, params)
+	local away = if result then (result.Position - tip).Magnitude else d.range
 	local flesh = result ~= nil and isFlesh(result.Instance)
-	local citizen = AmbientCrowd:InWay(origin, dir, away)
+	local citizen = AmbientCrowd:InWay(tip, barrelDir, away)
 	if citizen then
 		away, flesh = citizen, true
 	end
-	reach = CameraFeel.damp(reach, away, dt, REACH_TAU)
-	local screen, onScreen = camera:WorldToViewportPoint(origin + dir * math.max(reach, 2))
+	ringPoint = tip + barrelDir * away
+	reach = if AimState.raised > 0.95 then CameraFeel.damp(reach, away, dt, REACH_TAU) else away
+	local screen, onScreen = camera:WorldToViewportPoint(tip + barrelDir * math.max(reach, 2))
 	ringAt = if scoped or not onScreen then viewport / 2 else Vector2.new(screen.X, screen.Y)
 	local showRing = hudShown and not scoped and scopeAlpha <= 0 and not reloading and onScreen and not Modal.any()
 	if showRing then
 		crosshair.Position = UDim2.fromOffset(ringAt.X, ringAt.Y)
-		-- As wide as the bloom covers on this screen, at this zoom.
+		-- As wide as the bloom covers on this screen, at this zoom, and then some (ringBloom).
 		local perDegree = viewport.Y / 2 * math.tan(math.rad(1)) / math.tan(math.rad(camera.FieldOfView) / 2)
-		local across = cfg.ring * Aim.refScale(viewport.X) + 2 * bloomShown * perDegree
+		local across = cfg.ring * Aim.refScale(viewport.X) + 2 * (bloomShown * cfg.ringBloom + hipShown) * perDegree
 		crosshair.Size = UDim2.fromOffset(across, across)
 		ringStroke.Color = if flesh then RING_TARGET else RING_COLOR
 	end
@@ -796,6 +823,15 @@ local function shoot()
 		reload()
 		return
 	end
+	-- A gun that is down comes up first: a bullet only ever goes where the barrel points.
+	if AimState.raised < GUN_UP then
+		local since = waitingShot or now
+		waitingShot = since
+		if now - since < GUN_UP_WAIT then
+			return
+		end
+	end
+	waitingShot = nil
 	lastShot = now
 	localMag -= 1
 
@@ -809,15 +845,19 @@ local function shoot()
 			from = head.Position
 		end
 	end
-	-- Out of the barrel, wherever that points. Only a body blocking the muzzle itself sends it from the head instead.
-	local dir = AimState.dir
+	-- Out of the barrel, wherever that points; from the head, to what the ring lies on.
+	local dir = barrelDir
 	if from == head.Position then
-		dir = camera.CFrame.LookVector
+		local to = if ringPoint then ringPoint - from else Vector3.zero
+		dir = if to.Magnitude > 0.05 then to.Unit else camera.CFrame.LookVector
 	end
-	if bloom > 0.01 and not isScoped() then
-		dir = (CFrame.lookAlong(Vector3.zero, dir)
-			* CFrame.Angles(0, 0, rand() * math.pi * 2)
-			* CFrame.Angles(math.rad(bloom * math.sqrt(rand())), 0, 0)).LookVector
+	local stray = bloom + hipShown
+	if stray > 0.01 and not isScoped() then
+		dir = (CFrame.lookAlong(Vector3.zero, dir) * CFrame.Angles(0, 0, rand() * math.pi * 2) * CFrame.Angles(
+			math.rad(stray * math.sqrt(rand())),
+			0,
+			0
+		)).LookVector
 	end
 	Net.fireServer("FireWeapon", d.id, from, dir)
 	player:SetAttribute("LocalShotAt", now)
@@ -831,15 +871,15 @@ local function shoot()
 	local dirs = if d.pellets > 1 then Logic.spread(dir, d.pellets, d.spreadDeg, rng) else { dir }
 	for _, pellet in dirs do
 		local result = Workspace:Raycast(from, pellet * d.range, params)
-		local reach = if result then (result.Position - from).Magnitude else d.range
-		local citizen, killed, head = nil :: Vector3?, false, false
+		local flight = if result then (result.Position - from).Magnitude else d.range
+		local citizen, killed, inHead = nil :: Vector3?, false, false
 		if not d.stun then
-			citizen, killed, head = AmbientCrowd:Shot(from, pellet, reach, d.damage, d.class)
+			citizen, killed, inHead = AmbientCrowd:Shot(from, pellet, flight, d.damage, d.class)
 		end
 		Tracer.draw(from, citizen or if result then result.Position else from + pellet * d.range)
 		if citizen then
 			Blood.burst(citizen, -pellet)
-			Feedback:Hit(citizen, if head then d.damage * 2 else d.damage, head, killed)
+			Feedback:Hit(citizen, if inHead then d.damage * 2 else d.damage, inHead, killed)
 		elseif result and isFlesh(result.Instance) then
 			noteTarget(result.Instance, now)
 			if d.stun ~= true then
@@ -994,17 +1034,6 @@ local function watchTargets(now: number)
 			paintHit(now)
 		end
 	end
-end
-
-local function label(name: string, parent: Instance): TextLabel
-	local l = Instance.new("TextLabel")
-	l.Name = name
-	l.BackgroundTransparency = 1
-	l.Font = Enum.Font.GothamBold
-	l.TextColor3 = Color3.new(1, 1, 1)
-	l.TextStrokeTransparency = 0.4
-	l.Parent = parent
-	return l
 end
 
 local function touchButton(name: string, text: string, pos: UDim2, size: number): TextButton
@@ -1195,14 +1224,13 @@ function WeaponController:Start()
 	local aim = action(context, "Aim", { Enum.KeyCode.MouseRightButton, Enum.KeyCode.ButtonL2 })
 	context.Parent = gui
 
-	-- Always on, armed or not: the camera shoulder swap (Q twice within shoulderSwapTap, or DPadRight once).
+	-- Always on, armed or not: the camera shoulder swap.
 	local cameraContext = Instance.new("InputContext")
 	cameraContext.Name = "Camera"
 	cameraContext.Priority = 1000
 	cameraContext.Sink = false
 	cameraContext.Enabled = true
-	local swapKey = action(cameraContext, "ShoulderSwap", { Enum.KeyCode.Q })
-	local swapPad = action(cameraContext, "ShoulderSwapPad", { Enum.KeyCode.DPadRight })
+	local swapKey = action(cameraContext, "ShoulderSwap", { Enum.KeyCode.F, Enum.KeyCode.DPadRight })
 	cameraContext.Parent = gui
 	local savedSide = player:GetAttribute("ShoulderSide")
 	shoulderSide = if type(savedSide) == "number" and savedSide < 0 then -1 else 1
@@ -1230,31 +1258,45 @@ function WeaponController:Start()
 	end)
 	reloadAction.Pressed:Connect(reload)
 	aim.Pressed:Connect(function()
+		aimMouse = true
 		setAiming(true)
 	end)
 	aim.Released:Connect(function()
-		setAiming(false)
+		aimMouse = false
+		setAiming(aimKey)
 	end)
-	swapKey.Pressed:Connect(function()
-		local now = os.clock()
-		if now - lastShoulderTap <= Config.aim.shoulderSwapTap then
-			lastShoulderTap = -math.huge
-			swapShoulder()
-		else
-			lastShoulderTap = now
+	-- E aims too. Read here and not through an action: a proximity prompt on the screen takes the key from those.
+	-- (InteractController uses a prompt on a tap of E while a gun is out, and leaves a held E to this.)
+	UserInputService.InputBegan:Connect(function(input: InputObject)
+		if input.KeyCode == Enum.KeyCode.E and context.Enabled and UserInputService:GetFocusedTextBox() == nil then
+			aimKey = true
+			setAiming(true)
 		end
 	end)
-	swapPad.Pressed:Connect(swapShoulder)
+	UserInputService.InputEnded:Connect(function(input: InputObject)
+		if input.KeyCode == Enum.KeyCode.E and aimKey then
+			aimKey = false
+			setAiming(aimMouse)
+		end
+	end)
+	swapKey.Pressed:Connect(function()
+		if not Modal.any() then
+			swapShoulder()
+		end
+	end)
 
 	Net.onClientEvent("HitConfirm", showHit)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshHud)
 	UserInputService.InputChanged:Connect(onWheel)
 
 	RunService:BindToRenderStep(OFFSET_STEP, Enum.RenderPriority.Camera.Value - 1, writeOffset)
-	RunService.RenderStepped:Connect(function(dt: number)
+	RunService:BindToRenderStep(GUN_STEP, Enum.RenderPriority.Camera.Value + 3, function(dt: number)
 		update(dt)
 		watchTargets(os.clock())
-		if firing and def and (def :: Config.WeaponDef).auto then
+		local waited = waitingShot
+		if waited ~= nil and os.clock() - waited > GUN_UP_WAIT * 2 then
+			waitingShot = nil -- something else came first (a reload, a panel)
+		elseif waited ~= nil or (firing and def and (def :: Config.WeaponDef).auto) then
 			shoot()
 		end
 		if reloadingUntil > 0 and os.clock() > reloadingUntil + 1 and reloadPending then

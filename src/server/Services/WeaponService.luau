@@ -1,6 +1,6 @@
 --!strict
 -- WeaponService (GAME_PROMPT 7.6, 6.9): weapons as Tools, server-checked shots.
---   * Each owned weapon is a Tool in the Backpack. Rounds live in the save
+--   * Each owned weapon on the hotbar (Logic/Inventory) is a Tool in the Backpack; the others wait in the stash. Rounds live in the save
 --     (data.ammo[id], magazine included); the magazine count is session state.
 --   * FireWeapon(id, origin, direction): owned and equipped, not seated, downed or
 --     jailed; fire rate (interval x 0.8 for lag, plus a per-second bucket); origin within
@@ -33,10 +33,9 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config.Weapons)
 local FxConfig = require(Shared.Config.Fx)
-local GunModels = require(Shared.Config.GunModels)
 local Grenade = require(Shared.Logic.Grenade)
+local Inventory = require(Shared.Logic.Inventory)
 local Logic = require(Shared.Logic.Weapons)
-local Crumple = require(Shared.Vehicles.Crumple)
 local Net = require(Shared.Net.Net)
 local RateLimiter = require(Shared.Net.RateLimiter)
 local DataService = require(script.Parent.DataService)
@@ -69,7 +68,6 @@ type FxHit = { pos: Vector3, kind: string }
 local SLING_NAME = "SlungWeapon"
 local SLING_GAP = 0.15 -- studs between the back and the slung gun
 local SLING_CENTRE = Vector3.new(0.25, 0, 0) -- Torso space: the slung gun's middle (ref5 391.8, ref6 164-169)
-local GRENADE_CAP = Color3.fromRGB(80, 95, 120) -- the graybox grenade's blue-grey cap
 local SPEED_TOLERANCE = 1.05 -- a throw may be this much faster than grenade.speed
 
 local WeaponService = {}
@@ -154,44 +152,8 @@ local function ghost(part: BasePart)
 	part.Massless = true
 end
 
--- One blocky gun from Config.GunModels, built once at the origin with its pivot on the handle's centre.
-local blockyCache: { [string]: Model } = {}
-local function blockyOf(id: string): Model?
-	local cached = blockyCache[id]
-	if cached ~= nil then
-		return cached
-	end
-	local spec = GunModels[id]
-	if spec == nil then
-		return nil
-	end
-	local model = Instance.new("Model")
-	model.Name = id
-	for _, box in spec.boxes do
-		local part = Instance.new("Part")
-		part.Name = box.name
-		part.Size = box.size
-		part.CFrame = CFrame.new(box.pos) * CFrame.Angles(math.rad(box.pitch), 0, 0)
-		part.Color = box.color
-		part.Material = if box.neon then Enum.Material.Neon else Enum.Material.SmoothPlastic
-		part.TopSurface = Enum.SurfaceType.Smooth
-		part.BottomSurface = Enum.SurfaceType.Smooth
-		part.Anchored = true
-		part.Parent = model
-	end
-	model.WorldPivot = CFrame.identity
-	model:SetAttribute("Length", spec.length)
-	blockyCache[id] = model
-	return model
-end
-
--- The gun's look: our blocky model when Config.GunModels has one, else the real-model gun from
--- ReplicatedStorage.Assets.Weapons (tools/studio/ImportSkins), else nothing (the plain handle box shows).
+-- The gun's look, from ReplicatedStorage.Assets.Weapons (built by Tools/Kit_Guns); without one the plain handle box shows.
 local function skinOf(id: string): Model?
-	local blocky = blockyOf(id)
-	if blocky ~= nil then
-		return blocky
-	end
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local weapons = if assets ~= nil then assets:FindFirstChild("Weapons") else nil
 	local skin = if weapons ~= nil then weapons:FindFirstChild(id) else nil
@@ -220,29 +182,6 @@ local function attachSkin(def: Config.WeaponDef, skin: Model, base: BasePart, pa
 	body.Parent = parent
 end
 
--- The graybox grenade: the handle becomes a small ball with a blue-grey cap on the end away from the hand.
-local function grenadeBody(def: Config.WeaponDef, tool: Tool, handle: Part)
-	local across = def.size.X
-	handle.Shape = Enum.PartType.Ball
-	handle.Size = Vector3.new(across, across, across)
-	handle.Material = Enum.Material.SmoothPlastic
-	local cap = Instance.new("Part")
-	cap.Name = "Cap"
-	cap.Shape = Enum.PartType.Cylinder -- its axis is X, turned onto the handle's Z below
-	cap.Size = Vector3.new(0.2, across * 0.6, across * 0.6)
-	cap.Color = GRENADE_CAP
-	cap.Material = Enum.Material.Metal
-	ghost(cap)
-	-- The grip holds the handle's -Z end out of the hand, so the cap goes there.
-	cap.CFrame = handle.CFrame * CFrame.new(0, 0, -(across / 2 + 0.05)) * CFrame.Angles(0, math.pi / 2, 0)
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = handle
-	weld.Part1 = cap
-	weld.Parent = cap
-	cap.Parent = tool
-	tool.Grip = CFrame.new(0, 0, across / 2) -- the ball sits on the end of the hand
-end
-
 local function buildTool(def: Config.WeaponDef): Tool
 	local tool = Instance.new("Tool")
 	tool.Name = def.name
@@ -264,13 +203,14 @@ local function buildTool(def: Config.WeaponDef): Tool
 	muzzle.Parent = handle
 	tool.Grip = CFrame.new(0, -def.size.Y * 0.3, def.size.Z * 0.2)
 	-- A skin is scaled to the handle's length and welded over it; the handle box goes invisible but still holds the
-	-- grip and muzzle. Without one, a grenade gets a grenade-shaped graybox.
+	-- grip and muzzle.
 	local skin = skinOf(def.id)
 	if skin ~= nil then
 		attachSkin(def, skin, handle, tool)
 		handle.Transparency = 1
-	elseif def.class == "grenade" then
-		grenadeBody(def, tool, handle)
+	end
+	if def.class == "grenade" then
+		tool.Grip = CFrame.new(0, 0, def.size.X / 2) -- it sits on the end of the hand
 	end
 	return tool
 end
@@ -350,8 +290,8 @@ local function refreshSling(player: Player)
 	end
 end
 
--- Puts a Tool in the Backpack for every owned weapon that doesn't have one, then re-slings the back. A prisoner has none:
--- the guns are kept at the gate (see Init) and come back on release or escape.
+-- Brings the Tools in line: one in the Backpack for every weapon on the hotbar (on duty: the kit), none for any other, then
+-- re-slings the back. A prisoner has none: the guns are kept at the gate (see Init) and come back on release or escape.
 local function giveTools(player: Player)
 	local data = DataService:GetData(player)
 	local backpack = player:FindFirstChildOfClass("Backpack")
@@ -361,16 +301,22 @@ local function giveTools(player: Player)
 	local s = stateOf(player)
 	local police = player:GetAttribute("Police") == true
 	local jailed = player:GetAttribute("Jailed") == true
-	for _, id in if police then Config.policeKit else Config.order do
-		local wanted = not jailed and (if police then isKit(player, id) else data.ownedWeapons[id] == true)
-		if wanted and findTool(player, id) == nil then
-			local def = Config.list[id]
+	for id, def in Config.list do
+		local wanted = not jailed
+			and (
+				if police
+					then isKit(player, id)
+					else data.ownedWeapons[id] == true and Inventory.carries(data.inventory, id)
+			)
+		local tool = findTool(player, id)
+		if wanted and tool == nil then
 			s.mags[id] = if police then def.mag else math.min(def.mag, data.ammo[id] or 0)
 			buildTool(def).Parent = backpack
 			publishTool(player, id)
+		elseif not wanted and tool ~= nil then
+			tool:Destroy()
 		end
 	end
-	publishOwned(player)
 	refreshSling(player)
 end
 
@@ -467,7 +413,16 @@ end
 -- "Target" with the name they were registered under.
 local targets: { [string]: (model: Model, player: Player, damage: number, pos: Vector3, hit: Body.Hit) -> string? } = {}
 
-function WeaponService:OnTarget(name: string, fn: (model: Model, player: Player, damage: number, pos: Vector3, hit: Body.Hit) -> string?)
+function WeaponService:OnTarget(
+	name: string,
+	fn: (
+		model: Model,
+		player: Player,
+		damage: number,
+		pos: Vector3,
+		hit: Body.Hit
+	) -> string?
+)
 	targets[name] = fn
 end
 
@@ -525,7 +480,8 @@ local function applyDamage(
 				stun(victim)
 				return "player", false
 			end
-			local dealt = HealthService:Damage(victim, damage, if blast then "grenade" else "gun", player, headshot, hit.limb)
+			local dealt =
+				HealthService:Damage(victim, damage, if blast then "grenade" else "gun", player, headshot, hit.limb)
 			return if dealt > 0 then "player" else nil, headshot
 		end
 		local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
@@ -594,11 +550,11 @@ local function applyDamage(
 			factor *= 0.2
 		end
 		VehicleService:Damage(car, damage * factor, if blast then "explosion" else "gunfire", player)
-		if carRoot then
+		if carRoot and blast then -- bullets make holes, not dents
 			local toHit = pos - carRoot.Position
 			if toHit.Magnitude >= 0.001 then
 				local localDir = carRoot.CFrame:VectorToObjectSpace(toHit.Unit)
-				VehicleService:Crumple(car, localDir, Crumple.severity(10 + damage * 0.6))
+				VehicleService:Crumple(car, localDir, math.clamp(damage / 260, 0, 0.8))
 			end
 		end
 		if car:GetAttribute("PoliceUnit") then
@@ -727,6 +683,21 @@ local function watchArms(character: Model)
 	end)
 end
 
+-- A rocket: flies straight to the first thing in its way and blows up there (BlastService draws and spreads the blast).
+local function launchRocket(player: Player, def: Config.WeaponDef, origin: Vector3, dir: Vector3, params: RaycastParams)
+	local rocket = def.rocket :: any
+	local result = Workspace:Raycast(origin, dir * def.range, params)
+	local finish = if result then result.Position else origin + dir * def.range
+	local seconds = (finish - origin).Magnitude / rocket.speed
+	Net.fireAllClients("RocketFx", origin, finish, seconds)
+	task.delay(seconds, function()
+		local module = script.Parent:FindFirstChild("BlastService")
+		if module and player.Parent ~= nil then
+			(require :: any)(module):Explode(finish - dir * 0.8, rocket.radius, def.damage, player, nil, rocket.carShare)
+		end
+	end)
+end
+
 local function onFire(player: Player, id: string, origin: Vector3, direction: Vector3)
 	local def = Config.list[id]
 	if def == nil or def.class == "grenade" then
@@ -796,6 +767,14 @@ local function onFire(player: Player, id: string, origin: Vector3, direction: Ve
 	s.lastShot[id] = now
 	s.lastAny = now
 	HealthService:EndProtection(player)
+
+	if def.rocket then
+		launchRocket(player, def, origin, direction, params)
+		publishTool(player, id)
+		gunfireHeat(player, s, head.Position, now)
+		broadcastShotFx(player, origin, { { pos = origin + direction * 4, kind = "none" } })
+		return
+	end
 
 	local dirs = if def.pellets > 1 then Logic.spread(direction, def.pellets, def.spreadDeg, rng) else { direction }
 	local confirmed: string? = nil
@@ -907,7 +886,7 @@ local function explode(player: Player, def: Config.WeaponDef, pos: Vector3)
 		end
 	end
 	for car, part in cars do
-		local damage = Grenade.damageAt(def.damage, math.min((part.Position - pos).Magnitude, g.radius), g.radius)
+		local damage = Grenade.damageAt(def.damage * ((g :: any).carShare or 1), math.min((part.Position - pos).Magnitude, g.radius), g.radius)
 		if damage > 0 and exposed(pos, car, part.Position, sight) then
 			local away = part.Position - pos
 			local dir = if away.Magnitude > 0.01 then away.Unit else Vector3.new(0, 1, 0)
@@ -926,11 +905,13 @@ local function explode(player: Player, def: Config.WeaponDef, pos: Vector3)
 end
 
 -- A blast somebody set off without a grenade: a car they shot up, a tank shell. Hurts everybody but them.
-function WeaponService:Blast(player: Player, pos: Vector3, radius: number, damage: number)
+-- carShare: how much of the damage cars take.
+function WeaponService:Blast(player: Player, pos: Vector3, radius: number, damage: number, carShare: number?)
 	local def = table.clone(Config.list.FRAG) :: any
 	def.damage = damage
 	def.grenade = table.clone(def.grenade)
 	def.grenade.radius = radius
+	def.grenade.carShare = carShare
 	explode(player, def, pos)
 end
 
@@ -1075,7 +1056,15 @@ function WeaponService:Grant(player: Player, id: string)
 	end
 	data.ownedWeapons[id] = true
 	data.ammo[id] = math.max(data.ammo[id] or 0, def.mag)
+	Inventory.reconcile(data.inventory, data.ownedWeapons, data.bagTier)
 	giveTools(player)
+	publishOwned(player) -- InventoryService tells the client
+end
+
+-- After the hotbar changed.
+function WeaponService:SyncTools(player: Player)
+	giveTools(player)
+	publishOwned(player)
 end
 
 -- Adds rounds (shop) and refreshes the tool's counts.
