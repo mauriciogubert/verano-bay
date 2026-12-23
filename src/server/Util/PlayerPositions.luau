@@ -14,6 +14,10 @@ local virtualViewers: { [string]: () -> (Vector3, Vector3) } = {}
 local sightParams = RaycastParams.new()
 sightParams.FilterType = Enum.RaycastFilterType.Include
 local sightParamsReady = false
+-- Houses people can go into and shut (SafeDoorService): their walls, doors and unbroken windows.
+local homes: { Instance } = {}
+local homeParams = RaycastParams.new()
+homeParams.FilterType = Enum.RaycastFilterType.Include
 
 -- Character or, when seated, the car's root.
 function PlayerPositions.of(player: Player): (Vector3?, Vector3?)
@@ -93,19 +97,30 @@ local function blockers(): boolean
 	return true
 end
 
-function PlayerPositions.hasSight(from: Vector3, to: Vector3): boolean
-	if not blockers() then
-		return true
-	end
+function PlayerPositions.addHome(home: Instance)
+	table.insert(homes, home)
+	homeParams.FilterDescendantsInstances = homes
+end
+
+-- Whether the wall, shut door or whole window of one of those houses stands between two points.
+function PlayerPositions.walled(from: Vector3, to: Vector3): boolean
+	return #homes > 0 and Workspace:Raycast(from, to - from, homeParams) ~= nil
+end
+
+-- throughHomes: look through the houses too (they have windows), for what must not pop up in front of somebody.
+function PlayerPositions.hasSight(from: Vector3, to: Vector3, throughHomes: boolean?): boolean
 	local a = from + Vector3.new(0, 5, 0)
 	local b = to + Vector3.new(0, 3, 0)
-	return Workspace:Raycast(a, b - a, sightParams) == nil
+	if not throughHomes and PlayerPositions.walled(a, b) then
+		return false
+	end
+	return not blockers() or Workspace:Raycast(a, b - a, sightParams) == nil
 end
 
 -- Can any viewer within `range` see the point?
 function PlayerPositions.canAnyoneSee(point: Vector3, range: number, viewers: { Viewer }?): boolean
 	for _, v in viewers or PlayerPositions.all() do
-		if (v.position - point).Magnitude <= range and PlayerPositions.hasSight(v.position, point) then
+		if (v.position - point).Magnitude <= range and PlayerPositions.hasSight(v.position, point, true) then
 			return true
 		end
 	end
