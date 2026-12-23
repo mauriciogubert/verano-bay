@@ -34,6 +34,16 @@ local specs: { Spec } = {
 	{ name = "Crumple", tests = require("./Crumple.spec") },
 	{ name = "Island", tests = require("./Island.spec") },
 	{ name = "GunModels", tests = require("./GunModels.spec") },
+	{ name = "Items", tests = require("./Items.spec") },
+	{ name = "Inventory", tests = require("./Inventory.spec") },
+	{ name = "PanelMath", tests = require("./PanelMath.spec") },
+	{ name = "Qte", tests = require("./Qte.spec") },
+	{ name = "Heist", tests = require("./Heist.spec") },
+	{ name = "Hud", tests = require("./Hud.spec") },
+	{ name = "Impact", tests = require("./Impact.spec") },
+	{ name = "Limbs", tests = require("./Limbs.spec") },
+	{ name = "Route", tests = require("./Route.spec") },
+	{ name = "CarMods", tests = require("./CarMods.spec") },
 }
 
 local passed, failed = 0, 0

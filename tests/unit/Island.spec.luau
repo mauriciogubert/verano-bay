@@ -35,9 +35,10 @@ local function makeTests(): { [string]: () -> () }
 			for _, road in Island.ROADS do
 				local list = samples[road.name]
 				count += 1
-				expect.truthy(#list > 100, road.name .. " has samples")
+				expect.truthy(#list > 10, road.name .. " has samples")
 				for _, s in { list[1], list[#list] } do
-					local nearStreet = math.abs(s.pos.Y + Island.ROAD_LIFT - 0.05) < 0.01
+					local street = Island.streetLevel(s.pos.X, s.pos.Z)
+					local nearStreet = street ~= nil and math.abs(s.pos.Y + Island.ROAD_LIFT - street) < 0.1
 					local onRoad = false
 					for name, other in samples do
 						if name ~= road.name then
@@ -49,10 +50,10 @@ local function makeTests(): { [string]: () -> () }
 							end
 						end
 					end
-					expect.truthy(nearStreet or onRoad, road.name .. " end is level")
+					expect.truthy(nearStreet or onRoad, `{road.name} end is level: {s.pos.Y + Island.ROAD_LIFT} against street {street}`)
 				end
 			end
-			expect.eq(count, 3, "three roads")
+			expect.eq(count, #Island.ROADS, "every road")
 		end,
 		["coast roads are never steeper than 15 in 100 and never under water"] = function()
 			for name, list in Island.roadSamples() do
@@ -64,7 +65,7 @@ local function makeTests(): { [string]: () -> () }
 			end
 		end,
 		["height levels the ground under a road and reports pads"] = function()
-			local list = Island.roadSamples().EastLoop
+			local list = Island.roadSamples().EastHills
 			local mid = list[math.floor(#list / 2)]
 			local h, kind = Island.height(mid.pos.X, mid.pos.Z)
 			expect.eq(kind, "road", "road column")

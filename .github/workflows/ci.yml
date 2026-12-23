@@ -30,13 +30,17 @@ jobs:
         run: lune run tests/unit/run
 
       - name: Simulation tests (Lune, engine code against fake Roblox services)
+        if: ${{ !cancelled() }} # one failing check does not hide the others
         run: lune run tests/sim/run
 
       - name: Format check (StyLua)
+        if: ${{ !cancelled() }} # one failing check does not hide the others
         run: stylua --check src tests
 
       - name: Lint (Selene)
+        if: ${{ !cancelled() }} # one failing check does not hide the others
         run: selene src tests
 
       - name: Build place (Rojo)
+        if: ${{ !cancelled() }} # one failing check does not hide the others
         run: rojo build default.project.json -o build.rbxl

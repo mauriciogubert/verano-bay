@@ -68,7 +68,7 @@ type FxHit = { pos: Vector3, kind: string }
 
 local SLING_NAME = "SlungWeapon"
 local SLING_GAP = 0.15 -- studs between the back and the slung gun
-local SLING_MUZZLE = Vector3.new(-0.95, 1.5, 0) -- Torso space: beside the left ear (ref6 164-169)
+local SLING_CENTRE = Vector3.new(0.25, 0, 0) -- Torso space: the slung gun's middle (ref5 391.8, ref6 164-169)
 local GRENADE_CAP = Color3.fromRGB(80, 95, 120) -- the graybox grenade's blue-grey cap
 local SPEED_TOLERANCE = 1.05 -- a throw may be this much faster than grenade.speed
 
@@ -275,13 +275,14 @@ local function buildTool(def: Config.WeaponDef): Tool
 	return tool
 end
 
--- Torso-space placement of a slung gun: diagonal at 45 degrees, muzzle up past the left shoulder, stock down by
--- the right hip, its thin side flat against the back with SLING_GAP between. A gun's muzzle is at its -Z end.
+-- Torso-space placement of a slung gun: diagonal at 45 degrees, its middle at SLING_CENTRE, muzzle up past the left
+-- shoulder, stock down by the right hip, its thin side flat against the back with SLING_GAP between. A gun's
+-- muzzle is at its -Z end.
 local function slingOffset(def: Config.WeaponDef): CFrame
 	local along = Vector3.new(-1, 1, 0).Unit -- stock to muzzle
 	local top = Vector3.new(1, 1, 0).Unit -- the gun's top edge, in the plane of the back
 	local depth = 0.5 + SLING_GAP + def.size.X / 2 -- the Torso is 1 stud deep and its back faces +Z
-	local centre = SLING_MUZZLE - along * (def.size.Z / 2) + Vector3.new(0, 0, depth)
+	local centre = SLING_CENTRE + Vector3.new(0, 0, depth)
 	return CFrame.lookAt(centre, centre + along, top)
 end
 

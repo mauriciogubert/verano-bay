@@ -13,7 +13,8 @@
 --   Shoulder: Q pressed twice (or DPadRight) swaps the camera shoulder, in the always-on InputContext "Camera".
 --   On foot, armed or not, the camera sits over the shoulder (in camera space, see writeOffset) with the mouse
 --   locked, and the body turns on a spring to face the camera (aiming, firing, a grenade in hand, a sidestep,
---   standing still, a gun out) or its travel (see Aim.facingYaw).
+--   standing still) or its travel (see Aim.facingYaw). A gun that is out but not aimed or fired rests in its carry
+--   pose; the ring still shows where a shot would go, and the arms snap onto the barrel with the shot.
 --   Touch: the target gets a 6 degree aim assist. Mouse and gamepad: no assist.
 -- Player attributes written here (client only): LocalAimPitch (barrel pitch, radians), Aiming and Scoped (booleans), ScopeStep (1-based index into def.scope while scoped),
 -- ShoulderSide (1 right shoulder, -1 left), LocalShotAt (os.clock of the last shot), LocalPumpAt (os.clock
@@ -50,6 +51,7 @@ local ASSIST_DEGREES = 6
 local AIM_SEND_INTERVAL = 0.1 -- seconds; at most 10 AimPitch messages a second
 local AIM_SEND_DELTA = 0.03 -- radians
 local SWAY_SPEED = 6
+local FIRE_FACE_SECONDS = 0.4 -- the body faces the camera this long after a shot
 local CLOSE = 5 -- studs from the muzzle: anything nearer than this is aimed at as if it were further off
 local REACH_TAU = 0.04 -- seconds: how fast the ring's depth follows what the barrel points at
 local DROP_TAU = 0.09 -- the muzzle going down for a reload and back
@@ -128,6 +130,8 @@ local lastYawSent = 0
 local reach = 100 -- studs from the muzzle to what the barrel points at, eased
 local drop = 0 -- degrees the muzzle is down for a reload
 local ringAt = Vector2.zero -- where the barrel points, viewport pixels
+local ringPoint: Vector3? = nil -- and in the world: what the ring lies on
+local lastRaised = 0 -- AimState.raised as the barrel spring last saw it
 local lastScoped = false
 local lastAimSent = 0
 local lastAimSentAt = -math.huge
@@ -281,6 +285,13 @@ local function muzzleOf(tool: Tool): Attachment?
 	return nil
 end
 
+-- Where the barrel is aimed from: the muzzle once the arms are up. In a carry pose the muzzle swings with the stride
+-- (or stands beside the head), which would shake the ring, so then it is a point at the chest.
+local function barrelOrigin(root: BasePart, muzzle: Attachment?): Vector3
+	local chest = root.Position + Vector3.new(0, 1.5, 0)
+	return if muzzle then chest:Lerp(muzzle.WorldPosition, AimState.raised) else chest
+end
+
 -- Where the camera ray through the screen centre lands, as a world point, and what it hit (touch: with assist).
 local function aimPoint(camera: Camera, d: Config.WeaponDef, params: RaycastParams): (Vector3, Instance?)
 	local size = camera.ViewportSize
@@ -405,6 +416,9 @@ local function releaseGun()
 	bloom, bloomShown = 0, 0
 	drop = 0
 	AimState.on = false
+	AimState.raised = 0
+	lastRaised = 0
+	ringPoint = nil
 	scopeAlpha = 0
 	setBlur(nil)
 	player:SetAttribute("LocalAimPitch", nil)
@@ -569,19 +583,28 @@ local function update(dt: number)
 		UserInputService.MouseIconEnabled = prevMouseIcon
 	end
 
-	-- Body facing: the camera yaw while aiming, firing, holding a grenade or sidestepping, and standing still;
-	-- otherwise the travel direction (back-pedalling faces the camera). The body's lag behind that target rides a
-	-- critically damped spring (bodyYawSettle, bodyYawAimSettle facing the camera), so a 90 degree turn takes
-	-- 0.2-0.3 s with no jump on its first frame. LocalFaceYaw tells AnimController the target, so a body still
-	-- turning does not flip the walk to a strafe. MovementController's AlignOrientation owns the body in BODY_OWNED
-	-- states.
+	-- Body facing: the camera yaw while aiming, firing, holding a grenade or sidestepping, with a gun that has
+	-- no carry pose (right arm broken, crawling), and standing still; otherwise the travel direction (back-pedalling
+	-- faces the camera; an unarmed walking back-pedal turns a flank to it instead). The body's lag behind that target rides a critically damped spring (bodyYawSettle,
+	-- bodyYawAimSettle facing the camera), so a 90 degree turn takes 0.2-0.3 s with no jump on its first frame.
+	-- LocalFaceYaw tells AnimController the target, so a body still turning does not flip the walk to a strafe.
+	-- MovementController's AlignOrientation owns the body in BODY_OWNED states.
 	humanoid.AutoRotate = false
 	if not BODY_OWNED[move] and not humanoid.PlatformStand then
 		local look = camera.CFrame.LookVector
 		local camYaw = math.atan2(-look.X, -look.Z)
 		local travelYaw: number? = if speed >= 1 then math.atan2(-velocity.X, -velocity.Z) else nil
-		local faceCamera = move == "Sidestep" or armed
+		local noCarry = rightHurt or Limbs.crawls(tostring(char:GetAttribute("Broken") or ""))
+		local busy = aiming or now - lastShot < FIRE_FACE_SECONDS or isGrenade(d) or noCarry
+		local faceCamera = move == "Sidestep" or (armed and busy)
 		local targetYaw = Aim.facingYaw(camYaw, travelYaw, faceCamera)
+		if not armed and move == "Walk" and not faceCamera and travelYaw ~= nil then
+			local off = math.deg(Aim.angleDiff(camYaw, travelYaw)) -- positive to the left
+			if math.abs(off) > 110 then -- Aim's BACKPEDAL_DEG
+				-- walking back-pedal: right flank to the camera (r5a_056 67.32-68.42), the left one going back-left
+				targetYaw = camYaw + math.rad(if off > 0 and off < 155 then 75 else -75)
+			end
+		end
 		local forward = root.CFrame.LookVector
 		local rootYaw = math.atan2(-forward.X, -forward.Z)
 		local lag = Aim.angleDiff(targetYaw, bodyYaw or rootYaw) -- body minus target, wrapped
@@ -623,7 +646,7 @@ local function update(dt: number)
 	-- The barrel: a spring toward what the camera looks at, plus sway, recoil and the dip of a reload.
 	local params = paramsFor(char)
 	local muzzle = muzzleOf(tool)
-	local origin = if muzzle then muzzle.WorldPosition else root.Position + Vector3.new(0, 1.5, 0)
+	local origin = barrelOrigin(root, muzzle)
 	local scoped = isScoped()
 	local target = aimPoint(camera, d, params)
 	local toTarget = target - origin
@@ -635,7 +658,16 @@ local function update(dt: number)
 	if barrel == nil then
 		barrel = Aim.newSpring(targetYaw, targetPitch)
 		spring = barrel
+	elseif muzzle ~= nil and AimState.raised ~= lastRaised then
+		-- The origin slid between the chest and the muzzle: turn the barrel by what that did to the target's
+		-- angles, or the spring's lag would drag the ring off what it lies on.
+		local chest = root.Position + Vector3.new(0, 1.5, 0)
+		local old = origin + toTarget - chest:Lerp(muzzle.WorldPosition, lastRaised)
+		local oldYaw, oldPitch = Aim.dirToAngles(old.X, old.Y, old.Z)
+		barrel.yaw += Aim.angleDiff(oldYaw, targetYaw)
+		barrel.pitch += targetPitch - oldPitch
 	end
+	lastRaised = AimState.raised
 	local oneArm = Limbs.armsLeft(tostring(char:GetAttribute("Broken") or "")) < 2
 	local heft = (Config.heft[d.class] or Config.heft.rifle) * (if aiming then cfg.heftAiming else 1)
 	Aim.step(barrel, targetYaw, targetPitch, dt, heft * (if oneArm then cfg.heftHurt else 1))
@@ -673,6 +705,7 @@ local function update(dt: number)
 	if citizen then
 		away, flesh = citizen, true
 	end
+	ringPoint = origin + dir * away
 	reach = CameraFeel.damp(reach, away, dt, REACH_TAU)
 	local screen, onScreen = camera:WorldToViewportPoint(origin + dir * math.max(reach, 2))
 	ringAt = if scoped or not onScreen then viewport / 2 else Vector2.new(screen.X, screen.Y)
@@ -800,9 +833,20 @@ local function shoot()
 			from = head.Position
 		end
 	end
-	-- Out of the barrel, wherever that points. Only a body blocking the muzzle itself sends it from the head instead.
+	-- Gun up: out of the barrel, wherever that points (from the head, where the camera looks). Still in its carry pose
+	-- or leaving it: to what the ring lies on, from the head when the muzzle has no clear line there.
 	local dir = AimState.dir
-	if from == head.Position then
+	local at = ringPoint
+	if at ~= nil and AimState.raised < 0.99 then
+		local to = at - from
+		local hit = Workspace:Raycast(from, to, params)
+		local blocked = hit ~= nil and (hit.Position - at).Magnitude > 1
+		if from ~= head.Position and (blocked or to.Magnitude < 1 or to:Dot(dir) <= 0) then
+			from = head.Position
+			to = at - from
+		end
+		dir = if to.Magnitude > 0.05 then to.Unit else camera.CFrame.LookVector
+	elseif from == head.Position then
 		dir = camera.CFrame.LookVector
 	end
 	if bloom > 0.01 and not isScoped() then

@@ -47,6 +47,7 @@ local Camera = {
 
 	-- Lag: the reference keeps the walk size within 5% and follows a jump's height almost exactly.
 	lagTau = 0.02, -- seconds, X and Z
+	lagSideways = 0, -- share of the X/Z trail across the view that is applied: none, a side run keeps its framing
 	lagTauY = 0, -- seconds, Y: none, so the head keeps its row in a jump (a lag leaves v * tau at take-off/landing)
 	lagMax = 0.6, -- studs the camera may trail the body
 	lagResetDistance = 12, -- studs; a bigger gap means a teleport
@@ -73,7 +74,7 @@ local Camera = {
 	-- Body facing (read by WeaponController): a critically damped spring that covers 95% of a turn in these times.
 	bodyYawSettle = 0.32, -- facing the travel direction (or the camera while standing still)
 	bodyYawAimSettle = 0.18, -- facing the camera (aiming, firing, a grenade in hand, a sidestep)
-	bodyYawMaxLag = 120, -- degrees; a safety clamp only, a turn never reaches it
+	bodyYawMaxLag = 180, -- degrees; a safety clamp only (an unarmed back-pedal into a left walk turns 165)
 }
 
 return Camera

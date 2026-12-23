@@ -152,18 +152,28 @@ local function dirOf(path: string): string
 	return string.match(path, "^(.*)/[^/]*$") or "."
 end
 
--- Builds folders/ModuleScripts for every .luau file under dir, each node tagged with its file.
-local function mount(parent, dir: string)
+-- Builds folders/ModuleScripts for every .luau file under dir, each node tagged with its file (and filed under it in
+-- `nodes`). A folder with an init.luau is one ModuleScript that has children, as in Rojo.
+local function mount(parent, dir: string, nodes: { [string]: any })
 	for _, entry in fs.readDir(dir) do
 		local path = `{dir}/{entry}`
 		if fs.isDir(path) then
-			local folder = newInstance("Folder", entry)
+			local init = `{path}/init.luau`
+			local isModule = fs.isFile(init)
+			local folder = newInstance(if isModule then "ModuleScript" else "Folder", entry)
+			if isModule then
+				folder.__file = init
+				nodes[init] = folder
+			end
 			folder.Parent = parent
-			mount(folder, path)
+			mount(folder, path, nodes)
+		elseif entry == "init.luau" then
+			continue -- its folder is the module
 		elseif string.sub(entry, -5) == ".luau" and not string.find(entry, "%.server%.luau$") then
 			if not string.find(entry, "%.client%.luau$") then
 				local node = newInstance("ModuleScript", string.sub(entry, 1, -6))
 				node.__file = path
+				nodes[path] = node
 				node.Parent = parent
 			end
 		end
@@ -268,15 +278,16 @@ function World.new(options: Options?)
 		return out
 	end
 
+	local nodes: { [string]: any } = {} -- file path -> its fake ModuleScript
 	local ReplicatedStorage = newInstance("ReplicatedStorage", "ReplicatedStorage")
 	local shared = newInstance("Folder", "Shared")
 	shared.Parent = ReplicatedStorage
-	mount(shared, "src/shared")
+	mount(shared, "src/shared", nodes)
 
 	local ServerScriptService = newInstance("ServerScriptService", "ServerScriptService")
 	local server = newInstance("Folder", "Server")
 	server.Parent = ServerScriptService
-	mount(server, "src/server")
+	mount(server, "src/server", nodes)
 	local packages = newInstance("Folder", "ServerPackages")
 	packages.Parent = ServerScriptService
 	local psNode = newInstance("ModuleScript", "ProfileStore")
@@ -364,7 +375,9 @@ function World.new(options: Options?)
 		return function(target)
 			table.insert(world.order, "require")
 			if type(target) == "string" then
-				return loadFile(normalize(dirOf(fromFile) .. "/" .. target) .. ".luau")
+				local path = normalize(dirOf(fromFile) .. "/" .. target)
+				local file = if fs.isFile(path .. ".luau") then path .. ".luau" else path .. "/init.luau"
+				return loadFile(file, nodes[file])
 			end
 			if target.__value ~= nil then
 				return target.__value

@@ -22,6 +22,7 @@ Stance.CLASSES = { "pistol", "revolver", "rifle", "sniper", "shotgun", "grenade"
 -- right; the grenade and empty hands stay square to the body facing.
 Stance.TWIST_PISTOL_MOVING = 12
 Stance.TWIST_PISTOL_STANDING = 24
+Stance.TWIST_REVOLVER_STANDING = 12 -- the raised revolver arm leans out 10-13 on screen (reference r5 348.6)
 Stance.TWIST_PISTOL_AIMING = 30
 Stance.TWIST_RIFLE_MOVING = -10
 Stance.TWIST_RIFLE_STILL = -12 -- standing or aiming: the reference turns 10-15 right of the camera
@@ -54,7 +55,7 @@ Stance.PISTOL_SPRINT = { pitch = 82.5, roll = -10, pump = 4 }
 Stance.PISTOL_DRAW_FLIP = { { 0, 0 }, { 0.22, 0 }, { 0.32, 40 }, { 0.42, 60 }, { 0.5, 60 }, { 0.56, 25 }, { 0.6, 0 } }
 -- revolver: barrel up beside the head, the gun continuing the arm line; the free left arm spreads.
 Stance.REVOLVER_UP = { pitch = 145, roll = 9 }
-Stance.REVOLVER_SPRINT = { pitch = 130, roll = 9, rock = 5 }
+Stance.REVOLVER_SPRINT = { pitch = 122, roll = 20, rock = 5 }
 Stance.REVOLVER_SPREAD = 15
 -- rifle: low ready, the right arm forward and a little inward so the gun lies level across the chest; the left
 -- arm hangs free and swings with the stride.
@@ -108,6 +109,9 @@ Stance.CARRY_ON_ARM = { rifle = true } :: { [string]: boolean }
 Stance.SHOULDER_LIFT = 0.45 -- studs the gun rises off the arm axis
 Stance.SHOULDER_IN = 0.35 -- studs it moves inward, beside the cheek
 Stance.SHOULDER_BUTT_Y = 0.6 -- arm-space Y the butt ends at, just in front of the arm's rear face
+-- The not-aimed rifle's extra shift (arm space, studs): in to the arm's inner edge beside the neck and a little down
+-- (r5c 245.22: butt at the inner edge, 0.2 above the arm top; r5b 216.72: high port between the head and the arm)
+Stance.CARRY_SHIFT = Vector3.new(-0.45, 0, 0.15)
 local ENGINE_GRIP_Y = 1.44 -- how far down the arm the engine grip puts the handle centre
 
 local CLASS_SET: { [string]: boolean } = {}
@@ -209,12 +213,19 @@ function Stance.armAlong(side: "right" | "left", d: Vector3): Angles
 	return { pitch = math.deg(pitch), roll = math.deg(math.asin(math.clamp(sinRoll, -1, 1))), yaw = 0 }
 end
 
--- The neck angles that make the head look along a torso-space direction (Rig6 applies pitch outside yaw).
-function Stance.neckAlong(d: Vector3): Angles
+-- The neck angles that make the head look along a torso-space direction (unit) with its crown toward `up` (torso space
+-- too). Rig6 applies pitch outside roll outside yaw, so a head turned far to the side needs all three.
+function Stance.neckAlong(d: Vector3, up: Vector3): Angles
+	local side = d:Cross(up)
+	if side.Magnitude < 1e-3 then
+		side = Vector3.xAxis
+	end
+	local right = side.Unit
+	local crown = right:Cross(d)
 	return {
-		pitch = math.deg(math.atan2(d.Y, -d.Z)),
-		roll = 0,
-		yaw = math.deg(math.asin(math.clamp(-d.X, -1, 1))),
+		pitch = math.deg(math.atan2(crown.Z, crown.Y)),
+		roll = math.deg(math.asin(math.clamp(crown.X, -1, 1))),
+		yaw = math.deg(math.atan2(-d.X, right.X)),
 	}
 end
 
@@ -226,7 +237,10 @@ function Stance.twistFor(class: string, moving: boolean, aiming: boolean): numbe
 		if aiming then
 			return Stance.TWIST_PISTOL_AIMING
 		end
-		return if moving then Stance.TWIST_PISTOL_MOVING else Stance.TWIST_PISTOL_STANDING
+		if moving then
+			return Stance.TWIST_PISTOL_MOVING
+		end
+		return if class == "revolver" then Stance.TWIST_REVOLVER_STANDING else Stance.TWIST_PISTOL_STANDING
 	end
 	return 0
 end

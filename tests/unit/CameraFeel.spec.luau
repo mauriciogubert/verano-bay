@@ -210,6 +210,13 @@ local function makeTests(): { [string]: () -> () }
 			expect.eq(CameraFeel.kick(100), Camera.kickMax, "cap")
 			expect.eq(Camera.kickMax, 8, "cap value")
 		end,
+		["the lag keeps its part along the view and drops the part across it"] = function()
+			local x, z = CameraFeel.lagAlongView(0.3, -0.5, 0, -1, 0)
+			expect.truthy(near(x, 0) and near(z, -0.5), "across dropped")
+			x, z = CameraFeel.lagAlongView(0.3, -0.5, 0, -1, 1)
+			expect.truthy(near(x, 0.3) and near(z, -0.5), "share 1 keeps it all")
+			expect.eq(Camera.lagSideways, 0, "shipped: no trail across the view")
+		end,
 		["the lag offset is clamped in length"] = function()
 			local x, y, z = CameraFeel.clampMagnitude(3, 4, 0, 10)
 			expect.truthy(x == 3 and y == 4 and z == 0, "short vectors are kept")

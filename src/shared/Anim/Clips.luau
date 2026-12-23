@@ -290,31 +290,32 @@ Clips.StrafeLeft = { length = 1, loop = true, stride = 8, keys = strafeKeys(true
 
 -- Sprint holds (arms only, played on the run's phase).
 do
-	-- The pistol stays forward, bobbing by the stance's pump with the steps. The free left arm swings small and
-	-- low (a one-handed sidearm run: +25 / -30, spread 18), never the run clip's full pump; it is forward at
-	-- t = 0, when the right leg is.
-	local LEFT_PITCH = { 25, -2, -30, -2, 25 } -- at t 0, 0.25, 0.5, 0.75, 1
+	-- The pistol stays forward, bobbing by the stance's pump with the steps. The free left arm hangs close and
+	-- swings small (a one-handed sidearm run: +20 / -22, spread 8; ref6 93.9-94.7), never the run clip's full
+	-- pump; it is forward at t = 0, when the right leg is. The revolver run shares it.
+	local LEFT_PITCH = { 20, -2, -22, -2, 20 } -- at t 0, 0.25, 0.5, 0.75, 1
 	local keys = holdKeys(
 		{ pitch = Stance.PISTOL_SPRINT.pitch, roll = Stance.PISTOL_SPRINT.roll },
 		nil,
 		Stance.PISTOL_SPRINT.pump
 	)
 	for i, k in keys do
-		k.pose.leftArm = { pitch = LEFT_PITCH[i], roll = 18 }
+		k.pose.leftArm = { pitch = LEFT_PITCH[i], roll = 8 }
 	end
 	Clips.PistolSprint = { length = 1, loop = true, keys = keys }
-end
 
-Clips.RevolverSprint = {
-	length = 1,
-	loop = true,
-	-- The revolver stays up, a little lower, rocking +-5 with each step; the left arm keeps the run swing.
-	keys = holdKeys(
+	-- The revolver stays up, a little lower, rocking +-rock with each step; the free left arm swings as small and
+	-- low as the pistol's (ref6 55.0-57.0, r5 359.1-360.5), never the run clip's full pump.
+	local revolverKeys = holdKeys(
 		{ pitch = Stance.REVOLVER_SPRINT.pitch, roll = Stance.REVOLVER_SPRINT.roll },
 		nil,
 		Stance.REVOLVER_SPRINT.rock
-	),
-}
+	)
+	for i, k in revolverKeys do
+		k.pose.leftArm = { pitch = LEFT_PITCH[i], roll = 8 }
+	end
+	Clips.RevolverSprint = { length = 1, loop = true, keys = revolverKeys }
+end
 
 do
 	-- Rifle high carry: the gun across the chest, muzzle up-forward (the grip turns it); the left arm pumps with
@@ -525,20 +526,28 @@ do
 	}
 end
 
--- Dive takeoff (the first 0.2 s of a dive): both arms out-down, 45 below level, opening nearly to the T (85) the
--- flight starts from as the body pitches over. (The jump itself carries the forward-up right arm.)
+-- Dive takeoff (the first 0.2 s of a dive): both arms out-down, 45 below level, held while the body pitches over
+-- (r5b 149.42-149.52), then opening nearly to the T (85) the flight starts from as it goes flat (149.62).
+-- (The jump itself carries the forward-up right arm.)
 Clips.DiveStart = {
 	length = 0.2,
 	loop = false,
 	keys = {
-		key(0, "out", {
+		key(0, "cubic", {
 			neck = { pitch = 20 },
 			rightArm = { pitch = 0, roll = 45 },
 			leftArm = { pitch = 0, roll = 45 },
 			rightLeg = { pitch = 0 },
 			leftLeg = { pitch = -15 },
 		}),
-		key(0.2, "sine", {
+		key(0.1, "cubic", {
+			neck = { pitch = 18 },
+			rightArm = { pitch = 0, roll = 45 },
+			leftArm = { pitch = 0, roll = 45 },
+			rightLeg = { pitch = -1 },
+			leftLeg = { pitch = -12 },
+		}),
+		key(0.2, "cubic", {
 			neck = { pitch = 15 },
 			rightArm = { pitch = 0, roll = 85 },
 			leftArm = { pitch = 0, roll = 85 },
@@ -728,11 +737,12 @@ do
 end
 
 do
-	-- Roll: a forward somersault in 0.6 s, slower on the shoulders and whipping up at the end: 360 at 0.55 s and
-	-- 390 at 0.6, a 30 degree crouch (AnimController wraps the pitch). The body sinks onto its shoulders (2.05
-	-- down inverted). Entry: arms flaring to a T by 0.08 s, legs still under the body; 0.18: an arm reaching
-	-- down to the ground, legs bent down and back; inverted (0.38): legs straight up and together, forearms
-	-- flat beside the head; on the back (0.47): arms reaching forward along the body; exit: the hip-hinge crouch.
+	-- Roll: a forward somersault in 0.6 s, slower on the shoulders and whipping up at the end: 370 at 0.55 s and
+	-- 400 at 0.6, a 40 degree hip-hinge crouch with the root 0.4 down (head about 0.75 down; r5b 154.22, r5a 110.52;
+	-- AnimController wraps the pitch). The body sinks onto its shoulders (2.05 down inverted). Entry: arms flaring
+	-- to a T by 0.08 s, legs still under the body; 0.18: an arm reaching down to the ground, legs bent down and
+	-- back; inverted (0.38): legs straight up and together, forearms flat beside the head; on the back (0.47):
+	-- arms reaching forward along the body; exit: the hip-hinge crouch.
 	-- Config.movement roll.duration must match the 0.6 s.
 	-- Breakpoints: t, spin, drop, arm pitch, arm roll, legs, neck.
 	local ROWS = {
@@ -743,8 +753,8 @@ do
 		{ 0.28, 160, -1.9, 80, 15, 25, -50 },
 		{ 0.38, 210, -2.05, 120, 15, 20, -55 },
 		{ 0.47, 290, -1.9, 35, 12, 30, -25 },
-		{ 0.55, 360, -0.3, 40, 8, 25, -15 },
-		{ 0.6, 390, -0.2, 40, 8, 25, -15 },
+		{ 0.55, 370, -0.5, 40, 8, 30, -15 },
+		{ 0.6, 400, -0.4, 40, 8, 40, -10 },
 	}
 	-- One key per breakpoint: the monotone cubic passes through each row and never overshoots between them.
 	local keys: { Key } = {}

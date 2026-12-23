@@ -228,7 +228,7 @@ local function step(dt: number)
 	-- (e) Roll. Every roll number is 0 today; the state leans would mirror with the camera shoulder.
 	roll = CameraFeel.damp(roll, CameraFeel.rollTarget(yawRate, strafe, state, velocity.Y, side), dt, Config.rollTau)
 
-	-- (f) Lag: the camera trails a smoothed copy of the body position, a little less in height (lagTauY).
+	-- (f) Lag: the camera trails a smoothed copy of the body along the view only (lagSideways), less in height.
 	local rootPos = root.Position
 	smoothed = Vector3.new(
 		CameraFeel.damp(smoothed.X, rootPos.X, dt, Config.lagTau),
@@ -239,6 +239,11 @@ local function step(dt: number)
 	if gap.Magnitude > Config.lagResetDistance then
 		smoothed = rootPos
 		gap = Vector3.zero
+	end
+	if lookFlat.Magnitude > 1e-3 then
+		local ahead = lookFlat.Unit
+		local gx, gz = CameraFeel.lagAlongView(gap.X, gap.Z, ahead.X, ahead.Z, Config.lagSideways)
+		gap = Vector3.new(gx, gap.Y, gz)
 	end
 	local lagX, lagY, lagZ = CameraFeel.clampMagnitude(gap.X, gap.Y, gap.Z, Config.lagMax)
 

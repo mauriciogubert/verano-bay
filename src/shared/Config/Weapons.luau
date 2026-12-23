@@ -158,7 +158,7 @@ Weapons.list = {
 		spreadDeg = 0,
 		reloadSeconds = 2.2,
 		color = Color3.fromRGB(170, 175, 210),
-		size = Vector3.new(0.35, 0.8, 2.0),
+		size = Vector3.new(0.35, 0.8, 2.8),
 		recoilDeg = 2.4,
 	},
 	SR1 = {
@@ -266,7 +266,7 @@ Weapons.aim = {
 	offsetEaseSeconds = 0.07, -- time constant of the Y ease (a crouch drop takes about 0.2 s)
 	offsetLeaveLowSeconds = 0.035, -- the Y time constant coming up out of a slide or prone (back in 0.1 s)
 	-- Offset Y while the body is low, world up. A lying body's camera stays well above the floor.
-	lowOffsetY = { Prone = 1.0, Slide = 1.0, Crouch = -0.55 },
+	lowOffsetY = { Prone = 1.0, Slide = 1.0, Crouch = -0.68 },
 	crawlOffsetY = -1.3, -- both legs broken
 	-- Slide only: the camera moves in over the lying body (studs right, studs back; z < 0 is forward), so it looks
 	-- down the body from above the head as the reference does at 130.1-130.8. Eases with the Y tau.

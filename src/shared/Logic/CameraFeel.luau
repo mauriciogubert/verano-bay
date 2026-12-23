@@ -173,6 +173,15 @@ function CameraFeel.kick(recoilDeg: number): number
 	return math.min(Config.kickMax, recoilDeg * Config.kickPerRecoilDeg)
 end
 
+-- The lag gap (x, z: world) with its part across the view scaled by `side`; (aheadX, aheadZ) is the unit flat
+-- look. The part along the view is kept whole (a forward sprint still trails; a side run slides with the body,
+-- r5a_043 52.52-52.82).
+function CameraFeel.lagAlongView(x: number, z: number, aheadX: number, aheadZ: number, side: number): (number, number)
+	local along = x * aheadX + z * aheadZ
+	local ax, az = aheadX * along, aheadZ * along
+	return ax + (x - ax) * side, az + (z - az) * side
+end
+
 -- Scales (x, y, z) down so its length is at most `max`.
 function CameraFeel.clampMagnitude(x: number, y: number, z: number, max: number): (number, number, number)
 	local len = math.sqrt(x * x + y * y + z * z)
