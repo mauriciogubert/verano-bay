@@ -63,7 +63,11 @@ function BlastController:Start()
 		local root = typeof(car) == "Instance" and car:IsA("Model") and car.PrimaryPart
 		if root and typeof(velocity) == "Vector3" and type(spin) == "number" then
 			root.AssemblyLinearVelocity += velocity
-			root.AssemblyAngularVelocity += Vector3.new(math.random() * 2 - 1, math.random() - 0.5, math.random() * 2 - 1) * spin
+			root.AssemblyAngularVelocity += Vector3.new(
+				math.random() * 2 - 1,
+				math.random() - 0.5,
+				math.random() * 2 - 1
+			) * spin
 		end
 	end)
 end

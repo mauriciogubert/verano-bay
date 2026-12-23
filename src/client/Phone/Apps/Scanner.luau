@@ -82,7 +82,12 @@ local function open(page: Frame, phone: any): () -> ()
 	local card: Frame? = nil
 
 	local function line(parent: Instance, y: number, what: string, value: string, color: Color3?)
-		Kit.text(parent, what, 14, { color = Kit.SOFT, at = UDim2.fromOffset(16, y), size = UDim2.new(0.5, -16, 0, 20) })
+		Kit.text(
+			parent,
+			what,
+			14,
+			{ color = Kit.SOFT, at = UDim2.fromOffset(16, y), size = UDim2.new(0.5, -16, 0, 20) }
+		)
 		Kit.text(parent, value, 15, {
 			font = Kit.BOLD,
 			color = color,
@@ -102,8 +107,18 @@ local function open(page: Frame, phone: any): () -> ()
 		Kit.round(c, 18)
 		local spec, model, mark = t.spec, t.model, t.mark
 		if spec and model then
-			Kit.text(c, spec.displayName, 19, { font = Kit.HEAVY, at = UDim2.fromOffset(16, 12), size = UDim2.new(1, -32, 0, 24) })
-			Kit.text(c, `{spec.class}, {math.round(spec.topSpeed * 0.626)} mph`, 14, { color = Kit.SOFT, at = UDim2.fromOffset(16, 36), size = UDim2.new(1, -32, 0, 18) })
+			Kit.text(
+				c,
+				spec.displayName,
+				19,
+				{ font = Kit.HEAVY, at = UDim2.fromOffset(16, 12), size = UDim2.new(1, -32, 0, 24) }
+			)
+			Kit.text(
+				c,
+				`{spec.class}, {math.round(spec.topSpeed * 0.626)} mph`,
+				14,
+				{ color = Kit.SOFT, at = UDim2.fromOffset(16, 36), size = UDim2.new(1, -32, 0, 18) }
+			)
 			local kind, tracker = CarMods.security(spec)
 			local lock = model:GetAttribute("Lock")
 			local parked = model:GetAttribute("Spec") ~= nil
@@ -143,8 +158,22 @@ local function open(page: Frame, phone: any): () -> ()
 			end
 		elseif mark then
 			local new = not found()[mark.id]
-			Kit.text(c, mark.name, 19, { font = Kit.HEAVY, at = UDim2.fromOffset(16, 12), size = UDim2.new(1, -32, 0, 24) })
-			Kit.text(c, if new then `New find, +{Kit.cash(Config.landmarkPay)}` else "In your collection", 14, { color = if new then Kit.GREEN else Kit.SOFT, at = UDim2.fromOffset(16, 38), size = UDim2.new(1, -32, 0, 18) })
+			Kit.text(
+				c,
+				mark.name,
+				19,
+				{ font = Kit.HEAVY, at = UDim2.fromOffset(16, 12), size = UDim2.new(1, -32, 0, 24) }
+			)
+			Kit.text(
+				c,
+				if new then `New find, +{Kit.cash(Config.landmarkPay)}` else "In your collection",
+				14,
+				{
+					color = if new then Kit.GREEN else Kit.SOFT,
+					at = UDim2.fromOffset(16, 38),
+					size = UDim2.new(1, -32, 0, 18),
+				}
+			)
 			Kit.text(c, mark.note, 16, { wrap = true, at = UDim2.fromOffset(16, 66), size = UDim2.new(1, -32, 0, 60) })
 			if new then
 				Net.fireServer("ScanLandmark", mark.id)
@@ -169,7 +198,12 @@ local function open(page: Frame, phone: any): () -> ()
 			stroke.Parent = ring
 			ringStroke = stroke
 			Kit.icon(ring, Art.apps.scanner, UDim2.fromOffset(20, 20), 64)
-			hint = Kit.text(layer, "", 16, { font = Kit.BOLD, align = CENTRE, at = UDim2.fromOffset(16, 142), size = UDim2.new(1, -32, 0, 24) })
+			hint = Kit.text(
+				layer,
+				"",
+				16,
+				{ font = Kit.BOLD, align = CENTRE, at = UDim2.fromOffset(16, 142), size = UDim2.new(1, -32, 0, 24) }
+			)
 			card = Kit.frame(layer, UDim2.fromOffset(14, 178), UDim2.new(1, -28, 0, 246), Kit.CARD, 18)
 			if card then
 				card.Visible = false

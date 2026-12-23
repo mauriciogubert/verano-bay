@@ -63,13 +63,30 @@ function Kit.new(class: string, props: { [string]: any }, parent: Instance?): an
 end
 local new = Kit.new
 
-function Kit.tween(object: Instance, seconds: number, goal: { [string]: any }, style: Enum.EasingStyle?, dir: Enum.EasingDirection?)
-	local t = TweenService:Create(object, TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), goal)
+function Kit.tween(
+	object: Instance,
+	seconds: number,
+	goal: { [string]: any },
+	style: Enum.EasingStyle?,
+	dir: Enum.EasingDirection?
+)
+	local t = TweenService:Create(
+		object,
+		TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out),
+		goal
+	)
 	t:Play()
 	return t
 end
 
-function Kit.scene(gui: Instance, name: string, scale: number, handlers: Handlers, theme: QteArt.Theme, pick: number): Scene
+function Kit.scene(
+	gui: Instance,
+	name: string,
+	scale: number,
+	handlers: Handlers,
+	theme: QteArt.Theme,
+	pick: number
+): Scene
 	local group = new("CanvasGroup", {
 		Name = name,
 		Size = UDim2.fromScale(1, 1),
@@ -86,7 +103,15 @@ function Kit.scene(gui: Instance, name: string, scale: number, handlers: Handler
 		ZIndex = 2,
 	}, group)
 	new("UIScale", { Scale = scale }, root)
-	return { group = group, root = root, handlers = handlers, theme = theme, pick = pick, sparks = {}, last = os.clock() }
+	return {
+		group = group,
+		root = root,
+		handlers = handlers,
+		theme = theme,
+		pick = pick,
+		sparks = {},
+		last = os.clock(),
+	}
 end
 
 function Kit.at(x: number, y: number): UDim2
@@ -160,7 +185,17 @@ function Kit.circle(s: Scene, x: number, y: number, size: number, color: Color3,
 	}, opts.parent or s.root)
 end
 
-function Kit.words(s: Scene, x: number, y: number, w: number, h: number, text: string, size: number, color: Color3, o: any?): TextLabel
+function Kit.words(
+	s: Scene,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	text: string,
+	size: number,
+	color: Color3,
+	o: any?
+): TextLabel
 	local opts = o or {}
 	return new("TextLabel", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -208,7 +243,8 @@ function Kit.cap(s: Scene, key: string, x: number, y: number, size: number?, z: 
 	else
 		local tap = Kit.touching() and tonumber(key) == nil and Kit.arrows[key] == nil
 		local text = if tap then "TAP" elseif Kit.touching() and Kit.arrows[key] then Kit.arrows[key] else key
-		local label = Kit.words(s, 0, 0, side, side, text, if tap then side * 0.3 else side * 0.56, Kit.INK, { parent = face })
+		local label =
+			Kit.words(s, 0, 0, side, side, text, if tap then side * 0.3 else side * 0.56, Kit.INK, { parent = face })
 		label.Position = UDim2.fromScale(0.5, 0.5)
 	end
 	local pressed = false
@@ -272,7 +308,15 @@ function Kit.touchArea(s: Scene, halves: boolean)
 end
 
 -- A dark glass bar with a lit part. set(0..1, color?).
-function Kit.meter(s: Scene, x: number, y: number, w: number, h: number, color: Color3, z: number?): (number, Color3?) -> ()
+function Kit.meter(
+	s: Scene,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	color: Color3,
+	z: number?
+): (number, Color3?) -> ()
 	local track = Kit.box(s, x, y, w, h, Kit.INK, h / 2, { z = z, clear = 0.15 })
 	new("UIStroke", { Color = Color3.new(1, 1, 1), Transparency = 0.82, Thickness = 1 }, track)
 	local fill = new("Frame", {
@@ -294,7 +338,19 @@ function Kit.meter(s: Scene, x: number, y: number, w: number, h: number, color: 
 end
 
 -- n little bars on an arc, from a0 to a1 degrees clockwise from the top.
-function Kit.arc(s: Scene, x: number, y: number, r: number, n: number, a0: number, a1: number, long: number, wide: number, color: Color3, o: Opts?): { Frame }
+function Kit.arc(
+	s: Scene,
+	x: number,
+	y: number,
+	r: number,
+	n: number,
+	a0: number,
+	a1: number,
+	long: number,
+	wide: number,
+	color: Color3,
+	o: Opts?
+): { Frame }
 	local list = {}
 	local closed = math.abs(a1 - a0) >= 359
 	for i = 1, n do
@@ -317,7 +373,16 @@ function Kit.spark(s: Scene, x: number, y: number, n: number, color: Color3, pow
 		local v = power * (0.35 + math.random() * 0.85)
 		local size = 3 + math.random() * 6
 		table.insert(s.sparks, {
-			f = Kit.box(s, x, y, size, size, color:Lerp(Color3.new(1, 1, 1), math.random() * 0.6), nil, { z = z or 9, rot = math.random(0, 90) }),
+			f = Kit.box(
+				s,
+				x,
+				y,
+				size,
+				size,
+				color:Lerp(Color3.new(1, 1, 1), math.random() * 0.6),
+				nil,
+				{ z = z or 9, rot = math.random(0, 90) }
+			),
 			x = x,
 			y = y,
 			vx = math.cos(a) * v,
@@ -353,7 +418,13 @@ end
 
 -- Moves something along a curve into the bag (or wherever).
 function Kit.fly(object: GuiObject, x: number, y: number, size: number, seconds: number, spin: number?)
-	Kit.tween(object, seconds, { Position = Kit.at(x, y), Size = Kit.at(size, size), Rotation = object.Rotation + (spin or 25) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	Kit.tween(
+		object,
+		seconds,
+		{ Position = Kit.at(x, y), Size = Kit.at(size, size), Rotation = object.Rotation + (spin or 25) },
+		Enum.EasingStyle.Quad,
+		Enum.EasingDirection.In
+	)
 end
 
 function Kit.preload()

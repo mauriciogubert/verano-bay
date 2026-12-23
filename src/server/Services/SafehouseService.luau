@@ -47,7 +47,11 @@ local function sleep(player: Player, bed: BasePart)
 	local moved = data.home ~= name
 	data.home = name
 	HealthService:Heal(player, 1000)
-	Notify.send(player, if moved then `The {name} safehouse is home now. You start here` else "You feel like new", "good")
+	Notify.send(
+		player,
+		if moved then `The {name} safehouse is home now. You start here` else "You feel like new",
+		"good"
+	)
 end
 
 local function setup(bed: Instance)

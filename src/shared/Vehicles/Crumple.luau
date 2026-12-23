@@ -186,7 +186,15 @@ local SIDE_FROM = 0.3
 local SIDE_DEPTH = 0.42
 
 -- Where a point of the straight body goes. w, h, l: half width, height, half length of the car.
-function Crumple.move(x: number, y: number, z: number, s: State, w: number, h: number, l: number): (number, number, number)
+function Crumple.move(
+	x: number,
+	y: number,
+	z: number,
+	s: State,
+	w: number,
+	h: number,
+	l: number
+): (number, number, number)
 	local nx, ny, nz = x, y, z
 	local high = clamp01((y / h - 0.12) / 0.5)
 	for _, e in { { s.Front, s.FrontAt, -1 }, { s.Rear, s.RearAt, 1 } } do

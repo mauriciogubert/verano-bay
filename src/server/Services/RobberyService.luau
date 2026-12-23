@@ -247,7 +247,9 @@ local function refreshPrompts(run: Run)
 	end
 	run.model:SetAttribute("StepsLeft", left)
 	if run.vault then
-		run.vault.Transparency = if run.flags.vault then (if run.vault:FindFirstChild("Subject") then 1 else 0.85) else run.vault:GetAttribute("Clear") or 0
+		run.vault.Transparency = if run.flags.vault
+			then (if run.vault:FindFirstChild("Subject") then 1 else 0.85)
+			else run.vault:GetAttribute("Clear") or 0
 		run.vault.CanCollide = not run.flags.vault
 		looks(run.vault, run.flags.vault == true, true)
 	end

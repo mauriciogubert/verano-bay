@@ -42,10 +42,14 @@ end
 function HttpService.JSONDecode(_self, text: string): any
 	return serde.decode("json", text)
 end
+-- Services that tested modules hold on to but only use in functions no unit test calls.
+local UNUSED = { Workspace = {}, ReplicatedStorage = {} }
 local game = {}
 function game.GetService(_self, name: string): any
 	if name == "HttpService" then
 		return HttpService
+	elseif UNUSED[name] then
+		return UNUSED[name]
 	end
 	error(`loadShared: no fake for the service {name}`)
 end

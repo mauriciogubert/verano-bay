@@ -139,7 +139,10 @@ local function buildDoll()
 	dressDoll()
 	turned = 0
 	dollBox.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
 			dragging = Vector2.new(input.Position.X, input.Position.Y)
 		end
 	end)
@@ -361,21 +364,24 @@ local function gearCards(slot: string): { Panel.Card }
 		if def.slot == slot and InventoryStore.has(id) then
 			local at = Inventory.find(InventoryStore.model, id) :: string
 			local on = Inventory.kindOf(at) == "worn"
-			table.insert(cards, {
-				id = id,
-				name = "",
-				note = "",
-				plain = true,
-				item = id,
-				on = on,
-				tap = function()
-					chosen = id
-					-- Off if it is on, on if it is not; what was there goes to the stash.
-					InventoryStore.move(at, "q", 0)
-					dressDoll()
-					Panel.refresh()
-				end,
-			} :: Panel.Card)
+			table.insert(
+				cards,
+				{
+					id = id,
+					name = "",
+					note = "",
+					plain = true,
+					item = id,
+					on = on,
+					tap = function()
+						chosen = id
+						-- Off if it is on, on if it is not; what was there goes to the stash.
+						InventoryStore.move(at, "q", 0)
+						dressDoll()
+						Panel.refresh()
+					end,
+				} :: Panel.Card
+			)
 		end
 	end
 	return cards
@@ -416,7 +422,12 @@ local function drawIdLine()
 	button.Name = "LookUp"
 	button.TextSize = 17
 	idButton = button
-	idNote = Kit.text(Panel.footer, "", 14, { at = UDim2.fromOffset(392, 14), size = UDim2.fromOffset(200, 44), wrap = true })
+	idNote = Kit.text(
+		Panel.footer,
+		"",
+		14,
+		{ at = UDim2.fromOffset(392, 14), size = UDim2.fromOffset(200, 44), wrap = true }
+	)
 end
 
 local function paintIdLine()
@@ -562,14 +573,20 @@ function WardrobeController:Start()
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
 			dragging = nil
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
 		if
 			dragging
-			and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch)
+			and (
+				input.UserInputType == Enum.UserInputType.MouseMovement
+				or input.UserInputType == Enum.UserInputType.Touch
+			)
 		then
 			local at = Vector2.new(input.Position.X, input.Position.Y)
 			turned += (at.X - (dragging :: Vector2).X) * 0.012

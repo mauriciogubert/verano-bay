@@ -80,7 +80,8 @@ local function open(page: Frame, phone: any, argument: any): () -> ()
 			local holder = Kit.frame(list, UDim2.new(), UDim2.fromScale(1, 0))
 			holder.AutomaticSize = Enum.AutomaticSize.Y
 			holder.LayoutOrder = i
-			local bubble = Kit.frame(holder, UDim2.new(), UDim2.fromScale(0.84, 0), if message.mine then MINE else Kit.CARD, 16)
+			local bubble =
+				Kit.frame(holder, UDim2.new(), UDim2.fromScale(0.84, 0), if message.mine then MINE else Kit.CARD, 16)
 			bubble.AutomaticSize = Enum.AutomaticSize.Y
 			if message.mine then
 				bubble.AnchorPoint = Vector2.new(1, 0)
@@ -120,7 +121,12 @@ local function open(page: Frame, phone: any, argument: any): () -> ()
 					Threads.add("rico", "Not today.", { mine = true })
 				end, UDim2.new(0.5, -4, 1, 0), UDim2.new(0.5, 4, 0, 0))
 			end
-			local when = Kit.text(bubble, message.time, 11, { color = Color3.fromRGB(176, 184, 204), size = UDim2.new(1, 0, 0, 13) })
+			local when = Kit.text(
+				bubble,
+				message.time,
+				11,
+				{ color = Color3.fromRGB(176, 184, 204), size = UDim2.new(1, 0, 0, 13) }
+			)
 			when.LayoutOrder = 4
 		end
 		task.defer(function()
@@ -150,7 +156,14 @@ local function start(phone: any)
 		if not message.mine then
 			local t = Threads.get(id)
 			-- A robbery that just opened stays a little longer.
-			phone.notify("messages", if t then t.name else "Message", message.text, if message.job then 9 else nil, id, if t then t.icon else nil)
+			phone.notify(
+				"messages",
+				if t then t.name else "Message",
+				message.text,
+				if message.job then 9 else nil,
+				id,
+				if t then t.icon else nil
+			)
 		end
 	end)
 	Feed.on("hustle", function(p: any)
@@ -189,14 +202,22 @@ local function start(phone: any)
 				end
 				if now == "IN_PROGRESS" and was == "OPEN" then
 					-- Not to whoever is standing in it.
-					local root = Players.LocalPlayer.Character and Players.LocalPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+					local root = Players.LocalPlayer.Character
+						and Players.LocalPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 					local spot = blip:GetAttribute("Position")
 					if not (root and typeof(spot) == "Vector3" and (root.Position - spot).Magnitude < 220) then
 						local name = Marker.spell(tostring(blip:GetAttribute("Label")))
 						if Players.LocalPlayer:GetAttribute("Police") == true then
 							phone.notify("dispatch", "Dispatch", `Robbery in progress at {name}.`, 8)
 						else
-							phone.notify("messages", "Anonymous", `Somebody is hitting {name} right now. Stay clear, or don't.`, 6, "moss", Art.apps.handler)
+							phone.notify(
+								"messages",
+								"Anonymous",
+								`Somebody is hitting {name} right now. Stay clear, or don't.`,
+								6,
+								"moss",
+								Art.apps.handler
+							)
 						end
 					end
 				end
@@ -207,7 +228,10 @@ local function start(phone: any)
 			watch(blip)
 		end
 		task.wait(25)
-		Threads.add("moss", "You don't know me. When something worth your time opens, I write. Bank what you take: cash machines, or a safehouse for all of it.")
+		Threads.add(
+			"moss",
+			"You don't know me. When something worth your time opens, I write. Bank what you take: cash machines, or a safehouse for all of it."
+		)
 		task.wait(70)
 		Threads.add("mom", "Are you eating? Your aunt says she saw you on the news. Wear a jacket. Love you")
 	end)

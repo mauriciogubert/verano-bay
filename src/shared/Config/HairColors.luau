@@ -6,16 +6,45 @@
 local HairColors = {}
 
 HairColors.LIST = {
-	"#1b1716", "#2e211b", "#4a3022", "#6b4630", "#8a5a36", "#a8784a", "#cfa566", "#ead3a0", "#8c3a1e",
-	"#c2571f", "#8d8b8a", "#e8e6e2", "#b3202c", "#e5649f", "#6b3fa8", "#2f62c9", "#2f9a5c",
+	"#1b1716",
+	"#2e211b",
+	"#4a3022",
+	"#6b4630",
+	"#8a5a36",
+	"#a8784a",
+	"#cfa566",
+	"#ead3a0",
+	"#8c3a1e",
+	"#c2571f",
+	"#8d8b8a",
+	"#e8e6e2",
+	"#b3202c",
+	"#e5649f",
+	"#6b3fa8",
+	"#2f62c9",
+	"#2f9a5c",
 }
 HairColors.DEFAULT = "#4a3022"
 -- Something bought by its id may also keep the paint it came with.
 HairColors.OWN = "own"
 -- What people on the street have, the common ones more than once.
 HairColors.NATURAL = {
-	"#1b1716", "#1b1716", "#1b1716", "#2e211b", "#2e211b", "#2e211b", "#4a3022", "#4a3022", "#6b4630", "#8a5a36",
-	"#a8784a", "#cfa566", "#ead3a0", "#8c3a1e", "#c2571f", "#8d8b8a",
+	"#1b1716",
+	"#1b1716",
+	"#1b1716",
+	"#2e211b",
+	"#2e211b",
+	"#2e211b",
+	"#4a3022",
+	"#4a3022",
+	"#6b4630",
+	"#8a5a36",
+	"#a8784a",
+	"#cfa566",
+	"#ead3a0",
+	"#8c3a1e",
+	"#c2571f",
+	"#8d8b8a",
 }
 
 HairColors.twins = {} :: { [string]: boolean }

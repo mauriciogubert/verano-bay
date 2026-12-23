@@ -166,7 +166,8 @@ local function offer(player: Player, kind: string?): boolean
 				ends = os.clock() + H.answer,
 				marker = nil,
 			}
-			text = `Got a buyer for a {Vehicles[id].displayName}. Any colour, any owner. Bring it to {to.label}: ${pay}. You in?`
+			text =
+				`Got a buyer for a {Vehicles[id].displayName}. Any colour, any owner. Bring it to {to.label}: ${pay}. You in?`
 			shown = to
 		end
 	else
@@ -185,7 +186,8 @@ local function offer(player: Player, kind: string?): boolean
 				ends = os.clock() + H.answer,
 				marker = nil,
 			}
-			text = `Package waiting outside {from.label}. It has to be at {to.label} in {seconds // 60} min {seconds % 60} s. ${pay}. You in?`
+			text =
+				`Package waiting outside {from.label}. It has to be at {to.label} in {seconds // 60} min {seconds % 60} s. ${pay}. You in?`
 			shown = from
 		end
 	end
@@ -208,18 +210,34 @@ local function answer(player: Player, yes: boolean)
 	end
 	if job.stage ~= "offer" or not yes then
 		drop(player)
-		tell(player, "over", if job.stage == "offer" then "Your loss. I'll ask my cousin." else "You're out? Fine. I remember things.")
+		tell(
+			player,
+			"over",
+			if job.stage == "offer" then "Your loss. I'll ask my cousin." else "You're out? Fine. I remember things."
+		)
 		return
 	end
 	if job.kind == "car" then
 		job.stage = "bring"
 		job.ends = os.clock() + job.seconds
-		tell(player, "on", `Find a {Vehicles[job.car :: string].displayName}, lose the police, drive it into {job.to.label}.`, job, job.to)
+		tell(
+			player,
+			"on",
+			`Find a {Vehicles[job.car :: string].displayName}, lose the police, drive it into {job.to.label}.`,
+			job,
+			job.to
+		)
 	else
 		job.stage = "fetch"
 		job.ends = os.clock() + 300
 		mark(player, job, job.from :: Spot, true)
-		tell(player, "on", `It's outside {(job.from :: Spot).label}. The clock starts when you pick it up.`, job, job.from)
+		tell(
+			player,
+			"on",
+			`It's outside {(job.from :: Spot).label}. The clock starts when you pick it up.`,
+			job,
+			job.from
+		)
 	end
 end
 
@@ -240,7 +258,11 @@ local function step(player: Player, now: number)
 	end
 	if now > job.ends then
 		drop(player)
-		tell(player, "over", if job.stage == "offer" then "Too slow. Found somebody else." else "Time's up. The buyer walked.")
+		tell(
+			player,
+			"over",
+			if job.stage == "offer" then "Too slow. Found somebody else." else "Time's up. The buyer walked."
+		)
 		return
 	end
 	if job.kind == "car" and job.stage == "bring" then

@@ -28,7 +28,9 @@ local function fade(gui: ScreenGui)
 	black.Parent = gui
 	player:GetAttributeChangedSignal("RideFade"):Connect(function()
 		local on = player:GetAttribute("RideFade") == true
-		TweenService:Create(black, TweenInfo.new(if on then 0.6 else 1), { BackgroundTransparency = if on then 0 else 1 }):Play()
+		TweenService
+			:Create(black, TweenInfo.new(if on then 0.6 else 1), { BackgroundTransparency = if on then 0 else 1 })
+			:Play()
 	end)
 end
 
@@ -45,7 +47,8 @@ local function pill(gui: ScreenGui, phone: any)
 	b.Visible = false
 	Kit.round(b, 20)
 	Kit.icon(b, Art.apps.call, UDim2.fromOffset(7, 6), 28)
-	local label = Kit.text(b, "", 16, { font = Kit.BOLD, at = UDim2.fromOffset(42, 9), size = UDim2.new(1, -56, 0, 22) })
+	local label =
+		Kit.text(b, "", 16, { font = Kit.BOLD, at = UDim2.fromOffset(42, 9), size = UDim2.new(1, -56, 0, 22) })
 	b.Parent = gui
 	b.Activated:Connect(function()
 		phone.openApp("call")
@@ -82,7 +85,11 @@ local function glow()
 		h.Adornee = if mine then mine:FindFirstChild("Skin") or mine else nil
 		h.Enabled = mine ~= nil and not (seat ~= nil and seat:IsDescendantOf(mine :: Model))
 		for _, thing in Workspace:GetChildren() do
-			if thing.Name == "HustlePackage" and thing:IsA("BasePart") and thing:GetAttribute("For") ~= player.UserId then
+			if
+				thing.Name == "HustlePackage"
+				and thing:IsA("BasePart")
+				and thing:GetAttribute("For") ~= player.UserId
+			then
 				thing:Destroy() -- somebody else's errand, on this screen only
 			end
 		end

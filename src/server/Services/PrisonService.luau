@@ -104,7 +104,13 @@ local function rest(player: Player, part: Instance, seconds: number)
 	rested[player] = list
 end
 
-local function prompt(part: Instance, action: string, object: string, hold: number, run: (Player) -> ()): ProximityPrompt
+local function prompt(
+	part: Instance,
+	action: string,
+	object: string,
+	hold: number,
+	run: (Player) -> ()
+): ProximityPrompt
 	local p = Instance.new("ProximityPrompt")
 	p.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
 	p.ActionText, p.ObjectText, p.HoldDuration = action, object, hold
@@ -171,11 +177,9 @@ local function slide(kind: string, open: boolean)
 				local offset = if open then mover.move else Vector3.zero
 				-- Move is meant in the yard's own directions.
 				local by = (yard :: BasePart).CFrame:VectorToWorldSpace(offset)
-				TweenService:Create(
-					part,
-					TweenInfo.new(MOVE_SECONDS[kind] or 1, Enum.EasingStyle.Quad),
-					{ CFrame = home + by }
-				):Play()
+				TweenService
+					:Create(part, TweenInfo.new(MOVE_SECONDS[kind] or 1, Enum.EasingStyle.Quad), { CFrame = home + by })
+					:Play()
 			end
 		end
 	end
@@ -194,7 +198,9 @@ local function rubble(around: BasePart)
 			* CFrame.new(rng:NextNumber(-4, 4), rng:NextNumber(-3, 5), rng:NextNumber(-4, 4))
 			* CFrame.Angles(rng:NextNumber(0, 6), rng:NextNumber(0, 6), 0)
 		p.Parent = folder
-		p.AssemblyLinearVelocity = ((yard :: BasePart).CFrame:VectorToWorldSpace(Vector3.new(if out.X > 0 then 1 else -1, 0, 0)))
+		p.AssemblyLinearVelocity = (
+			(yard :: BasePart).CFrame:VectorToWorldSpace(Vector3.new(if out.X > 0 then 1 else -1, 0, 0))
+		)
 				* rng:NextNumber(14, 40)
 			+ Vector3.new(rng:NextNumber(-8, 8), rng:NextNumber(4, 22), rng:NextNumber(-8, 8))
 		p.AssemblyAngularVelocity = Vector3.new(rng:NextNumber(-8, 8), rng:NextNumber(-8, 8), rng:NextNumber(-8, 8))
@@ -266,8 +272,11 @@ local function dropRope()
 			local p = Instance.new("Part")
 			p.Anchored, p.CanCollide = true, false
 			p.Size = Vector3.new(0.55, 0.55, (to - from).Magnitude + 0.2)
-			p.CFrame = CFrame.lookAt((from + to) / 2, to, if math.abs((to - from).Unit.Y) > 0.9 then Vector3.xAxis else Vector3.yAxis)
-				* CFrame.Angles(0, 0, i * 0.7)
+			p.CFrame = CFrame.lookAt(
+				(from + to) / 2,
+				to,
+				if math.abs((to - from).Unit.Y) > 0.9 then Vector3.xAxis else Vector3.yAxis
+			) * CFrame.Angles(0, 0, i * 0.7)
 			p.Color = if i % 2 == 0 then Color3.fromRGB(241, 238, 230) else Color3.fromRGB(224, 122, 52)
 			p.Material = Enum.Material.Fabric
 			p.Parent = model
@@ -481,7 +490,8 @@ end
 
 local function spawnOfficer(officer: Officer)
 	officer.building = true
-	local look = { skin = SKINS[math.random(#SKINS)], shirt = Color3.fromRGB(86, 96, 74), pants = Color3.fromRGB(44, 48, 42) }
+	local look =
+		{ skin = SKINS[math.random(#SKINS)], shirt = Color3.fromRGB(86, 96, 74), pants = Color3.fromRGB(44, 48, 42) }
 	local ok, rig = pcall(NpcRig.build, look, "Correctional Officer", "guard")
 	officer.building = false
 	if not ok then

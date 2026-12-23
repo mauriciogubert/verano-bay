@@ -127,7 +127,7 @@ local function dropPiece(rec: CarRec, p: PartRec, zone: string)
 	toss(copy, rec.root.AssemblyLinearVelocity * 0.6 + push * 10 + Vector3.new(0, 12, 0))
 end
 
-local function burstGlass(rec: CarRec, p: PartRec)
+local function burstGlass(rec: CarRec, _p: PartRec)
 	for _ = 1, SHARDS do
 		if debrisAlive >= MAX_DEBRIS then
 			return

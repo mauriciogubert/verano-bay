@@ -131,7 +131,11 @@ function PhoneService:Start()
 		model:GetAttributeChangedSignal("Alarm"):Connect(function()
 			if model:GetAttribute("Alarm") == true and model:IsA("Model") then
 				local at = model:GetPivot().Position
-				radio(`Alarm at {model:GetAttribute("Label") or model.Name}, {Logic.area(at)}. Robbery in progress.`, at, 3)
+				radio(
+					`Alarm at {model:GetAttribute("Label") or model.Name}, {Logic.area(at)}. Robbery in progress.`,
+					at,
+					3
+				)
 			end
 		end)
 	end

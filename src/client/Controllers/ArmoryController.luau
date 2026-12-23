@@ -72,13 +72,9 @@ local function detail(id: string)
 			move(at, `w{slot}`)
 		end)
 	elseif InventoryStore.model[stash] ~= nil then
-		Panel.action(
-			if target then `Carry in slot {target}` else "Pick a slot below",
-			target ~= nil,
-			function()
-				move(stash, `w{target}`)
-			end
-		)
+		Panel.action(if target then `Carry in slot {target}` else "Pick a slot below", target ~= nil, function()
+			move(stash, `w{target}`)
+		end)
 	end
 end
 
@@ -146,20 +142,23 @@ local function fill(tab: string)
 		if n > 0 and (tab == "all" or kindOf(id) == tab) then
 			local at = Inventory.find(InventoryStore.model, id) :: string
 			local carried = Inventory.kindOf(at) == "wheel"
-			table.insert(cards, {
-				id = id,
-				name = Items.list[id].name,
-				note = if n > 1 then `{n} of them` elseif carried then "Carried" else "In the stash",
-				noteColor = if carried then ACCENT else Kit.SOFT,
-				item = id,
-				on = carried,
-				tag = if carried then string.sub(at, 2) else nil,
-				tap = function()
-					chosen = id
-					refusal = nil
-					Panel.refresh()
-				end,
-			} :: Panel.Card)
+			table.insert(
+				cards,
+				{
+					id = id,
+					name = Items.list[id].name,
+					note = if n > 1 then `{n} of them` elseif carried then "Carried" else "In the stash",
+					noteColor = if carried then ACCENT else Kit.SOFT,
+					item = id,
+					on = carried,
+					tag = if carried then string.sub(at, 2) else nil,
+					tap = function()
+						chosen = id
+						refusal = nil
+						Panel.refresh()
+					end,
+				} :: Panel.Card
+			)
 		end
 	end
 	Panel.cards(cards)

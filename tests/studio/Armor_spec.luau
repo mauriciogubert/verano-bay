@@ -19,7 +19,8 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(pools.Chest, 50)
 		end,
 		["repair stops at the caps"] = function()
-			local pools, caps = { Head = 0, Chest = 50, Arms = 5, Legs = 0 }, { Head = 15, Chest = 60, Arms = 20, Legs = 0 }
+			local pools, caps =
+				{ Head = 0, Chest = 50, Arms = 5, Legs = 0 }, { Head = 15, Chest = 60, Arms = 20, Legs = 0 }
 			expect.eq(Armor.isFull(pools, caps), false)
 			Armor.repair(pools, caps, 12)
 			expect.deepEq(pools, { Head = 12, Chest = 60, Arms = 17, Legs = 0 })

@@ -115,7 +115,11 @@ function QteView.build()
 		}, footer)
 	end
 	hintLabel = line(0, 28, Enum.Font.GothamBlack, Kit.WHITE)
-	dots = new("Frame", { Position = UDim2.fromOffset(0, 32), Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1 }, footer)
+	dots = new(
+		"Frame",
+		{ Position = UDim2.fromOffset(0, 32), Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1 },
+		footer
+	)
 	new("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal,
 		HorizontalAlignment = Enum.HorizontalAlignment.Center,
@@ -195,7 +199,12 @@ local function showDots(run: Qte.Run)
 		new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, f)
 	end
 	for i = 1, #run.plan.stages do
-		dot(30, if i < run.stage or run.ok then Kit.GREEN elseif i == run.stage then Kit.GOLD else Kit.GREY, if i > run.stage then 0.5 else 0, i)
+		dot(
+			30,
+			if i < run.stage or run.ok then Kit.GREEN elseif i == run.stage then Kit.GOLD else Kit.GREY,
+			if i > run.stage then 0.5 else 0,
+			i
+		)
 	end
 	dot(8, Kit.GREY, 1, 50)
 	for i = 1, run.plan.lives + 1 do

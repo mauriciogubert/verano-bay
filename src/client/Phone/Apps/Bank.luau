@@ -62,8 +62,18 @@ local function open(page: Frame, phone: any): () -> ()
 		shade.Rotation = 55
 		shade.Color = ColorSequence.new(Color3.fromRGB(24, 160, 104), Color3.fromRGB(10, 70, 74))
 		shade.Parent = card
-		Kit.text(card, "In the account", 14, { font = Kit.BOLD, color = Color3.fromRGB(206, 244, 226), at = UDim2.fromOffset(18, 16) })
-		Kit.text(card, Kit.cash(number("Cash")), 36, { font = Kit.HEAVY, at = UDim2.fromOffset(18, 38), size = UDim2.new(1, -36, 0, 44) })
+		Kit.text(
+			card,
+			"In the account",
+			14,
+			{ font = Kit.BOLD, color = Color3.fromRGB(206, 244, 226), at = UDim2.fromOffset(18, 16) }
+		)
+		Kit.text(
+			card,
+			Kit.cash(number("Cash")),
+			36,
+			{ font = Kit.HEAVY, at = UDim2.fromOffset(18, 38), size = UDim2.new(1, -36, 0, 44) }
+		)
 		Kit.text(card, `{Kit.cash(number("Bag"))} of {Kit.cash(number("BagCap"))} in your bag`, 15, {
 			color = Color3.fromRGB(206, 244, 226),
 			at = UDim2.fromOffset(18, 92),
@@ -75,9 +85,15 @@ local function open(page: Frame, phone: any): () -> ()
 				title = `Open bill: {Kit.cash(number("Owed"))}`,
 				sub = "Takes half of what you make",
 				subColor = Kit.ORANGE,
-				buttons = { { text = "Pay", color = Kit.RED, tap = function()
-					Net.fireServer("BankPayBill")
-				end } },
+				buttons = {
+					{
+						text = "Pay",
+						color = Kit.RED,
+						tap = function()
+							Net.fireServer("BankPayBill")
+						end,
+					},
+				},
 			})
 		end
 		local at, _, away = Marker.nearest("atm", Jobs.here())
@@ -87,10 +103,15 @@ local function open(page: Frame, phone: any): () -> ()
 				iconColor = Color3.fromRGB(130, 220, 130),
 				title = "Nearest cash machine",
 				sub = `{Route.distance(away)}, takes {Kit.cash(Config.bank.atmMost)} at a time`,
-				buttons = { { text = "Go", tap = function()
-					Marker.set(at, "Cash machine")
-					phone.openApp("maps")
-				end } },
+				buttons = {
+					{
+						text = "Go",
+						tap = function()
+							Marker.set(at, "Cash machine")
+							phone.openApp("maps")
+						end,
+					},
+				},
 			})
 		end
 		Kit.heading(list, "Family savings")

@@ -28,9 +28,13 @@ local function open(page: Frame, phone: any): () -> ()
 				title = Line.name,
 				sub = if Line.state == "talking" then "On the phone" else "Ringing",
 				subColor = Kit.GREEN,
-				buttons = { { text = "Open", color = Kit.GREEN, tap = function()
-					phone.openApp("call")
-				end } },
+				buttons = { {
+					text = "Open",
+					color = Kit.GREEN,
+					tap = function()
+						phone.openApp("call")
+					end,
+				} },
 			})
 		end
 		Kit.heading(list, "People")
@@ -71,49 +75,75 @@ local function open(page: Frame, phone: any): () -> ()
 			icon = Art.apps.taxi,
 			title = "Verano Cab",
 			sub = "Anywhere, for money",
-			buttons = { { text = "Call", color = Kit.GREEN, tap = function()
-				phone.openApp("ride", "cab")
-			end } },
+			buttons = { {
+				text = "Call",
+				color = Kit.GREEN,
+				tap = function()
+					phone.openApp("ride", "cab")
+				end,
+			} },
 		})
 		Kit.row(list, {
 			icon = Art.apps.mechanic,
 			title = "Gil, mechanic",
 			sub = "Fixes the car next to you",
-			buttons = { { text = "Call", color = Kit.GREEN, tap = function()
-				Net.fireServer("FixCar")
-				phone.close()
-			end } },
+			buttons = {
+				{
+					text = "Call",
+					color = Kit.GREEN,
+					tap = function()
+						Net.fireServer("FixCar")
+						phone.close()
+					end,
+				},
+			},
 		})
 		Kit.row(list, {
 			icon = Art.apps.handler,
 			title = "Anonymous",
 			sub = "Knows what's open",
-			buttons = { { text = "Call", color = Kit.GREEN, tap = function()
-				local best: any = nil
-				for _, job in Jobs.all() do
-					if job.open and job.state ~= "IN_PROGRESS" then
-						best = job
-						break
-					end
-				end
-				if best then
-					local name = Marker.spell(best.name)
-					Threads.add("moss", `Closest thing to you is {name}, {Route.distance(best.away)}. {best.status}.`, { job = best.id, label = name })
-				else
-					Threads.add("moss", "Everything's shut. Go buy a sandwich.")
-				end
-				phone.openApp("messages", "moss")
-			end } },
+			buttons = {
+				{
+					text = "Call",
+					color = Kit.GREEN,
+					tap = function()
+						local best: any = nil
+						for _, job in Jobs.all() do
+							if job.open and job.state ~= "IN_PROGRESS" then
+								best = job
+								break
+							end
+						end
+						if best then
+							local name = Marker.spell(best.name)
+							Threads.add(
+								"moss",
+								`Closest thing to you is {name}, {Route.distance(best.away)}. {best.status}.`,
+								{ job = best.id, label = name }
+							)
+						else
+							Threads.add("moss", "Everything's shut. Go buy a sandwich.")
+						end
+						phone.openApp("messages", "moss")
+					end,
+				},
+			},
 		})
 		Kit.row(list, {
 			icon = Art.apps.jobs,
 			title = "Rico",
 			sub = "Cars and packages, no questions",
-			buttons = { { text = "Call", color = Kit.GREEN, tap = function()
-				Threads.add("rico", "Got anything for me?", { mine = true })
-				Net.fireServer("HustleAsk")
-				phone.openApp("messages", "rico")
-			end } },
+			buttons = {
+				{
+					text = "Call",
+					color = Kit.GREEN,
+					tap = function()
+						Threads.add("rico", "Got anything for me?", { mine = true })
+						Net.fireServer("HustleAsk")
+						phone.openApp("messages", "rico")
+					end,
+				},
+			},
 		})
 	end
 	fill()

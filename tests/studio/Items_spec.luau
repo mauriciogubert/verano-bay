@@ -10,7 +10,8 @@ return function(Shared: Instance): { [string]: () -> () }
 	local Bag = load(S.Config.Bag)
 	local Art = load(S.Config.Art)
 	local Assets = (game:GetService("ReplicatedStorage") :: any).Assets
-	local SLOTS = { head = true, face = true, chest = true, arms = true, legs = true, hands = true, feet = true, back = true }
+	local SLOTS =
+		{ head = true, face = true, chest = true, arms = true, legs = true, hands = true, feet = true, back = true }
 
 	return {
 		["every item is complete and has art"] = function()
@@ -18,7 +19,9 @@ return function(Shared: Instance): { [string]: () -> () }
 				expect.eq(def.id, id, "id")
 				assert(#def.name > 0 and #def.lines > 0, `{id} text`)
 				assert(
-					Art.items[def.icon] ~= nil or Assets.Weapons:FindFirstChild(id) ~= nil or Assets.Gear:FindFirstChild(id) ~= nil,
+					Art.items[def.icon] ~= nil
+						or Assets.Weapons:FindFirstChild(id) ~= nil
+						or Assets.Gear:FindFirstChild(id) ~= nil,
 					`{id} has no picture`
 				)
 				assert(Items.rarity[def.rarity] ~= nil, `{id} rarity`)

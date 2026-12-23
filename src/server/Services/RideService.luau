@@ -206,8 +206,7 @@ local function driver(trip: Trip, toStop: boolean): VehicleService.AIInput
 		local reach = math.max(flat(at).Magnitude, 1)
 		local spec = chassis.spec
 		local wheel = math.deg(math.atan(2 * spec.wheelbase * math.sin(alpha) / reach))
-		local steer =
-			math.clamp(wheel / math.max(VehicleMath.steerAngle(1, v, spec.maxSteer, spec.topSpeed), 1), -1, 1)
+		local steer = math.clamp(wheel / math.max(VehicleMath.steerAngle(1, v, spec.maxSteer, spec.topSpeed), 1), -1, 1)
 		local want = CRUISE * math.clamp(1.15 - math.abs(alpha) * 1.6, 0.25, 1)
 		if toStop then
 			want = math.min(want, math.sqrt(2 * 16 * math.max(left - 2, 0)))
@@ -546,7 +545,10 @@ local function stepOut(job: Job)
 		local at = root.CFrame * Vector3.new(-spec.size.X / 2 - 2.6, 0, 0)
 		local floor = Workspace:Raycast(at + Vector3.new(0, 4, 0), Vector3.new(0, -14, 0))
 		local y = if floor then floor.Position.Y else at.Y - 2
-		NpcRig.unseat(rig, CFrame.lookAt(Vector3.new(at.X, y + 3, at.Z), Vector3.new(at.X, y + 3, at.Z) - root.CFrame.LookVector))
+		NpcRig.unseat(
+			rig,
+			CFrame.lookAt(Vector3.new(at.X, y + 3, at.Z), Vector3.new(at.X, y + 3, at.Z) - root.CFrame.LookVector)
+		)
 		rig.Name = "Passerby"
 		local on = Vector3.new(at.X, y, at.Z) - root.CFrame.LookVector * 45
 		PedestrianService:Walk(rig, { on }, 20, function()

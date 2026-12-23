@@ -24,8 +24,20 @@ Look.NAMES = {
 } :: { [string]: string }
 Look.BARBER = { Hair = true, Beard = true, Face = true } :: { [string]: boolean }
 Look.SKINS = {
-	"#fff0e0", "#ffe0c4", "#f8d3ae", "#f3c9a0", "#e0ac7c", "#d49a6a", "#c68c5f",
-	"#b07a50", "#a06c44", "#8c5c3a", "#7d5233", "#6b4429", "#5c3c28", "#432b1d",
+	"#fff0e0",
+	"#ffe0c4",
+	"#f8d3ae",
+	"#f3c9a0",
+	"#e0ac7c",
+	"#d49a6a",
+	"#c68c5f",
+	"#b07a50",
+	"#a06c44",
+	"#8c5c3a",
+	"#7d5233",
+	"#6b4429",
+	"#5c3c28",
+	"#432b1d",
 }
 Look.PRICE = 250
 Look.CUSTOM_PRICE = 1000

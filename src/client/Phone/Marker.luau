@@ -14,9 +14,11 @@ end
 
 -- "FIRST VERANO BANK" -> "First Verano Bank"
 function Marker.spell(name: string): string
-	return (string.gsub(string.lower(name), "(%a)([%a']*)", function(a: string, b: string)
-		return string.upper(a) .. b
-	end))
+	return (
+		string.gsub(string.lower(name), "(%a)([%a']*)", function(a: string, b: string)
+			return string.upper(a) .. b
+		end)
+	)
 end
 
 -- The nearest map blip of a kind.

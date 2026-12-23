@@ -104,7 +104,15 @@ Items.list = {
 
 -- Worn gear. Models: ServerStorage.Tools.Kit_Gear -> Assets.Gear.<id>.
 Items.gear = {} :: { string } -- shop order
-local function wear(id: string, slot: string, name: string, price: number, rarity: string, effect: Effect, line: string?)
+local function wear(
+	id: string,
+	slot: string,
+	name: string,
+	price: number,
+	rarity: string,
+	effect: Effect,
+	line: string?
+)
 	local lines = {}
 	for _, region in { "Head", "Chest", "Arms", "Legs" } do
 		local n = effect.guards and effect.guards[region]
@@ -136,7 +144,15 @@ wear("helmet8", "head", "Race Helmet", 2200, "uncommon", { guards = { Head = 28 
 wear("helmet5", "head", "Riot Helmet", 4500, "rare", { guards = { Head = 40 } })
 wear("helmet2", "head", "Combat Helmet", 6500, "rare", { guards = { Head = 45 } })
 wear("helmet6", "head", "Night Ops Helmet", 12000, "epic", { guards = { Head = 50 }, quiet = 0.1 }, "10% quieter")
-wear("helmet7", "head", "Juggernaut Helmet", 40000, "legendary", { guards = { Head = 80 }, speed = 0.97 }, "3% slower. Hides your face")
+wear(
+	"helmet7",
+	"head",
+	"Juggernaut Helmet",
+	40000,
+	"legendary",
+	{ guards = { Head = 80 }, speed = 0.97 },
+	"3% slower. Hides your face"
+)
 wear("vest3", "chest", "Stab Vest", 900, "common", { guards = { Chest = 25 } })
 wear("vest1", "chest", "Light Vest", 1800, "common", { guards = { Chest = 35 } })
 wear("vest5", "chest", "Tactical Rig", 4500, "uncommon", { guards = { Chest = 50 }, reload = 0.95 }, "Reload 5% faster")
@@ -145,7 +161,15 @@ wear("vest9", "chest", "Woodland Carrier", 8000, "rare", { guards = { Chest = 60
 wear("vest2", "chest", "Heavy Vest", 12000, "epic", { guards = { Chest = 80 }, speed = 0.98 }, "2% slower")
 wear("vest6", "chest", "Riot Suit", 16000, "epic", { guards = { Chest = 90, Arms = 20 }, speed = 0.96 }, "4% slower")
 wear("vest8", "chest", "Gold Carrier", 50000, "legendary", { guards = { Chest = 80 } })
-wear("vest7", "chest", "Bomb Suit", 60000, "legendary", { guards = { Chest = 140, Arms = 60 }, speed = 0.85 }, "15% slower")
+wear(
+	"vest7",
+	"chest",
+	"Bomb Suit",
+	60000,
+	"legendary",
+	{ guards = { Chest = 140, Arms = 60 }, speed = 0.85 },
+	"15% slower"
+)
 wear("arms1", "arms", "Elbow Pads", 500, "common", { guards = { Arms = 15 } })
 wear("arms2", "arms", "Arm Guards", 2000, "uncommon", { guards = { Arms = 30 } })
 wear("arms3", "arms", "Plated Sleeves", 6500, "rare", { guards = { Arms = 50 } })
@@ -158,13 +182,61 @@ wear("gloves3", "hands", "Knuckle Gloves", 6000, "rare", { reload = 0.84 }, "Rel
 wear("shoes1", "feet", "Running Shoes", 1500, "uncommon", { speed = 1.04 }, "4% faster")
 wear("shoes2", "feet", "Soft Boots", 2500, "rare", { quiet = 0.25 }, "25% quieter: guards notice you later")
 wear("shoes3", "feet", "Combat Boots", 3000, "rare", { speed = 1.02, quiet = 0.1 }, "2% faster, 10% quieter")
-wear("mask6", "face", "Red Bandana", 300, "common", { qteForgive = 1 }, "Hides your face. 1 extra mistake on heist jobs")
-wear("mask7", "face", "Black Bandana", 300, "common", { qteForgive = 1 }, "Hides your face. 1 extra mistake on heist jobs")
-wear("mask10", "face", "Ski Goggles", 700, "common", { qteForgive = 1 }, "Hides your face. 1 extra mistake on heist jobs")
+wear(
+	"mask6",
+	"face",
+	"Red Bandana",
+	300,
+	"common",
+	{ qteForgive = 1 },
+	"Hides your face. 1 extra mistake on heist jobs"
+)
+wear(
+	"mask7",
+	"face",
+	"Black Bandana",
+	300,
+	"common",
+	{ qteForgive = 1 },
+	"Hides your face. 1 extra mistake on heist jobs"
+)
+wear(
+	"mask10",
+	"face",
+	"Ski Goggles",
+	700,
+	"common",
+	{ qteForgive = 1 },
+	"Hides your face. 1 extra mistake on heist jobs"
+)
 wear("mask1", "face", "Balaclava", 800, "common", { qteForgive = 1 }, "Hides your face. 1 extra mistake on heist jobs")
-wear("mask8", "face", "Pig Mask", 2000, "uncommon", { qteForgive = 1 }, "Hides your face. 1 extra mistake on heist jobs")
-wear("mask3", "face", "Skull Mask", 2500, "uncommon", { qteForgive = 1 }, "Hides your face. 1 extra mistake on heist jobs")
-wear("mask4", "face", "Hockey Mask", 3500, "rare", { qteForgive = 2 }, "Hides your face. 2 extra mistakes on heist jobs")
+wear(
+	"mask8",
+	"face",
+	"Pig Mask",
+	2000,
+	"uncommon",
+	{ qteForgive = 1 },
+	"Hides your face. 1 extra mistake on heist jobs"
+)
+wear(
+	"mask3",
+	"face",
+	"Skull Mask",
+	2500,
+	"uncommon",
+	{ qteForgive = 1 },
+	"Hides your face. 1 extra mistake on heist jobs"
+)
+wear(
+	"mask4",
+	"face",
+	"Hockey Mask",
+	3500,
+	"rare",
+	{ qteForgive = 2 },
+	"Hides your face. 2 extra mistakes on heist jobs"
+)
 wear("mask5", "face", "Gas Mask", 4000, "rare", { qteForgive = 2 }, "Hides your face. 2 extra mistakes on heist jobs")
 wear("mask2", "face", "Fox Mask", 5000, "epic", { qteForgive = 2 }, "Hides your face. 2 extra mistakes on heist jobs")
 wear("mask9", "face", "Robot Mask", 6000, "epic", { qteForgive = 2 }, "Hides your face. 2 extra mistakes on heist jobs")

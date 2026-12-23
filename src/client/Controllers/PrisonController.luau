@@ -60,7 +60,8 @@ local function frame()
 	local on = (camera.CFrame.Position - yard.Position).Magnitude < RANGE and Prison.night(Prison.clock(t))
 	for _, lamp in lamps do
 		if on and lamp.head.Parent then
-			local at = yard.CFrame * (Prison.spot(lamp.head:GetAttribute("Index") :: number, t) + Vector3.new(0, 0.2, 0))
+			local at = yard.CFrame
+				* (Prison.spot(lamp.head:GetAttribute("Index") :: number, t) + Vector3.new(0, 0.2, 0))
 			lamp.pool.CFrame = CFrame.new(at) * CFrame.Angles(0, 0, math.pi / 2)
 			lamp.head.CFrame = CFrame.lookAt(lamp.head.Position, at) * CFrame.Angles(0, math.pi, 0)
 			local lens = lamp.head:FindFirstChild("Lens")

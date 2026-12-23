@@ -64,15 +64,12 @@ local function publish(player: Player)
 	local list = {}
 	for guid, car in data.ownedCars do
 		local mods = CarMods.clean(car.mods)
-		table.insert(
-			list,
-			{
-				guid = guid,
-				modelId = car.modelId,
-				paint = if mods.paint ~= "Stock" then mods.paint else nil,
-				impound = if car.impound then true else nil,
-			}
-		)
+		table.insert(list, {
+			guid = guid,
+			modelId = car.modelId,
+			paint = if mods.paint ~= "Stock" then mods.paint else nil,
+			impound = if car.impound then true else nil,
+		})
 	end
 	table.sort(list, function(a, b)
 		return a.modelId < b.modelId

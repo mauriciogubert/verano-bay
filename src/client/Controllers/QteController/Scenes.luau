@@ -56,7 +56,16 @@ local function crack(s: Kit.Scene, parent: Instance, x: number, y: number, reach
 			local len = reach * (0.18 + math.random() * 0.26)
 			a += (math.random() - 0.5) * 0.9
 			local nx, ny = px + math.cos(a) * len, py + math.sin(a) * len
-			Kit.box(s, (px + nx) / 2, (py + ny) / 2, len + 2, 1.5 + math.random() * 2, WHITE, nil, { parent = parent, rot = math.deg(a), clear = 0.15, z = 4 })
+			Kit.box(
+				s,
+				(px + nx) / 2,
+				(py + ny) / 2,
+				len + 2,
+				1.5 + math.random() * 2,
+				WHITE,
+				nil,
+				{ parent = parent, rot = math.deg(a), clear = 0.15, z = 4 }
+			)
 			px, py = nx, ny
 		end
 	end
@@ -68,7 +77,16 @@ local function pane(s: Kit.Scene, x: number, y: number, w: number, h: number): F
 	glass.ClipsDescendants = true
 	Kit.shade(glass, Color3.fromRGB(225, 246, 255), Color3.fromRGB(110, 160, 190), 55)
 	for i, band in { { 0.24, 60 }, { 0.36, 18 }, { 0.78, 34 } } do
-		Kit.box(s, w * band[1], h / 2, band[2], h * 1.6, WHITE, nil, { parent = glass, rot = 24, clear = 0.8 + i * 0.02 })
+		Kit.box(
+			s,
+			w * band[1],
+			h / 2,
+			band[2],
+			h * 1.6,
+			WHITE,
+			nil,
+			{ parent = glass, rot = 24, clear = 0.8 + i * 0.02 }
+		)
 	end
 	return glass
 end
@@ -90,7 +108,17 @@ function Scenes.bar(s, stage)
 		-- The device: a wall of noise with one clean stretch in it.
 		Kit.image(s, "hacker", 500, 280, 800, { z = 2 })
 		left, width, y = 276, 448, 256
-		Kit.words(s, 500, 142, 440, 26, (theme.screen or "SIGNAL") .. "  //  LOCK ON", 18, GREEN, { font = Enum.Font.Code, z = 4 })
+		Kit.words(
+			s,
+			500,
+			142,
+			440,
+			26,
+			(theme.screen or "SIGNAL") .. "  //  LOCK ON",
+			18,
+			GREEN,
+			{ font = Enum.Font.Code, z = 4 }
+		)
 		band = Kit.box(s, left, y, 60, 190, GOLD, 4, { z = 3, clear = 0.72 })
 		local rng = Random.new(s.pick + 7)
 		for i = 1, 44 do
@@ -177,7 +205,11 @@ function Scenes.bar(s, stage)
 						Kit.spark(s, x - 20, propY, 26, CYAN, 560)
 						if index >= #stage.list then
 							task.delay(0.16, function()
-								Kit.tween(glass, 0.35, { BackgroundTransparency = 1, Position = glass.Position + at(0, 60) })
+								Kit.tween(
+									glass,
+									0.35,
+									{ BackgroundTransparency = 1, Position = glass.Position + at(0, 60) }
+								)
 								Kit.spark(s, 500, 200, 40, CYAN, 700)
 							end)
 						end
@@ -185,7 +217,12 @@ function Scenes.bar(s, stage)
 				elseif entry.what == "miss" then
 					Kit.tween(prop, 0.1, { Rotation = 26 })
 				else
-					Kit.tween(prop, 0.12, { Position = at(x, y - 70), Rotation = 0, Size = at(propSize * 1.12, prop.Size.Y.Offset * 1.12) }, Enum.EasingStyle.Back)
+					Kit.tween(
+						prop,
+						0.12,
+						{ Position = at(x, y - 70), Rotation = 0, Size = at(propSize * 1.12, prop.Size.Y.Offset * 1.12) },
+						Enum.EasingStyle.Back
+					)
 				end
 			end
 		end,
@@ -216,7 +253,8 @@ function Scenes.pins(s, stage)
 		Kit.image(s, "chamber", x, 222, 80, { z = 2, h = 262 })
 		local well = Kit.box(s, x, 222, 56, 236, INK, nil, { z = 3, clear = 1 })
 		well.ClipsDescendants = true
-		local band = Kit.box(s, 28, yOf(mark.c) - 104, 58, 214 * mark.good * 2 / mark.sweep, GOLD, nil, { parent = well, z = 1 })
+		local band =
+			Kit.box(s, 28, yOf(mark.c) - 104, 58, 214 * mark.good * 2 / mark.sweep, GOLD, nil, { parent = well, z = 1 })
 		local spring = Kit.image(s, "spring", 28, 40, 34, { parent = well, z = 2, h = 60 })
 		local high = Kit.image(s, "pin_high", 28, 100, 40, { parent = well, z = 3, h = 48 })
 		local low = Kit.image(s, "pin_low", x, 300, 40, { z = 4, h = 92 })
@@ -234,7 +272,10 @@ function Scenes.pins(s, stage)
 			local live = if st then st.i else 1
 			for i, pin in pins do
 				local mark = stage.list[i]
-				local k = if i < live then mark.c elseif i == live and st then Qte.sweepAt(mark.sweep, t - st.from) else 0.05
+				local k = if i < live
+					then mark.c
+					elseif i == live and st then Qte.sweepAt(mark.sweep, t - st.from)
+					else 0.05
 				local y = yOf(k)
 				pin.low.Position = at(pin.x, y + 46)
 				pin.high.Position = at(28, y - 104 - 24)
@@ -302,7 +343,16 @@ function Scenes.rings(s, stage)
 			ZIndex = 20 - i,
 		}, s.root)
 		Kit.glow(s, 200, 200, 280, Color3.new(), { parent = holder, clear = 0.15 })
-		local disc = Kit.box(s, 200, 200, target, target, Color3.fromRGB(34, 38, 48), target / 2, { parent = holder, clear = 0.12 })
+		local disc = Kit.box(
+			s,
+			200,
+			200,
+			target,
+			target,
+			Color3.fromRGB(34, 38, 48),
+			target / 2,
+			{ parent = holder, clear = 0.12 }
+		)
 		Kit.shade(disc, Color3.fromRGB(255, 255, 255), Color3.fromRGB(130, 130, 150))
 		local shine = Kit.glow(s, 200, 200, target * 1.5, GOLD, { parent = holder, clear = 0.6, z = 2 })
 		local item = Kit.image(s, loot(s, i), 200, 200, target * 0.86, { parent = holder, z = 3 })
@@ -312,7 +362,17 @@ function Scenes.rings(s, stage)
 		if Kit.touching() then
 			Kit.button(s, holder, at(200, 200), at(230, 230), ring.key, 9)
 		end
-		views[i] = { x = x, y = y, holder = holder, closing = closing, band = band, key = key, item = item, shine = shine, done = nil :: number? }
+		views[i] = {
+			x = x,
+			y = y,
+			holder = holder,
+			closing = closing,
+			band = band,
+			key = key,
+			item = item,
+			shine = shine,
+			done = nil :: number?,
+		}
 	end
 	return {
 		draw = function(run, st, t)
@@ -325,7 +385,8 @@ function Scenes.rings(s, stage)
 				end
 				local live = st ~= nil and st.i == i
 				local k = (ring.due - now) / Qte.RING_APPROACH
-				view.holder.GroupTransparency = 1 - math.clamp((now - ring.show + 0.14) / 0.2, 0, 1) * (if live then 1 else 0.55)
+				view.holder.GroupTransparency = 1
+					- math.clamp((now - ring.show + 0.14) / 0.2, 0, 1) * (if live then 1 else 0.55)
 				local size = (target + 14) * (1 + 1.45 * math.clamp(k, -0.2, 1))
 				view.closing.Size = at(size, size)
 				view.closing.ImageColor3 = WHITE:Lerp(GOLD, math.clamp(1 - k * 1.6, 0, 1))
@@ -403,7 +464,14 @@ function Scenes.mash(s, stage)
 				seen = n
 				kick = 1
 				key.pop()
-				Kit.spark(s, x + math.random(-90, 90), y + math.random(-60, 90), 7, if move == "push" then AMBER else GOLD, 340)
+				Kit.spark(
+					s,
+					x + math.random(-90, 90),
+					y + math.random(-60, 90),
+					7,
+					if move == "push" then AMBER else GOLD,
+					340
+				)
 			end
 			kick *= 0.82
 			for i, tickMark in ring do
@@ -462,10 +530,30 @@ function Scenes.combo(s, stage)
 	screen.ClipsDescendants = true
 	Kit.shade(screen, Color3.fromRGB(190, 255, 220), Color3.fromRGB(80, 160, 130))
 	local dim = Color3.fromRGB(64, 190, 120)
-	local title = Kit.words(s, 278, 24, 520, 24, "> " .. (s.theme.screen or "ACCESS CONTROL") .. " : BYPASS", 20, GREEN, { parent = screen, font = Enum.Font.Code, align = Enum.TextXAlignment.Left })
+	local title = Kit.words(
+		s,
+		278,
+		24,
+		520,
+		24,
+		"> " .. (s.theme.screen or "ACCESS CONTROL") .. " : BYPASS",
+		20,
+		GREEN,
+		{ parent = screen, font = Enum.Font.Code, align = Enum.TextXAlignment.Left }
+	)
 	local lines = {}
 	for i = 1, 3 do
-		lines[i] = Kit.words(s, 278, 40 + i * 19, 520, 18, "", 15, dim, { parent = screen, font = Enum.Font.Code, align = Enum.TextXAlignment.Left, clear = 0.35 })
+		lines[i] = Kit.words(
+			s,
+			278,
+			40 + i * 19,
+			520,
+			18,
+			"",
+			15,
+			dim,
+			{ parent = screen, font = Enum.Font.Code, align = Enum.TextXAlignment.Left, clear = 0.35 }
+		)
 	end
 	local cells = {}
 	local gap = math.min(78, 520 / n)
@@ -473,9 +561,20 @@ function Scenes.combo(s, stage)
 		local x = 278 + (i - (n + 1) / 2) * gap
 		local cell = Kit.box(s, x, 178, gap - 10, 82, Color3.fromRGB(10, 44, 30), 8, { parent = screen, z = 2 })
 		local edge = Kit.new("UIStroke", { Color = dim, Thickness = 2 }, cell)
-		local arrow = Kit.words(s, 0, 0, gap, 44, Kit.arrows[key], 40, dim, { parent = cell, font = Enum.Font.GothamBold })
+		local arrow =
+			Kit.words(s, 0, 0, gap, 44, Kit.arrows[key], 40, dim, { parent = cell, font = Enum.Font.GothamBold })
 		arrow.Position = UDim2.new(0.5, 0, 0.5, -14)
-		local letter = Kit.words(s, 0, 0, gap, 24, if Kit.touching() then "" else key, 22, dim, { parent = cell, font = Enum.Font.Code })
+		local letter = Kit.words(
+			s,
+			0,
+			0,
+			gap,
+			24,
+			if Kit.touching() then "" else key,
+			22,
+			dim,
+			{ parent = cell, font = Enum.Font.Code }
+		)
 		letter.Position = UDim2.new(0.5, 0, 0.5, 24)
 		cells[i] = { x = 222 + x, cell = cell, edge = edge, arrow = arrow, letter = letter }
 	end
@@ -499,13 +598,19 @@ function Scenes.combo(s, stage)
 				local color = if i < live then GREEN elseif i > live then dim elseif t < wrong then RED else GOLD
 				c.edge.Color, c.arrow.TextColor3, c.letter.TextColor3 = color, color, color
 				c.edge.Thickness = if i == live then 4 else 2
-				c.cell.BackgroundColor3 = if i < live then Color3.fromRGB(22, 96, 56) elseif i == live then Color3.fromRGB(56, 46, 14) else Color3.fromRGB(10, 44, 30)
+				c.cell.BackgroundColor3 = if i < live
+					then Color3.fromRGB(22, 96, 56)
+					elseif i == live then Color3.fromRGB(56, 46, 14)
+					else Color3.fromRGB(10, 44, 30)
 				local up = if i == live then math.sin(t * 10) * 3 else 0
 				c.cell.Position = at(c.x - 222, 178 + up)
 			end
 			fill.Size = at(math.max(2, 500 * (live - 1) / n), 14)
 			fill.Position = at(28 + fill.Size.X.Offset / 2, 284)
-			percent.Text = if open then "ACCESS GRANTED" elseif t < wrong then "KEY REJECTED" else `CODE {live - 1} OF {n}`
+			percent.Text = if open
+				then "ACCESS GRANTED"
+				elseif t < wrong then "KEY REJECTED"
+				else `CODE {live - 1} OF {n}`
 			percent.TextColor3 = if t < wrong then RED else GREEN
 			title.TextColor3 = percent.TextColor3
 			scan.Position = at(278, (t * 130) % 350 - 14)
@@ -514,7 +619,13 @@ function Scenes.combo(s, stage)
 				for i = 1, 2 do
 					lines[i].Text = lines[i + 1].Text
 				end
-				lines[3].Text = string.format("%04X  %08X %08X  %s", math.random(0, 65535), math.random(0, 2 ^ 31), math.random(0, 2 ^ 31), if math.random() < 0.3 then "OK" else "..")
+				lines[3].Text = string.format(
+					"%04X  %08X %08X  %s",
+					math.random(0, 65535),
+					math.random(0, 2 ^ 31),
+					math.random(0, 2 ^ 31),
+					if math.random() < 0.3 then "OK" else ".."
+				)
 			end
 			tick(run, stage, t)
 		end,
@@ -624,9 +735,14 @@ function Scenes.wires(s, stage)
 				lay(w, t)
 				for k = 1, PARTS do
 					w.glows[k].BackgroundTransparency = if on then 0.35 else 1
-					w.parts[k].BackgroundColor3 = if watch and not on then WIRES[i]:Lerp(INK, 0.45) elseif on then WIRES[i]:Lerp(WHITE, 0.35) else WIRES[i]
+					w.parts[k].BackgroundColor3 = if watch and not on
+						then WIRES[i]:Lerp(INK, 0.45)
+						elseif on then WIRES[i]:Lerp(WHITE, 0.35)
+						else WIRES[i]
 				end
-				w.key.set(if w.cut then GREEN elseif on then GOLD elseif t < wrong then RED elseif watch then GREY else WHITE)
+				w.key.set(
+					if w.cut then GREEN elseif on then GOLD elseif t < wrong then RED elseif watch then GREY else WHITE
+				)
 				w.key.down(w.cut ~= nil or on)
 			end
 			if t > busy then
@@ -755,7 +871,14 @@ function Scenes.heat(s, stage)
 	end
 	local hole = Kit.box(s, 0, 200, 10, 26, AMBER, 6, { parent = plate, z = 3 })
 	local heat = Kit.glow(s, 776, 250, 260, AMBER, { z = 5, clear = 1 })
-	local tool = Kit.image(s, if torch then "torch" else "drill", 560, 300, if torch then 440 else 420, { z = if torch then 6 else 3 })
+	local tool = Kit.image(
+		s,
+		if torch then "torch" else "drill",
+		560,
+		300,
+		if torch then 440 else 420,
+		{ z = if torch then 6 else 3 }
+	)
 	local flame = Kit.glow(s, 776, 250, 90, CYAN, { z = 7, clear = 1 })
 	-- The gauge.
 	local gx, gy = 200, 236
@@ -763,7 +886,10 @@ function Scenes.heat(s, stage)
 	local arc = Kit.arc(s, gx, gy, 134, 60, -120, 120, 14, 6, GREY, { z = 2 })
 	for i, f in arc do
 		local k = (i - 1) / (#arc - 1)
-		f.BackgroundColor3 = if k >= stage.red then RED elseif k >= stage.low then GREEN else Color3.fromRGB(170, 176, 186)
+		f.BackgroundColor3 = if k >= stage.red
+			then RED
+			elseif k >= stage.low then GREEN
+			else Color3.fromRGB(170, 176, 186)
 	end
 	local needle = Kit.image(s, "needle", gx, gy, 38, { z = 3, h = 254 })
 	local lamp = Kit.box(s, gx, gy + 92, 22, 22, GREY, 11, { z = 3 })
@@ -782,7 +908,9 @@ function Scenes.heat(s, stage)
 			needle.Rotation = -120 + 240 * temp + (if held then (math.random() - 0.5) * 3 else 0)
 			lamp.BackgroundColor3 = if stuck or temp > stage.top then RED elseif temp >= stage.low then GREEN else GREY
 			progress(done, if stuck then RED else GOLD)
-			depth.Text = if stuck then (if torch then "TOO HOT" else "BIT JAMMED") else `{math.floor(done * 100)}% THROUGH`
+			depth.Text = if stuck
+				then (if torch then "TOO HOT" else "BIT JAMMED")
+				else `{math.floor(done * 100)}% THROUGH`
 			depth.TextColor3 = if stuck then RED else WHITE
 			tick(run, stage, t)
 			key.set(if stuck then RED elseif temp > stage.top then WHITE else GOLD)

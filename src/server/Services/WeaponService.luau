@@ -689,7 +689,14 @@ local function launchRocket(player: Player, def: Config.WeaponDef, origin: Vecto
 	task.delay(seconds, function()
 		local module = script.Parent:FindFirstChild("BlastService")
 		if module and player.Parent ~= nil then
-			(require :: any)(module):Explode(finish - dir * 0.8, rocket.radius, def.damage, player, nil, rocket.carShare)
+			(require :: any)(module):Explode(
+				finish - dir * 0.8,
+				rocket.radius,
+				def.damage,
+				player,
+				nil,
+				rocket.carShare
+			)
 		end
 	end)
 end
@@ -882,7 +889,11 @@ local function explode(player: Player, def: Config.WeaponDef, pos: Vector3)
 		end
 	end
 	for car, part in cars do
-		local damage = Grenade.damageAt(def.damage * ((g :: any).carShare or 1), math.min((part.Position - pos).Magnitude, g.radius), g.radius)
+		local damage = Grenade.damageAt(
+			def.damage * ((g :: any).carShare or 1),
+			math.min((part.Position - pos).Magnitude, g.radius),
+			g.radius
+		)
 		if damage > 0 and exposed(pos, car, part.Position, sight) then
 			local away = part.Position - pos
 			local dir = if away.Magnitude > 0.01 then away.Unit else Vector3.new(0, 1, 0)

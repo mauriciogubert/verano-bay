@@ -20,7 +20,19 @@ local player = Players.LocalPlayer
 local CENTRE = Enum.TextXAlignment.Center
 local ICONS = { cab = "taxi", hitch = "ride", black = "handler" }
 -- What people ask for, by map blip.
-local PLACES = { "hospital", "dealer", "casino", "bank", "jewelry", "airport", "mods", "gunshop", "clothes", "barber", "safehouse" }
+local PLACES = {
+	"hospital",
+	"dealer",
+	"casino",
+	"bank",
+	"jewelry",
+	"airport",
+	"mods",
+	"gunshop",
+	"clothes",
+	"barber",
+	"safehouse",
+}
 
 type State = { state: string, kind: string?, tier: string?, model: Model?, why: string? }
 local now: State = { state = "idle" }

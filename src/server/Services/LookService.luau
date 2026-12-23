@@ -139,7 +139,8 @@ local function resolve(id: number): (Instance?, string?)
 					end
 				end
 				piece.Name = "Piece"
-				piece.Anchored, piece.CanCollide, piece.CanQuery, piece.CanTouch, piece.Massless = false, false, false, false, true
+				piece.Anchored, piece.CanCollide, piece.CanQuery, piece.CanTouch, piece.Massless =
+					false, false, false, false, true
 				piece:SetAttribute("Limb", if scale == Vector3.one then (limb :: BasePart).Name else "Head")
 				piece:SetAttribute("At", at)
 				piece.Parent = made

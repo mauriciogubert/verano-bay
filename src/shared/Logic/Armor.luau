@@ -17,7 +17,8 @@ local REGION = {
 } :: { [string]: string }
 
 -- The player attribute that carries a region's pool, and its capacity.
-Armor.ATTRIBUTE = { Head = "ArmorHead", Chest = "Armor", Arms = "ArmorArms", Legs = "ArmorLegs" } :: { [string]: string }
+Armor.ATTRIBUTE =
+	{ Head = "ArmorHead", Chest = "Armor", Arms = "ArmorArms", Legs = "ArmorLegs" } :: { [string]: string }
 Armor.CAP_ATTRIBUTE =
 	{ Head = "ArmorHeadCap", Chest = "ArmorCap", Arms = "ArmorArmsCap", Legs = "ArmorLegsCap" } :: { [string]: string }
 

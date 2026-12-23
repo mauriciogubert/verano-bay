@@ -50,7 +50,7 @@ return function(Shared: any)
 		end,
 		["the tow plan is three a day"] = function()
 			local tow = { plan = true }
-			for i = 1, 3 do
+			for _ = 1, 3 do
 				expect.eq(Phone.towPrice(50000, false, tow, 7), 0)
 				Phone.useFree(tow, 7)
 			end

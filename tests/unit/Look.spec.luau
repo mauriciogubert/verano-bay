@@ -87,7 +87,10 @@ local function makeTests(): { [string]: () -> () }
 			expect.eq(Heat.recognised(known, now("a", false, other)), false, "they look at the car")
 			expect.eq(Heat.recognised({ face = false }, now("a", false, nil)), true, "nothing known yet")
 			expect.eq(Heat.lostFactor(known, now("a", false, car)), 1)
-			expect.eq(Heat.lostFactor(known, now("b", true, other)) > Heat.lostFactor(known, now("b", false, car)), true)
+			expect.eq(
+				Heat.lostFactor(known, now("b", true, other)) > Heat.lostFactor(known, now("b", false, car)),
+				true
+			)
 		end,
 	}
 end

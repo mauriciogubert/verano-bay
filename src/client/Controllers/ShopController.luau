@@ -77,14 +77,9 @@ local function gunDetail(id: string)
 	for i = #packs, 1, -1 do
 		local count = packs[i]
 		local cost = count * (if restock then restock.price else Config.ammoPrice)
-		Panel.action(
-			`+{count} {if restock then "more" else "rounds"}   {Kit.cash(cost)}`,
-			cash() >= cost,
-			function()
-				Net.fireServer("BuyAmmo", id, count)
-			end,
-			true
-		)
+		Panel.action(`+{count} {if restock then "more" else "rounds"}   {Kit.cash(cost)}`, cash() >= cost, function()
+			Net.fireServer("BuyAmmo", id, count)
+		end, true)
 	end
 	local tool = InventoryStore.tool(id)
 	local total = tool and tool:GetAttribute("Total")

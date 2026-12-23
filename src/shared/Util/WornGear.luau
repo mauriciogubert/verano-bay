@@ -19,8 +19,7 @@ local LIMBS: { [string]: { string } } = {
 -- What a piece hides, by the item id without its number; WHOLE: it closes over the whole head.
 local HEAD = { Enum.AccessoryType.Hat, Enum.AccessoryType.Hair }
 local FACE = { Enum.AccessoryType.Face, Enum.AccessoryType.Eyebrow, Enum.AccessoryType.Eyelash }
-local WHOLE: { [string]: boolean } =
-	{ mask1 = true, mask9 = true, helmet3 = true, helmet7 = true, helmet8 = true }
+local WHOLE: { [string]: boolean } = { mask1 = true, mask9 = true, helmet3 = true, helmet7 = true, helmet8 = true }
 
 local function hides(id: string): { [Enum.AccessoryType]: boolean }
 	local set: { [Enum.AccessoryType]: boolean } = {}

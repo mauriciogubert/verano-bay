@@ -35,12 +35,28 @@ local function open(page: Frame, phone: any): () -> ()
 	local status: TextLabel
 	local function draw()
 		layer:ClearAllChildren()
-		local halo = Kit.frame(layer, UDim2.new(0.5, -80, 0, 60), UDim2.fromOffset(160, 160), Color3.fromRGB(70, 104, 150), 80)
+		local halo =
+			Kit.frame(layer, UDim2.new(0.5, -80, 0, 60), UDim2.fromOffset(160, 160), Color3.fromRGB(70, 104, 150), 80)
 		halo.Name = "Halo"
 		halo.BackgroundTransparency = 0.6
 		Kit.portrait(layer, Line.id, UDim2.new(0.5, -66, 0, 74), 132)
-		Kit.text(layer, Line.name, 28, { font = Kit.HEAVY, align = CENTRE, at = UDim2.fromOffset(16, 236), size = UDim2.new(1, -32, 0, 36) })
-		status = Kit.text(layer, "", 17, { color = Color3.fromRGB(190, 206, 230), align = CENTRE, at = UDim2.fromOffset(16, 274), size = UDim2.new(1, -32, 0, 24) })
+		Kit.text(
+			layer,
+			Line.name,
+			28,
+			{ font = Kit.HEAVY, align = CENTRE, at = UDim2.fromOffset(16, 236), size = UDim2.new(1, -32, 0, 36) }
+		)
+		status = Kit.text(
+			layer,
+			"",
+			17,
+			{
+				color = Color3.fromRGB(190, 206, 230),
+				align = CENTRE,
+				at = UDim2.fromOffset(16, 274),
+				size = UDim2.new(1, -32, 0, 24),
+			}
+		)
 		if Line.state == "talking" then
 			Kit.text(layer, `Type in the chat to talk. Only {Line.name} and whoever stands near you can read it.`, 15, {
 				color = Color3.fromRGB(160, 176, 204),
@@ -101,4 +117,13 @@ local function start(phone: any)
 	end)
 end
 
-return { id = "call", title = "Call", icon = Art.apps.call, order = 90, full = true, hidden = true, open = open, start = start }
+return {
+	id = "call",
+	title = "Call",
+	icon = Art.apps.call,
+	order = 90,
+	full = true,
+	hidden = true,
+	open = open,
+	start = start,
+}

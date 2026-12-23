@@ -839,7 +839,12 @@ end
 
 -- Where along the car's hit side the other thing is: the middle of what they share with another car, or whatever of the
 -- world is nearest in front of that side.
-local function contact(record: CarRecord, cframe: CFrame, localDir: Vector3, other: CarRecord?): { X: number, Z: number }
+local function contact(
+	record: CarRecord,
+	cframe: CFrame,
+	localDir: Vector3,
+	other: CarRecord?
+): { X: number, Z: number }
 	local w, l = record.spec.size.X / 2, record.spec.size.Z / 2
 	if other then
 		local to = cframe:ToObjectSpace(other.chassis.root.CFrame)
@@ -859,7 +864,8 @@ local function contact(record: CarRecord, cframe: CFrame, localDir: Vector3, oth
 		local share = i / 2 * 0.92
 		local from = if ends then Vector3.new(share * w, 0, 0) else Vector3.new(0, 0, share * l)
 		local way = if ends then Vector3.zAxis * math.sign(localDir.Z) else Vector3.xAxis * math.sign(localDir.X)
-		local hit = Workspace:Raycast(cframe * from, cframe:VectorToWorldSpace(way) * ((if ends then l else w) + 5), params)
+		local hit =
+			Workspace:Raycast(cframe * from, cframe:VectorToWorldSpace(way) * ((if ends then l else w) + 5), params)
 		if hit then
 			if hit.Distance < best - 1.2 then
 				best, sum, count = hit.Distance, share, 1

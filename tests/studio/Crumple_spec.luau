@@ -69,7 +69,12 @@ return function(Shared: Instance): { [string]: () -> () }
 			near(one.FrontAt, 0.8, 1e-9, "first")
 			local two = Crumple.add(one, { X = 0, Y = 0, Z = -1 }, 0.5, { X = -0.8, Z = -1 })
 			near(two.FrontAt, 0, 1e-9, "between the two")
-			near(Crumple.add(Crumple.new(), { X = 1, Y = 0, Z = 0 }, 0.5, { X = 1, Z = 0.3 }).RightAt, 0.3, 1e-9, "along the side")
+			near(
+				Crumple.add(Crumple.new(), { X = 1, Y = 0, Z = 0 }, 0.5, { X = 1, Z = 0.3 }).RightAt,
+				0.3,
+				1e-9,
+				"along the side"
+			)
 		end,
 		["encode and decode round-trip"] = function()
 			local s = Crumple.new()

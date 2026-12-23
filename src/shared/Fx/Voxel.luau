@@ -137,7 +137,11 @@ local function add(
 		return nil
 	end
 	local single = kind == "HotCube" or kind == "Cube"
-	local name = if single then kind elseif math.max(from, to) > HUGE then kind .. "Fine" elseif math.max(from, to) > BIG then kind .. "Many" else kind .. rng:NextInteger(1, 3)
+	local name = if single
+		then kind
+		elseif math.max(from, to) > HUGE then kind .. "Fine"
+		elseif math.max(from, to) > BIG then kind .. "Many"
+		else kind .. rng:NextInteger(1, 3)
 	local part = take(name)
 	local from1 = template(name)
 	local shape = if from1 then from1.Size else Vector3.one
@@ -186,8 +190,11 @@ local function flame(pos: Vector3, size: number)
 	add(
 		"Hot",
 		pos + out,
-		Vector3.new(-out.X * 1.1 + rng:NextNumber(-0.6, 0.6), rng:NextNumber(4.5, 7.5) - edge * 2, -out.Z * 1.1 + rng:NextNumber(-0.6, 0.6))
-			* (0.6 + size * 0.13),
+		Vector3.new(
+			-out.X * 1.1 + rng:NextNumber(-0.6, 0.6),
+			rng:NextNumber(4.5, 7.5) - edge * 2,
+			-out.Z * 1.1 + rng:NextNumber(-0.6, 0.6)
+		) * (0.6 + size * 0.13),
 		rng:NextNumber(0.4, 0.8) - edge * 0.12,
 		s,
 		s * 0.8,
@@ -447,7 +454,11 @@ end
 function Voxel.count(): (number, number)
 	local cubes = 0
 	for _, c in bits do
-		cubes += if c.pool:find("Fine$") then 84 elseif c.pool:find("Many$") then 34 elseif c.pool:find("%d$") then 12 else 1
+		cubes += if c.pool:find("Fine$")
+			then 84
+			elseif c.pool:find("Many$") then 34
+			elseif c.pool:find("%d$") then 12
+			else 1
 	end
 	return #bits, cubes
 end

@@ -206,7 +206,16 @@ local function make(i: number)
 	tag.BackgroundTransparency = 0
 	tag.BackgroundColor3 = Panel.accent()
 	Kit.round(tag, 11)
-	local s: Shown = { button = b, rim = stroke, name = name, note = note, tag = tag, card = card, waiting = waiting, undrawn = undrawn }
+	local s: Shown = {
+		button = b,
+		rim = stroke,
+		name = name,
+		note = note,
+		tag = tag,
+		card = card,
+		waiting = waiting,
+		undrawn = undrawn,
+	}
 	b.MouseEnter:Connect(function()
 		if not s.card.on then
 			stroke.Color = Kit.WHITE
@@ -325,7 +334,12 @@ end
 
 -- A labelled bar, 0..1.
 function Panel.bar(name: string, share: number, value: string)
-	Kit.text(Panel.detail, name, 14, { color = Kit.SOFT, at = UDim2.fromOffset(0, down), size = UDim2.fromOffset(92, 18) })
+	Kit.text(
+		Panel.detail,
+		name,
+		14,
+		{ color = Kit.SOFT, at = UDim2.fromOffset(0, down), size = UDim2.fromOffset(92, 18) }
+	)
 	local track = Kit.frame(Panel.detail, UDim2.fromOffset(94, down + 6), UDim2.new(1, -150, 0, 7), Kit.LINE, 4)
 	Kit.frame(track, UDim2.new(), UDim2.fromScale(math.clamp(share, 0.02, 1), 1), Panel.accent(), 4)
 	Kit.text(Panel.detail, value, 14, {
@@ -341,18 +355,11 @@ end
 function Panel.action(text: string, enabled: boolean, onTap: () -> (), quiet: boolean?): TextButton
 	up += 52
 	local color = if not enabled then Kit.LINE elseif quiet then Kit.CARD else Panel.accent()
-	local b = Kit.button(
-		Panel.detail,
-		text,
-		color,
-		function()
-			if enabled then
-				onTap()
-			end
-		end,
-		UDim2.new(1, 0, 0, 44),
-		UDim2.new(0, 0, 1, -up + 8)
-	)
+	local b = Kit.button(Panel.detail, text, color, function()
+		if enabled then
+			onTap()
+		end
+	end, UDim2.new(1, 0, 0, 44), UDim2.new(0, 0, 1, -up + 8))
 	b.Name = "Action"
 	b.TextSize = 17
 	b.TextColor3 = if enabled and not quiet then DARK elseif enabled then Kit.WHITE else Kit.SOFT
@@ -491,7 +498,8 @@ local function build()
 	rim = Panel.stroke(back, Kit.ORANGE, 2)
 	rim.Transparency = 0.3
 	titleIcon = Kit.icon(back, nil, UDim2.fromOffset(18, 14), 44)
-	title = Kit.text(back, "", 26, { font = Kit.HEAVY, at = UDim2.fromOffset(74, 20), size = UDim2.fromOffset(560, 32) })
+	title =
+		Kit.text(back, "", 26, { font = Kit.HEAVY, at = UDim2.fromOffset(74, 20), size = UDim2.fromOffset(560, 32) })
 	cash = Kit.text(back, "", 22, {
 		font = Kit.HEAVY,
 		color = Kit.GREEN,

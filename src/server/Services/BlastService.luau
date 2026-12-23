@@ -58,7 +58,14 @@ local function throw(model: Model, pos: Vector3, near: number)
 	end)
 end
 
-function BlastService:Explode(pos: Vector3, radius: number, damage: number, by: Player?, skip: Model?, carShare: number?)
+function BlastService:Explode(
+	pos: Vector3,
+	radius: number,
+	damage: number,
+	by: Player?,
+	skip: Model?,
+	carShare: number?
+)
 	for _, player in Players:GetPlayers() do
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if root and (root.Position - pos).Magnitude < SEEN_FROM then

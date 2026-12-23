@@ -53,7 +53,8 @@ local function leave(card: Card)
 		table.remove(cards, i)
 	end
 	local at = card.frame.Position.Y.Offset
-	local slide = TweenService:Create(card.frame, OUT, { Position = UDim2.fromOffset(WIDTH + 40, at), GroupTransparency = 0.4 })
+	local slide =
+		TweenService:Create(card.frame, OUT, { Position = UDim2.fromOffset(WIDTH + 40, at), GroupTransparency = 0.4 })
 	slide.Completed:Once(function()
 		card.frame:Destroy()
 	end)
@@ -103,14 +104,24 @@ function Banners.push(b: Banner)
 		Kit.icon(frame, b.icon, UDim2.new(0, 14, 0.5, -20), 40)
 	end
 	local wide = UDim2.new(1, -86, 0, LINE)
-	Kit.text(frame, b.title, 16, { font = Kit.BOLD, color = INK, at = UDim2.fromOffset(70, 12), size = UDim2.new(1, -126, 0, 20) })
+	Kit.text(
+		frame,
+		b.title,
+		16,
+		{ font = Kit.BOLD, color = INK, at = UDim2.fromOffset(70, 12), size = UDim2.new(1, -126, 0, 20) }
+	)
 	Kit.text(frame, "now", 13, {
 		color = GREY,
 		at = UDim2.new(1, -56, 0, 13),
 		size = UDim2.fromOffset(40, 18),
 		align = Enum.TextXAlignment.Right,
 	})
-	local words = Kit.text(frame, b.text, 15, { color = INK, wrap = true, at = UDim2.fromOffset(70, 32), size = wide + UDim2.fromOffset(0, LINE * 2) })
+	local words = Kit.text(
+		frame,
+		b.text,
+		15,
+		{ color = INK, wrap = true, at = UDim2.fromOffset(70, 32), size = wide + UDim2.fromOffset(0, LINE * 2) }
+	)
 	words.TextYAlignment = Enum.TextYAlignment.Top
 	words.TextTruncate = Enum.TextTruncate.AtEnd
 	local press = Instance.new("TextButton")

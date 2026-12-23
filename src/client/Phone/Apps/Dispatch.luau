@@ -31,7 +31,9 @@ local function open(page: Frame, phone: any): () -> ()
 		end
 		Kit.row(list, {
 			icon = Art.apps.police,
-			title = if stars == 0 then "Nobody is after you" else `They want you: {math.min(stars, 5)} star{if stars == 1 then "" else "s"}`,
+			title = if stars == 0
+				then "Nobody is after you"
+				else `They want you: {math.min(stars, 5)} star{if stars == 1 then "" else "s"}`,
 			sub = if stars == 0
 				then "Keep it that way"
 				elseif #known > 0 then "They know " .. table.concat(known, ", ")
@@ -81,7 +83,8 @@ local function open(page: Frame, phone: any): () -> ()
 				Kit.button(f, "Show on the map", Kit.LINE, function()
 					Marker.set(at, "Police call")
 					phone.openApp("maps")
-				end, UDim2.new(1, 0, 0, 30)).TextSize = 13
+				end, UDim2.new(1, 0, 0, 30)).TextSize =
+					13
 			end
 		end
 	end

@@ -50,22 +50,24 @@ local function open(page: Frame, phone: any): () -> ()
 				title = if spec then spec.displayName else tostring(car.modelId),
 				sub = if car.impound then "In the police impound" elseif spec then spec.class else "",
 				subColor = if car.impound then Kit.ORANGE else nil,
-				buttons = if car.impound then {
-					{
-						text = "Get it out",
-						color = Kit.ORANGE,
-						tap = function()
-							phone.openApp("delivery")
-						end,
+				buttons = if car.impound
+					then {
+						{
+							text = "Get it out",
+							color = Kit.ORANGE,
+							tap = function()
+								phone.openApp("delivery")
+							end,
+						},
+					}
+					else {
+						{
+							text = "Bring",
+							tap = function()
+								Net.fireServer("SpawnCar", tostring(car.guid))
+							end,
+						},
 					},
-				} else {
-					{
-						text = "Bring",
-						tap = function()
-							Net.fireServer("SpawnCar", tostring(car.guid))
-						end,
-					},
-				},
 			})
 		end
 	end

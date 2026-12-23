@@ -113,7 +113,14 @@ local ROLES: { [string]: Role } = {
 	},
 	medic = { shirts = "medic", pants = "slacks" },
 	inmate = { shirts = "inmate inmatelong", pants = "inmatepants", faces = ANGRY },
-	police = { shirts = "officer sergeant", pants = "officerpants", hats = "policecap", hat = 0.6, glasses = 0.1, faces = ANGRY .. " agent" },
+	police = {
+		shirts = "officer sergeant",
+		pants = "officerpants",
+		hats = "policecap",
+		hat = 0.6,
+		glasses = 0.1,
+		faces = ANGRY .. " agent",
+	},
 	swat = { shirts = "swat", pants = "swatpants", faces = ANGRY },
 	club = {
 		shirts = "leather leatheropen crimsontux whitetux suitwine alohasun alohanavy varsityblack moto trackblack",
@@ -138,7 +145,13 @@ end
 
 local HIS_HAIR, HER_HAIR = {}, {}
 for _, item in Wardrobe.byKind.Hair do
-	if not item.more and not HairColors.twins[item.key] and item.key ~= "mohawk" and item.key ~= "pinkpony" and item.key ~= "manga" then
+	if
+		not item.more
+		and not HairColors.twins[item.key]
+		and item.key ~= "mohawk"
+		and item.key ~= "pinkpony"
+		and item.key ~= "manga"
+	then
 		table.insert(if item.long then HER_HAIR else HIS_HAIR, item.key)
 	end
 end
