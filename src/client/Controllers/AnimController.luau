@@ -1695,7 +1695,11 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number, d
 	local holdTarget = if state == "Sprint" and not aiming and not recentShot then 1 else 0
 	actor.holdMix = Sampler.stepWeight(actor.holdMix, holdTarget, dt, UPPER_FADE)
 	-- A handgun swings with the arms on the move and goes up with them in the air, until it is aimed or fired.
-	local swingTarget = if (CYCLE_CLIPS[actor.cur] or AIR_CLIPS[actor.cur]) and not aiming and not recentShot then 1 else 0
+	local swingTarget = if (CYCLE_CLIPS[actor.cur] or AIR_CLIPS[actor.cur])
+			and not aiming
+			and not recentShot
+		then 1
+		else 0
 	actor.swingMix = Sampler.stepWeight(actor.swingMix, swingTarget, dt, CLASS_SWING_FADE)
 	local airTarget = if AIR_CLIPS[actor.cur] and not aiming then 1 else 0
 	actor.airMix = Sampler.stepWeight(actor.airMix, airTarget, dt, UPPER_FADE)

@@ -418,8 +418,7 @@ local function updateCamera(a: Active, dt: number)
 		a.orbitPitch = math.clamp(a.orbitPitch + dPitch, ORBIT_LOW, ORBIT_HIGH)
 		a.lastOrbitAt = now
 	elseif
-		now - a.lastOrbitAt > ORBIT_RECENTER_DELAY
-		and root.AssemblyLinearVelocity.Magnitude > ORBIT_RECENTER_SPEED
+		now - a.lastOrbitAt > ORBIT_RECENTER_DELAY and root.AssemblyLinearVelocity.Magnitude > ORBIT_RECENTER_SPEED
 	then
 		local k = 1 - math.exp(-3 * dt)
 		a.orbitYaw -= a.orbitYaw * k
