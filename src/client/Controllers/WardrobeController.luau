@@ -2,10 +2,10 @@
 -- WardrobeController: every window about what the player looks like, on the store window (Store.Panel).
 --   "Closet"   everything they own to wear, clothes and armor (safehouses, stores)
 --   "Barber"   hair, beards and faces for sale          "Clothes"  everything else to wear for sale
---   the creator, once, for a new player (attribute NeedsLook): the whole catalog, whatever their own Roblox avatar wears,
---   any Marketplace item by its id, all free, and no way out but through it
+-- The player is their own Roblox avatar; all of this goes over it. The card with their picture puts their own back, the
+-- crossed-out circle wears nothing there.
 -- Hair and beards share one color, picked under the doll (free wherever hair can be changed); their pictures wear it too.
--- Things are shown as pictures, without a word. The line at the bottom takes a Marketplace id, in the creator and in stores.
+-- Things are shown as pictures, without a word. The line at the bottom takes a Marketplace id, in stores.
 -- The doll on the right tries on whatever is tapped. Things the player owns go on for real at once (LookWear).
 
 local Players = game:GetService("Players")
@@ -61,12 +61,6 @@ local SORTS = {
 		accent = Color3.fromRGB(255, 130, 200),
 		kinds = { "Shirt", "Pants", "Hat", "Glasses", "Neck", "Shoulder", "Waist", "Back" },
 	},
-	Creator = {
-		title = "WHO ARE YOU?",
-		icon = Art.icons.shirt,
-		accent = Color3.fromRGB(120, 220, 255),
-		kinds = { "Face", "Hair", "Beard", "Shirt", "Pants", "Hat", "Glasses", "Neck", "Shoulder", "Waist", "Back" },
-	},
 } :: { [string]: { title: string, icon: any, accent: Color3, kinds: { string } } }
 
 local WardrobeController = {}
@@ -83,7 +77,6 @@ local ask = "" -- the id typed in
 local problem: string? = nil -- why it can't be worn
 local looking = false
 local finds: { { id: number, kind: string } } = {} -- looked up by id since the window opened
-local own: { items: { { id: number, k: string } }, skipped: number, skin: string? }? = nil -- what their avatar wears
 local idButton: TextButton? = nil
 local idNote: TextLabel? = nil
 local doll: Mannequin.Doll? = nil
@@ -117,7 +110,7 @@ local function dressDoll()
 	if model == nil then
 		return
 	end
-	Outfit.wear(model, draft :: any)
+	Outfit.over(model, draft :: any)
 	-- Faces are easier to pick without a helmet in the way.
 	WornGear.apply(model, if mode == "Closet" then worn() else {})
 	for _, d in model:GetDescendants() do
@@ -172,6 +165,17 @@ local function nothing(holder: Frame)
 	bar.Rotation = -45
 end
 
+-- Their own: the player's picture.
+local function myself(holder: Frame)
+	local picture = Instance.new("ImageLabel")
+	picture.BackgroundTransparency = 1
+	picture.AnchorPoint = Vector2.new(0.5, 0.5)
+	picture.Position, picture.Size = UDim2.fromScale(0.5, 0.5), UDim2.fromOffset(78, 78)
+	picture.Image = `rbxthumb://type=AvatarHeadShot&id={player.UserId}&w=150&h=150`
+	Kit.round(picture, 39)
+	picture.Parent = holder
+end
+
 -- Choosing --------------------------------------------------------------------------------------------------------------
 
 local function send()
@@ -180,11 +184,11 @@ end
 
 -- Puts a key on the doll, and on the player when it is theirs.
 local function try(kind: string, key: string?)
-	draft = if mode == "Creator" then draft else table.clone(saved)
+	draft = table.clone(saved)
 	draft[kind] = key :: any
 	chosen, chosenKind = key, kind
 	dressDoll()
-	if mode ~= "Creator" and (key == nil or clothes[key]) then
+	if key == nil or key == Look.NONE or clothes[key] then
 		saved = table.clone(draft)
 		send()
 	end
@@ -250,6 +254,17 @@ end
 
 local function lookCards(kind: string): { Panel.Card }
 	local cards: { Panel.Card } = {}
+	table.insert(cards, {
+		id = `{kind}_own`,
+		name = "",
+		note = "",
+		plain = true,
+		draw = myself,
+		on = draft[kind] == nil,
+		tap = function()
+			try(kind, nil)
+		end,
+	} :: Panel.Card)
 	if kind ~= "Face" then
 		table.insert(cards, {
 			id = `{kind}_none`,
@@ -257,9 +272,9 @@ local function lookCards(kind: string): { Panel.Card }
 			note = "",
 			plain = true,
 			draw = nothing,
-			on = draft[kind] == nil,
+			on = draft[kind] == Look.NONE,
 			tap = function()
-				try(kind, nil)
+				try(kind, Look.NONE)
 			end,
 		} :: Panel.Card)
 	end
@@ -276,17 +291,9 @@ local function lookCards(kind: string): { Panel.Card }
 			add(Look.customKey(find.id), find.id)
 		end
 	end
-	if mode == "Creator" then
-		for _, item in if own then own.items else {} do
-			if item.k == kind then
-				add(Look.customKey(item.id), item.id)
-			end
-		end
-	else
-		for key, custom in customs do
-			if custom.k == kind then
-				add(key, Look.idOf(key))
-			end
+	for key, custom in customs do
+		if custom.k == kind then
+			add(key, Look.idOf(key))
 		end
 	end
 	for _, item in Look.catalog(kind) do
@@ -300,10 +307,8 @@ end
 -- The hair colors, in two rows under the doll.
 local function dye(tint: string)
 	draft.tint = tint
-	if mode ~= "Creator" then
-		saved.tint = tint
-		Net.fireServer("LookWear", Look.encode(saved))
-	end
+	saved.tint = tint
+	Net.fireServer("LookWear", Look.encode(saved))
 	for part, key in cuts do
 		if not (tint == HairColors.OWN and string.sub(key, 1, 1) == "#") then
 			Outfit.dye(part, if tint == HairColors.OWN then HairColors.DEFAULT else tint)
@@ -349,21 +354,6 @@ local function drawColors()
 	Panel.skip(70)
 end
 
--- What the player's own avatar wears. A second tap takes it off again.
-local function ownCards(): { Panel.Card }
-	local cards: { Panel.Card } = {}
-	for _, item in if own then own.items else {} do
-		local key = Look.customKey(item.id)
-		local card = lookCard(item.k, key, item.id)
-		card.id = "own" .. key
-		card.tap = function()
-			try(item.k, if draft[item.k] == key and item.k ~= "Face" then nil else key)
-		end
-		table.insert(cards, card)
-	end
-	return cards
-end
-
 local function gearCards(slot: string): { Panel.Card }
 	local cards: { Panel.Card } = {}
 	for _, id in Items.gear do
@@ -387,28 +377,6 @@ local function gearCards(slot: string): { Panel.Card }
 				end,
 			} :: Panel.Card)
 		end
-	end
-	return cards
-end
-
-local function skinCards(): { Panel.Card }
-	local cards: { Panel.Card } = {}
-	for i, hex in Look.SKINS do
-		table.insert(cards, {
-			id = `skin{i}`,
-			name = "",
-			note = "",
-			plain = true,
-			draw = function(holder: Frame)
-				Kit.frame(holder, UDim2.new(0.5, -39, 0.5, -39), UDim2.fromOffset(78, 78), Color3.fromHex(hex), 39)
-			end,
-			on = draft.skin == hex,
-			tap = function()
-				draft.skin = hex
-				dressDoll()
-				Panel.refresh()
-			end,
-		} :: Panel.Card)
 	end
 	return cards
 end
@@ -454,7 +422,7 @@ end
 local function paintIdLine()
 	if idButton and idNote then
 		idButton.Text = if looking then "Looking..." else "Try it on"
-		idNote.Text = problem or if mode == "Creator" then "Free this once" else "$1,000 each"
+		idNote.Text = problem or "$1,000 each"
 		idNote.TextColor3 = if problem then Kit.RED else Kit.SOFT
 	end
 end
@@ -476,22 +444,7 @@ local function fill(tab: string)
 		drawColors()
 	end
 	local gear = Items.list[chosen or ""]
-	if tab == "skin" then
-		Panel.cards(skinCards())
-	elseif tab == "own" then
-		Panel.cards(ownCards())
-		if own == nil then
-			Panel.text("Looking at what your avatar wears...", 14, Kit.SOFT)
-		elseif #own.items == 0 then
-			Panel.text("Nothing your avatar wears fits here.", 14, Kit.SOFT)
-		elseif own.skipped > 0 then
-			Panel.text(
-				`{if own.skipped == 1 then "1 more thing" else own.skipped .. " more things"} of yours can't be worn on a blocky body.`,
-				14,
-				Kit.SOFT
-			)
-		end
-	elseif string.sub(tab, 1, 5) == "gear_" then
+	if string.sub(tab, 1, 5) == "gear_" then
 		local cards = gearCards(string.sub(tab, 6))
 		Panel.cards(cards)
 		if #cards == 0 then
@@ -503,36 +456,9 @@ local function fill(tab: string)
 	else
 		Panel.cards(lookCards(tab))
 	end
-	if mode == "Creator" then
-		Panel.action("Step into Verano", true, function()
-			Net.fireServer("LookMake", Look.encode(draft))
-		end)
-		if tab == "own" and own and #own.items > 0 then
-			Panel.action("Wear all of it", true, function()
-				local put: { [string]: boolean } = {}
-				for _, item in own.items do
-					if not put[item.k] then -- one of a kind: the first
-						put[item.k] = true
-						draft[item.k] = Look.customKey(item.id)
-					end
-				end
-				draft.skin = own.skin or draft.skin
-				draft.tint = HairColors.OWN
-				dressDoll()
-				Panel.refresh()
-			end, true)
-		else
-			Panel.action("Surprise me", true, function()
-				draft = Look.random(Random.new())
-				dressDoll()
-				Panel.refresh()
-			end, true)
-		end
-		return
-	end
 	-- What they are trying on: of this kind, or something looked up that has no page here.
 	local key: string? = if chosenKind == tab or (chosen and string.sub(chosen, 1, 1) == "#") then chosen else nil
-	if key and selling() and not clothes[key] then
+	if key and key ~= Look.NONE and selling() and not clothes[key] then
 		local cash = (player:GetAttribute("Cash") :: number?) or 0
 		local id = if string.sub(key, 1, 1) == "#" then Look.idOf(key) else nil
 		if id then
@@ -557,14 +483,8 @@ local function open(kind: string)
 	chosen, chosenKind, problem, ask, looking = nil, nil, nil, "", false
 	finds, idButton, idNote = {}, nil, nil
 	local sort = SORTS[kind]
-	draft = if kind == "Creator" then Look.random(Random.new()) else table.clone(saved)
+	draft = table.clone(saved)
 	local tabs: { Panel.Tab } = {}
-	if kind == "Creator" then
-		table.insert(tabs, { id = "skin", name = "Skin" })
-		table.insert(tabs, { id = "own", name = "My avatar" })
-		own = nil
-		Net.fireServer("LookMine")
-	end
 	for _, k in sort.kinds do
 		table.insert(tabs, { id = k, name = Look.NAMES[k] })
 	end
@@ -580,7 +500,6 @@ local function open(kind: string)
 		tabs = tabs,
 		fill = fill,
 		closed = dropDoll,
-		stay = kind == "Creator",
 		footer = if kind == "Closet" then 0 else ID_LINE,
 	})
 	if kind ~= "Closet" then
@@ -590,23 +509,13 @@ local function open(kind: string)
 	Panel.refresh()
 end
 
-local function creator()
-	if player:GetAttribute("NeedsLook") == true then
-		if player.Character and player.Character:FindFirstChild("Torso") and not Panel.isOpen(SORTS.Creator.title) then
-			open("Creator")
-		end
-	elseif Panel.isOpen(SORTS.Creator.title) then
-		Panel.close()
-	end
-end
-
 function WardrobeController:Start()
 	Net.onClientEvent("LookSync", function(data: any)
 		if type(data) ~= "table" then
 			return
 		end
 		saved, clothes, customs = data.look or {}, data.clothes or {}, data.customs or {}
-		if mode ~= "Creator" and doll then
+		if doll then
 			draft = table.clone(saved)
 			-- Whatever they were trying on stays on.
 			if chosen and chosenKind and not clothes[chosen] and Look.NAMES[chosenKind] then
@@ -641,12 +550,6 @@ function WardrobeController:Start()
 		end
 		Panel.refresh()
 	end)
-	Net.onClientEvent("LookOwn", function(found: any)
-		if type(found) == "table" and mode == "Creator" then
-			own = found
-			Panel.refresh()
-		end
-	end)
 	for _, kind in { "Closet", "Barber", "Clothes" } do
 		Counters.on(kind, function()
 			open(kind)
@@ -673,21 +576,11 @@ function WardrobeController:Start()
 			dragging = at
 		end
 	end)
-	RunService.PreRender:Connect(function(dt)
+	RunService.PreRender:Connect(function()
 		if doll and doll.root then
-			if mode == "Creator" and dragging == nil then
-				turned += dt * 0.25
-			end
 			(doll.root :: BasePart).CFrame = CFrame.Angles(0, turned, 0)
 		end
 	end)
-	player:GetAttributeChangedSignal("NeedsLook"):Connect(creator)
-	player.CharacterAdded:Connect(function(character)
-		character:WaitForChild("Torso", 10)
-		task.wait(0.5)
-		creator()
-	end)
-	creator()
 end
 
 return WardrobeController

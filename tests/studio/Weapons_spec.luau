@@ -40,13 +40,15 @@ return function(Shared: Instance): { [string]: () -> () }
 				expect.truthy(a[i]:FuzzyEq(b[i], 1e-9), "same")
 			end
 		end,
-		["rank gate blocks a rank-1 player from the MX"] = function()
-			local ok, reason = Weapons.canBuy(Config.list.MX, 1, false, 100000)
-			expect.falsy(ok)
-			expect.eq(reason, "needs rank 5")
-			expect.eq((Weapons.canBuy(Config.list.MX, 5, false, 6000)), true)
-			expect.eq(select(2, Weapons.canBuy(Config.list.MX, 5, false, 5999)), "not enough cash")
-			expect.eq(select(2, Weapons.canBuy(Config.list.P9, 1, true, 0)), "already owned")
+		["cash is all it takes to buy a gun"] = function()
+			local mx = Config.list.MX
+			expect.eq((Weapons.canBuy(mx, false, mx.price)), true)
+			expect.eq(select(2, Weapons.canBuy(mx, false, mx.price - 1)), "not enough cash")
+			expect.eq(select(2, Weapons.canBuy(Config.list.P9, true, 0)), "already owned")
+			for id, def in Config.list do
+				expect.eq((def :: any).rank, nil, id .. " has no rank: the game has none")
+			end
+			expect.truthy(Config.list.MINI.price >= 300000 and Config.list.K7.price >= 80000, "good guns are expensive")
 		end,
 		["police-only weapons are not sold at the counter"] = function()
 			local ok, reason = Weapons.canBuy(Config.list.STUN, 1, false, 100000)
@@ -105,8 +107,8 @@ return function(Shared: Instance): { [string]: () -> () }
 				expect.eq(table.find(Config.order, id) ~= nil, def.policeOnly ~= true, id)
 			end
 			expect.truthy(listed >= 35, "lots and lots of guns")
-			expect.eq((Weapons.canBuy(Config.list.RV6, 3, false, 3500)), true)
-			expect.eq(select(2, Weapons.canBuy(Config.list.FRAG, 7, false, 100000)), "needs rank 8")
+			expect.eq((Weapons.canBuy(Config.list.RV6, false, Config.list.RV6.price)), true)
+			expect.eq(select(2, Weapons.canBuy(Config.list.STUN, false, 1e9)), "not sold here")
 		end,
 		["only grenades carry grenade numbers and only the sniper a scope"] = function()
 			for id, def in Config.list do

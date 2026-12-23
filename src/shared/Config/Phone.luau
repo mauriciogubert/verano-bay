@@ -35,7 +35,6 @@ Phone.fixRange = 120
 Phone.bank = {
 	atmMost = 5000, -- of the bag, each time
 	atmWait = 45, -- seconds
-	savingsRank = 10,
 	savingsRate = 0.01, -- every savingsEvery seconds in the game
 	savingsEvery = 600,
 	savingsMost = 2500, -- interest at a time

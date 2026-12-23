@@ -4,6 +4,7 @@
 --   * Input: one context above all others while an event runs. It sinks movement, weapons and menus, and the default
 --     controls are switched off so that a key held on the way in does not keep the player walking. Nothing is anchored.
 --     Touch goes through QteView's buttons.
+--   * An event on the move (info.walk, a pocket being picked) leaves walking alone: the player keeps up while it plays.
 --   * Leaving: Backspace, ButtonB where the event does not use it, the X on touch, or a movement key in a stage that
 --     does not use those (QteCancel). Taking damage ends it from the server (QteStop).
 --   * QteView draws the event, CloseUp moves the camera in.
@@ -95,11 +96,13 @@ type Event = {
 	stage: number,
 	stageAt: number,
 	logged: number,
+	walk: boolean, -- the player may walk meanwhile
 }
 
 local QteController = {}
 
 local context: InputContext
+local legs: { InputAction } = {} -- the actions that keep the player from walking
 local event: Event? = nil
 local token = 0
 
@@ -188,7 +191,7 @@ local function press(key: string, pad: boolean)
 		if not e.run.held[as] then
 			feed(e, as, true)
 		end
-	elseif (pad and key == "Q") or (MOVES[key] and not uses.A and os.clock() - e.stageAt > MOVE_GRACE) then
+	elseif (pad and key == "Q") or (MOVES[key] and not e.walk and not uses.A and os.clock() - e.stageAt > MOVE_GRACE) then
 		cancel()
 	end
 end
@@ -218,13 +221,17 @@ local function begin(info: any)
 		stage = 1,
 		stageAt = os.clock(),
 		logged = 0,
+		walk = info.walk == true,
 	}
 	event = e
 	token += 1
 	ProximityPromptService.Enabled = false
 	setMouse(e)
+	for _, action in legs do
+		action.Enabled = not e.walk
+	end
 	context.Enabled = true
-	setControls(false)
+	setControls(e.walk)
 	QteView.open(info.title, info.subtitle, {
 		press = function(key: string)
 			press(key, false)
@@ -235,7 +242,7 @@ local function begin(info: any)
 		cancel = cancel,
 	}, info.step, info.id)
 	QteView.stage(e.run)
-	CloseUp.open(info.part) -- nil when the part is not streamed in: the event still plays
+	CloseUp.open(if e.walk then nil else info.part) -- nil when the part is not streamed in: the event still plays
 end
 
 local function bind(name: string, keys: { Enum.KeyCode }): InputAction
@@ -260,6 +267,9 @@ local function buildInput()
 	for pad, map in { [false] = KEYBOARD, [true] = GAMEPAD } :: { [boolean]: { [string]: { Enum.KeyCode } } } do
 		for key, codes in map do
 			local action = bind((if pad then "Pad" else "Key") .. key, codes)
+			if MOVES[key] and not pad then
+				table.insert(legs, action)
+			end
 			action.Pressed:Connect(function()
 				press(key, pad)
 			end)
@@ -279,6 +289,7 @@ local function buildInput()
 	binding.KeyCode = Enum.KeyCode.Thumbstick1
 	binding.Parent = stick
 	stick.Parent = context
+	table.insert(legs, stick)
 	local side = ""
 	stick.StateChanged:Connect(function(value: Vector2)
 		local now = if value.X > STICK

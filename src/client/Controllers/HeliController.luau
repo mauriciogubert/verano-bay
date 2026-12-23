@@ -187,12 +187,11 @@ local function addDog(model: Instance)
 	dogs[model] = { root = root, legs = legs, stride = 0 }
 end
 
-local function drawDog(model: Instance, d: Dog, dt: number)
+local function drawDog(d: Dog, dt: number)
 	local v = d.root.AssemblyLinearVelocity
 	local speed = Vector3.new(v.X, 0, v.Z).Magnitude
-	local down = model:GetAttribute("Down") == true
 	d.stride += dt * math.min(speed, 30) * 0.75
-	local swing = if down then 0 else math.min(speed / 16, 1) * 0.95
+	local swing = math.min(speed / 16, 1) * 0.95
 	for i, leg in d.legs do
 		-- A gallop: the front pair together, the back pair half a beat behind.
 		local phase = if i <= 2 then (i - 1) * 0.5 else math.pi + (i - 3) * 0.5
@@ -221,9 +220,9 @@ function HeliController:Start()
 				drawHeli(model, h, dt)
 			end
 		end
-		for model, d in dogs do
+		for _, d in dogs do
 			if d.root.Parent then
-				drawDog(model, d, dt)
+				drawDog(d, dt)
 			end
 		end
 	end)

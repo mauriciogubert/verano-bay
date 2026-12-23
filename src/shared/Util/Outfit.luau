@@ -5,6 +5,8 @@
 --   Outfit.dress(rig, seed, role?)   the whole look of somebody in that role
 --   Outfit.head(rig, seed)           face and hair only (they keep their colors)
 --   Outfit.wear(rig, look)           an exact look: skin color and one Wardrobe key per kind
+--   Outfit.own(rig)                  what it has on now is its own (a player's Roblox avatar); then
+--   Outfit.over(rig, look)           wears a look over that: kinds left out show their own, Look.NONE shows nothing
 --   Outfit.hold(rig, name?)          "Phone" | "Cup" | "Bag" in the right hand, nil empties it
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -307,6 +309,94 @@ function Outfit.wear(rig: Model, look: Look)
 	face(rig, look.Face)
 	for _, kind in { "Hair", "Hat", "Glasses", "Beard", "Neck", "Shoulder", "Waist", "Back" } do
 		Outfit.put(rig, (look :: any)[kind], look.tint)
+	end
+end
+
+-- A player is their own Roblox avatar, with things from the stores over it. What is their own stays on the body, only
+-- covered (attribute Covered, which WornGear.refresh turns into something you can't see), so it can come back.
+local OWN_KIND = {
+	[Enum.AccessoryType.Hat] = "Hat",
+	[Enum.AccessoryType.Hair] = "Hair",
+	[Enum.AccessoryType.Face] = "Glasses",
+	[Enum.AccessoryType.Neck] = "Neck",
+	[Enum.AccessoryType.Front] = "Neck",
+	[Enum.AccessoryType.Shoulder] = "Shoulder",
+	[Enum.AccessoryType.Waist] = "Waist",
+	[Enum.AccessoryType.Back] = "Back",
+} :: { [Enum.AccessoryType]: string }
+
+-- A shirt or pants for somebody who has none.
+function Outfit.fill(rig: Model, look: Look)
+	for _, kind in { "Shirt", "Pants" } do
+		local template = templateOf((look :: any)[kind])
+		if template and rig:FindFirstChildOfClass(kind) == nil then
+			local made = Instance.new(kind :: any) :: any
+			made[kind .. "Template"] = template
+			made.Parent = rig
+		end
+	end
+end
+
+function Outfit.own(rig: Model)
+	for _, child in rig:GetChildren() do
+		if child:IsA("Shirt") then
+			rig:SetAttribute("OwnShirt", child.ShirtTemplate)
+		elseif child:IsA("Pants") then
+			rig:SetAttribute("OwnPants", child.PantsTemplate)
+		elseif child:IsA("ShirtGraphic") then
+			rig:SetAttribute("OwnGraphic", child.Graphic)
+		elseif child:GetAttribute("Outfit") == true then
+			child:SetAttribute("Own", true)
+		end
+	end
+	local head = rig:FindFirstChild("Head")
+	local decal = head and head:FindFirstChildOfClass("Decal")
+	rig:SetAttribute("OwnFace", if decal then decal.Texture else nil)
+end
+
+-- Puts a classic thing on, or takes it off for good when there is nothing to show.
+local function classic(rig: Model, class: string, property: string, template: string?)
+	local have = rig:FindFirstChildOfClass(class) :: any
+	if template == nil or template == "" then
+		if have then
+			have:Destroy()
+		end
+		return
+	end
+	if have == nil then
+		have = Instance.new(class :: any)
+		have[property] = template
+		have.Parent = rig
+	elseif have[property] ~= template then
+		have[property] = template
+	end
+end
+
+function Outfit.over(rig: Model, look: Look)
+	local over = look :: any
+	for _, child in rig:GetChildren() do
+		local own = child:GetAttribute("Own") == true
+		if child:GetAttribute("Outfit") == true and not own then
+			child:Destroy()
+		elseif child:IsA("Accessory") or own then
+			local kind = if child:IsA("Accessory") then OWN_KIND[child.AccessoryType] else child:GetAttribute("Kind")
+			child:SetAttribute("Covered", if kind and over[kind] then true else nil)
+		end
+	end
+	local function template(kind: string): string?
+		return if over[kind] then templateOf(over[kind]) else rig:GetAttribute("Own" .. kind) :: string?
+	end
+	classic(rig, "Shirt", "ShirtTemplate", template("Shirt"))
+	classic(rig, "Pants", "PantsTemplate", template("Pants"))
+	classic(rig, "ShirtGraphic", "Graphic", if look.Shirt then nil else rig:GetAttribute("OwnGraphic") :: string?)
+	local head = rig:FindFirstChild("Head")
+	local decal = head and head:FindFirstChildOfClass("Decal")
+	local texture = template("Face")
+	if decal and texture then
+		decal.Texture = texture
+	end
+	for _, kind in { "Hair", "Hat", "Glasses", "Beard", "Neck", "Shoulder", "Waist", "Back" } do
+		Outfit.put(rig, over[kind], look.tint)
 	end
 end
 

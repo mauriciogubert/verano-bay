@@ -102,15 +102,11 @@ local Remotes: { [string]: RemoteDef } = {
 		burst = 12,
 	},
 	InvSync = { dir = "s2c", reliable = true },
-	-- Looks (LookService). LookSync({ look, clothes, customs }). LookMake(look): a new player's character, once.
+	-- Looks (LookService). LookSync({ look, clothes, customs }): what is worn over the player's own avatar.
 	-- LookWear(look) at a closet, barber or clothes counter; LookBuy(key) from the catalog; LookFind(id) looks a
 	-- Marketplace item up (answer LookFound(id, kind?, name or why not)), LookBuyId(id) buys it. Looks travel encoded.
-	-- LookMine() asks, while making a character, for what the player's own avatar wears; LookOwn({ items, skipped, skin }).
 	LookSync = { dir = "s2c", reliable = true },
 	LookFound = { dir = "s2c", reliable = true },
-	LookOwn = { dir = "s2c", reliable = true },
-	LookMine = { dir = "c2s", reliable = true, args = {}, ratePerSec = 0.5, burst = 2 },
-	LookMake = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 320 } }, ratePerSec = 1, burst = 3 },
 	LookWear = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 320 } }, ratePerSec = 5, burst = 10 },
 	LookBuy = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 24 } }, ratePerSec = 3, burst = 5 },
 	LookFind = {

@@ -1,5 +1,5 @@
 --!strict
--- EconomyService: the only code that changes cash or xp. Banked cash reaches
+-- EconomyService: the only code that changes cash. Banked cash reaches
 -- clients only as the "Cash" player attribute, set on load and after every change.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

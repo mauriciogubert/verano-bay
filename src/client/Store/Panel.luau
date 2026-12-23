@@ -32,7 +32,6 @@ export type Card = {
 	draw: ((holder: Frame) -> ())?, -- or whatever this draws
 	late: ((holder: Frame) -> ())?, -- like draw, but only once it scrolls into view
 	on: boolean?, -- framed in the accent colour: worn, owned, carried
-	dim: boolean?,
 	tag: string?, -- small mark in the corner ("" for just a dot)
 	plain: boolean?, -- only the picture, no words
 	thumb: number?, -- with plain: a Marketplace item, fetched when it scrolls into view
@@ -47,7 +46,6 @@ export type Setup = {
 	fill: (tab: string) -> (), -- (re)draws cards and detail
 	closed: (() -> ())?,
 	footer: number?, -- pixels kept free under the cards
-	stay: boolean?, -- no closing by the player or by distance
 }
 
 type Shown = {
@@ -118,17 +116,9 @@ local function paint(s: Shown)
 	end
 	s.rim.Color = if card.on then Panel.accent() else Kit.LINE
 	s.rim.Thickness = if card.on then 3 else 1.5
-	s.button.BackgroundTransparency = if card.dim then 0.45 else 0
+	s.button.BackgroundTransparency = 0
 	s.tag.Text = card.tag or ""
 	s.tag.Visible = card.tag ~= nil
-	local picture = s.button:FindFirstChild("Picture")
-	if picture and picture:IsA("ImageLabel") then
-		picture.ImageTransparency = if card.dim then 0.5 else 0
-		local view = picture:FindFirstChild("Picture3D")
-		if view and view:IsA("ViewportFrame") then
-			view.ImageTransparency = if card.dim then 0.5 else 0
-		end
-	end
 end
 
 -- Fetches the pictures of the plain cards that are in view, or nearly.
@@ -462,11 +452,10 @@ function Panel.open(what: Setup, first: string?)
 	Panel.close()
 	setup = what
 	local root = rootOf()
-	from = if root and not what.stay then root.Position else nil
+	from = if root then root.Position else nil
 	rim.Color = what.accent
 	Art.set(titleIcon, what.icon)
 	title.Text = what.title
-	closeButton.Visible = what.stay ~= true
 	money()
 	local footer = what.footer or 0
 	grid.Size = UDim2.fromOffset(596, 604 - footer)
@@ -475,7 +464,7 @@ function Panel.open(what: Setup, first: string?)
 	drawTabs(what.tabs)
 	layout()
 	gui.Enabled = true
-	context.Enabled = what.stay ~= true
+	context.Enabled = true
 	Modal.set("Store", true)
 	Panel.pick(first or what.tabs[1].id)
 	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then

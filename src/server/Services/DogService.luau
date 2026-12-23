@@ -1,8 +1,10 @@
 --!strict
 -- Police dogs. From three stars a cruiser's crew lets one out: it runs the suspect down, bites the legs and pulls them
--- over. It can be shot (WeaponService target "Dog"). DogController moves its legs.
+-- over. Nobody has to kill a dog: the first bullet that finds it (WeaponService target "Dog") sends it running, away from
+-- whoever shot, and it is gone once nobody can see it. HeliController moves its legs.
 
 local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -12,11 +14,16 @@ local PoliceAIService = require(script.Parent.PoliceAIService)
 local WeaponService = require(script.Parent.WeaponService)
 local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
 
-local HEALTH = 45
 local SPEED = 27
 local REACH = 5
 local BITE = 13
 local BITE_EVERY = 2.6
+local FLEE_SPEED = 34
+local FLEE_LOOK = 45 -- studs it looks ahead for a way out
+local FLEE_LEAST = 1.5 -- seconds it runs before it may vanish
+local FLEE_MOST = 60 -- and at the latest, watched or not
+local SIGHT = 250
+local REST = 45 -- seconds before another dog comes for somebody who just chased one off
 local HIP = 1.4 -- legs, below the body box
 local LEGS = {
 	Vector3.new(-0.42, 1.75, -1.35),
@@ -30,13 +37,16 @@ type Dog = {
 	root: BasePart,
 	humanoid: Humanoid,
 	target: Player,
-	health: number,
 	biteAt: number,
 	lostAt: number?,
+	fledAt: number?, -- shot: running away since
+	from: Vector3, -- what it runs from
+	turnAt: number, -- when it looks for a way again
 }
 
 local DogService = {}
 local dogs: { [Model]: Dog } = {}
+local restUntil: { [Player]: number } = {}
 local folder: Folder
 
 local function build(at: Vector3): (Model, BasePart, Humanoid)
@@ -102,37 +112,71 @@ function DogService:Release(target: Player, at: Vector3, most: number)
 			n += 1
 		end
 	end
-	if n >= most then
+	if n >= most or os.clock() < (restUntil[target] or 0) then
 		return
 	end
 	local model, root, humanoid = build(at + Vector3.new(0, 2.5, 0))
-	dogs[model] =
-		{ model = model, root = root, humanoid = humanoid, target = target, health = HEALTH, biteAt = 0, lostAt = nil }
+	dogs[model] = {
+		model = model,
+		root = root,
+		humanoid = humanoid,
+		target = target,
+		biteAt = 0,
+		lostAt = nil,
+		fledAt = nil,
+		from = at,
+		turnAt = 0,
+	}
 end
 
-local function die(d: Dog)
+local function remove(d: Dog)
 	dogs[d.model] = nil
-	d.model:SetAttribute("Down", true)
-	d.humanoid.PlatformStand = true
-	d.root.AssemblyAngularVelocity = d.root.CFrame.LookVector * 5
-	task.delay(15, function()
-		d.model:Destroy()
-	end)
+	d.model:Destroy()
+end
+
+-- Away from `from`, whichever way is open the farthest.
+local function wayOut(d: Dog): Vector3
+	local pos = d.root.Position
+	local away = (pos - d.from) * Vector3.new(1, 0, 1)
+	local ahead = if away.Magnitude > 0.1 then away.Unit else -d.root.CFrame.LookVector
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { folder }
+	params.RespectCanCollide = true
+	local best, most = ahead, -math.huge
+	for _, degrees in { 0, 30, -30, 60, -60, 90, -90, 130, -130 } do
+		local dir = CFrame.Angles(0, math.rad(degrees), 0):VectorToWorldSpace(ahead)
+		local hit = Workspace:Raycast(pos, dir * FLEE_LOOK, params)
+		local score = (if hit then hit.Distance else FLEE_LOOK) - math.abs(degrees) * 0.2
+		if score > most then
+			best, most = dir, score
+		end
+	end
+	return best
+end
+
+local function flee(d: Dog, now: number)
+	local since = now - (d.fledAt :: number)
+	if since > FLEE_MOST or (since > FLEE_LEAST and not PlayerPositions.canAnyoneSee(d.root.Position, SIGHT)) then
+		remove(d)
+	elseif now >= d.turnAt then
+		d.turnAt = now + 0.6
+		d.humanoid:MoveTo(d.root.Position + wayOut(d) * FLEE_LOOK)
+	end
 end
 
 local function think(d: Dog, now: number)
-	local s = PoliceAIService:SuspectOf(d.target)
 	if d.root.Parent == nil or d.root.Position.Y < -60 then
-		dogs[d.model] = nil
-		d.model:Destroy()
-		return
+		return remove(d)
+	elseif d.fledAt then
+		return flee(d, now)
 	end
+	local s = PoliceAIService:SuspectOf(d.target)
 	if s == nil or s.heat == 0 or s.car ~= nil then
 		d.lostAt = d.lostAt or now
 		d.humanoid:MoveTo(d.root.Position)
-		if now - (d.lostAt :: number) > 12 and not PlayerPositions.canAnyoneSee(d.root.Position, 250) then
-			dogs[d.model] = nil
-			d.model:Destroy()
+		if now - (d.lostAt :: number) > 12 and not PlayerPositions.canAnyoneSee(d.root.Position, SIGHT) then
+			remove(d)
 		end
 		return
 	end
@@ -154,17 +198,24 @@ function DogService:Init()
 end
 
 function DogService:Start()
-	WeaponService:OnTarget("Dog", function(model, player, damage)
+	WeaponService:OnTarget("Dog", function(model, player)
 		local d = dogs[model]
 		if d == nil then
 			return nil
 		end
-		d.health -= damage
-		HeatService:Crime(player, "AttackPolice", d.root.Position)
-		if d.health <= 0 then
-			die(d)
+		local character = player.Character
+		d.from = if character then character:GetPivot().Position else d.root.Position + d.root.CFrame.LookVector
+		d.turnAt = 0
+		if d.fledAt == nil then
+			d.fledAt = os.clock()
+			d.humanoid.WalkSpeed = FLEE_SPEED
+			restUntil[d.target] = os.clock() + REST
+			HeatService:Crime(player, "AttackPolice", d.root.Position)
 		end
 		return "npc"
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		restUntil[player] = nil
 	end)
 	task.spawn(function()
 		while true do

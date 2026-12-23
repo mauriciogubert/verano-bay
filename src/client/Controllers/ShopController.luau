@@ -1,6 +1,6 @@
 --!strict
 -- ShopController: the gun store's counter (ShopOpen from its prompt). Guns by kind, armor by body part, supplies. Every
--- button sends a purchase that the server checks again (distance, rank, ownership, cash).
+-- button sends a purchase that the server checks again (distance, ownership, cash).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -49,10 +49,6 @@ local function cash(): number
 	return (player:GetAttribute("Cash") :: number?) or 0
 end
 
-local function rank(): number
-	return (player:GetAttribute("Rank") :: number?) or 1
-end
-
 local function whereIs(id: string): string
 	local at = Inventory.find(InventoryStore.model, id)
 	local kind = at and Inventory.kindOf(at)
@@ -67,17 +63,13 @@ local function gunDetail(id: string)
 	Panel.text(def.name, 24, nil, true)
 	ItemInfo.weapon(def)
 	if not have then
-		if rank() < def.rank then
-			Panel.action(`Reach rank {def.rank}`, false, function() end)
-		else
-			Panel.action(
-				if def.price == 0 then "Take it" else `Buy for {Kit.cash(def.price)}`,
-				cash() >= def.price,
-				function()
-					Net.fireServer("BuyWeapon", id)
-				end
-			)
-		end
+		Panel.action(
+			if def.price == 0 then "Take it" else `Buy for {Kit.cash(def.price)}`,
+			cash() >= def.price,
+			function()
+				Net.fireServer("BuyWeapon", id)
+			end
+		)
 		return
 	end
 	local restock = def.restock
@@ -220,22 +212,19 @@ local function fill(tab: string)
 			for _, id in Config.order do
 				local def = Config.list[id]
 				if def.kind == tab then
-					local locked = rank() < def.rank and not have[id]
 					table.insert(cards, {
 						id = id,
 						name = def.name,
 						note = if have[id]
 							then whereIs(id)
-							elseif locked then `Rank {def.rank}`
 							elseif def.price == 0 then "Free"
 							else Kit.cash(def.price),
 						noteColor = if have[id]
 							then ACCENT
-							elseif not locked and cash() >= def.price then Kit.GREEN
+							elseif cash() >= def.price then Kit.GREEN
 							else Kit.SOFT,
 						item = id,
 						on = have[id],
-						dim = locked,
 						tap = function()
 							show(tab, id)
 						end,
@@ -264,9 +253,7 @@ function ShopController:Start()
 		table.insert(tabs, { id = "supplies", name = "Supplies", item = "medkit" })
 		Panel.open({ title = "BULLET BARN", icon = Art.icons.gun, accent = ACCENT, tabs = tabs, fill = fill })
 	end)
-	for _, attribute in { "OwnedWeapons", "Rank" } do
-		player:GetAttributeChangedSignal(attribute):Connect(Panel.refresh)
-	end
+	player:GetAttributeChangedSignal("OwnedWeapons"):Connect(Panel.refresh)
 	InventoryStore.changed:Connect(Panel.refresh)
 end
 

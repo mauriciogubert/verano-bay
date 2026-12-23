@@ -229,6 +229,7 @@ local function play(player: Player, part: BasePart, kind: string, title: string,
 		step = kind,
 		difficulty = 1,
 		jail = true,
+		walk = kind == "pocket", -- he keeps walking his round
 	}, function(result)
 		if result.reason ~= "cancelled" and result.reason ~= "refused" then
 			done(result.ok)

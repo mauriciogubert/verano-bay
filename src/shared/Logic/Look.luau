@@ -1,5 +1,6 @@
 --!strict
--- What a player looks like, pure: a skin color and one thing per kind, by Wardrobe key. "#123" is a Marketplace item
+-- What a player wears over their own Roblox avatar, pure: one thing per kind, by Wardrobe key. A kind left out shows what
+-- the avatar has there, Look.NONE shows nothing. "#123" is a Marketplace item
 -- bought by its id (see LookService). It travels and is saved as plain fields; encode/decode make one string of it.
 
 local HairColors = require("../Config/HairColors")
@@ -29,7 +30,9 @@ Look.SKINS = {
 Look.PRICE = 250
 Look.CUSTOM_PRICE = 1000
 
-export type Look = { [string]: string } -- "skin", "tint" (the color of hair and beard) and the kinds
+Look.NONE = "none"
+
+export type Look = { [string]: string } -- "tint" (the color of hair and beard) and the kinds
 export type Customs = { [string]: { k: string, n: string } }
 
 -- Marketplace asset types that work on a blocky body, and where they go.
@@ -68,12 +71,6 @@ function Look.catalog(kind: string): { Wardrobe.Item }
 	return catalog[kind] or {}
 end
 
--- What a new player may pick from: all of it, uniforms aside.
-function Look.isStarter(key: string): boolean
-	local item = Wardrobe.byKey[key]
-	return item ~= nil and item.tag == nil
-end
-
 function Look.customKey(id: number): string
 	return `#{id}`
 end
@@ -95,31 +92,28 @@ function Look.kindOf(key: string, customs: Customs?): string?
 	return if item then item.kind else nil
 end
 
--- Only what fits: right kinds, allowed(key), a known skin. A face and a skin are always there.
+-- Only what fits: right kinds, allowed(key).
 function Look.clean(raw: any, allowed: (string) -> boolean, customs: Customs?): Look
 	local look: Look = {}
 	if type(raw) == "table" then
 		for _, kind in Look.KINDS do
 			local key = raw[kind]
-			if type(key) == "string" and Look.kindOf(key, customs) == kind and allowed(key) then
+			if key == Look.NONE and kind ~= "Face" then
+				look[kind] = key
+			elseif type(key) == "string" and Look.kindOf(key, customs) == kind and allowed(key) then
 				look[kind] = key
 			end
 		end
-		if type(raw.skin) == "string" and table.find(Look.SKINS, raw.skin) then
-			look.skin = raw.skin
+		if raw.tint == HairColors.OWN or table.find(HairColors.LIST, raw.tint) then
+			look.tint = raw.tint
 		end
 	end
-	if type(raw) == "table" and (raw.tint == HairColors.OWN or table.find(HairColors.LIST, raw.tint)) then
-		look.tint = raw.tint
-	end
 	look.tint = look.tint or HairColors.DEFAULT
-	look.skin = look.skin or Look.SKINS[4]
-	look.Face = look.Face or everyday.Face[1].key
 	return look
 end
 
 function Look.encode(look: Look): string
-	local out = { look.skin or "" }
+	local out = {}
 	for _, kind in Look.KINDS do
 		table.insert(out, look[kind] or "")
 	end
@@ -129,14 +123,13 @@ end
 
 function Look.decode(text: string): Look?
 	local parts = string.split(text, "|")
-	if #parts ~= #Look.KINDS + 2 then
+	if #parts ~= #Look.KINDS + 1 then
 		return nil
 	end
 	local look: Look = {}
-	look.skin = parts[1]
 	for i, kind in Look.KINDS do
-		if parts[i + 1] ~= "" then
-			look[kind] = parts[i + 1]
+		if parts[i] ~= "" then
+			look[kind] = parts[i]
 		end
 	end
 	if parts[#parts] ~= "" then
@@ -145,20 +138,7 @@ function Look.decode(text: string): Look?
 	return look
 end
 
--- The skin color offered here that is closest to one from somewhere else.
-function Look.skinLike(color: Color3): string
-	local best, least = Look.SKINS[4], math.huge
-	for _, hex in Look.SKINS do
-		local c = Color3.fromHex(hex)
-		local off = (c.R - color.R) ^ 2 + (c.G - color.G) ^ 2 + (c.B - color.B) ^ 2
-		if off < least then
-			best, least = hex, off
-		end
-	end
-	return best
-end
-
--- Somebody new, in everyday things.
+-- Somebody whose avatar can't be had, in everyday things.
 function Look.random(rng: Random): Look
 	local look: Look = { skin = Look.SKINS[rng:NextInteger(1, #Look.SKINS)] }
 	look.tint = HairColors.NATURAL[rng:NextInteger(1, #HairColors.NATURAL)]

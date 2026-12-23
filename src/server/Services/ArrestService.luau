@@ -32,7 +32,6 @@ local Police = require(ReplicatedStorage.Shared.Config.Police)
 local BagService = require(script.Parent.BagService)
 local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
-local ProgressionService = require(script.Parent.ProgressionService)
 local GarageService = require(script.Parent.GarageService)
 local HeatService = require(script.Parent.HeatService)
 local PoliceAIService = require(script.Parent.PoliceAIService)
@@ -155,7 +154,7 @@ function ArrestService:Bust(player: Player, how: string, cop: Player?)
 		local pay
 		pay, confiscated = PoliceLogic.bounty(bag, heat, escaped)
 		-- The same cop arresting the same suspect again within the window only gets
-		-- the bag share: no per-Heat bounty, no escapee bonus, no XP (alt-account farm).
+		-- the bag share: no per-Heat bounty, no escapee bonus (alt-account farm).
 		local now = os.clock()
 		for pair, at in lastBounty do
 			if now - at >= BOUNTY_WINDOW then
@@ -169,9 +168,6 @@ function ArrestService:Bust(player: Player, how: string, cop: Player?)
 			pay = math.floor(bag * Economy.police.bountyShare)
 		end
 		EconomyService:Grant(cop, pay, "bounty")
-		if not repeatArrest then
-			ProgressionService:AddXP(cop, Economy.police.arrestXpPerHeat * heat, "arrest")
-		end
 		local copData = DataService:GetData(cop)
 		if copData then
 			copData.stats.arrestsMade += 1

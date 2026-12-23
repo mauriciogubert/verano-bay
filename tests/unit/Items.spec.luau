@@ -33,7 +33,6 @@ local function makeTests(): { [string]: () -> () }
 		["weapons and bags mirror their own configs"] = function()
 			for id, def in Weapons.list do
 				expect.eq(Items.list[id].price, def.price, id)
-				expect.eq(Items.list[id].rank, def.rank, id)
 			end
 			expect.deepEq(Bag.caps, { 12000, 25000, 50000 })
 			for tier in Bag.caps do

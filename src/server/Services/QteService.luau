@@ -22,7 +22,15 @@ local CLOCK_SLACK = 0.1 -- seconds a client clock may run ahead
 
 -- reason: "done" | "failed" | "late" | "refused" | "cancelled" (dropped out, hurt, moved away ...)
 export type Result = { ok: boolean, misses: number, perfect: boolean, reason: string }
-export type Options = { part: BasePart, title: string, subtitle: string, difficulty: number, jail: boolean?, step: string? }
+export type Options = {
+	part: BasePart,
+	title: string,
+	subtitle: string,
+	difficulty: number,
+	jail: boolean?,
+	step: string?,
+	walk: boolean?, -- the player may walk along while playing it
+}
 type Active = {
 	id: number,
 	player: Player,
@@ -35,6 +43,7 @@ type Active = {
 	health: number,
 	armor: number,
 	jail: boolean?, -- an inmate may play this one
+	walk: boolean?,
 	callback: (Result) -> (),
 }
 
@@ -106,6 +115,7 @@ function QteService:Begin(
 		health = (humanoid :: Humanoid).Health,
 		armor = Armor.total(player),
 		jail = opts.jail,
+		walk = opts.walk,
 		callback = callback,
 	}
 	Net.fireClient("QteStart", player, {
@@ -118,6 +128,7 @@ function QteService:Begin(
 		title = opts.title,
 		subtitle = opts.subtitle,
 		part = opts.part,
+		walk = opts.walk == true,
 	})
 	return true
 end
@@ -187,7 +198,11 @@ local function watch()
 			continue
 		end
 		event.health, event.armor = event.humanoid.Health, armor
-		if (event.root.Position - event.part.Position - event.offset).Magnitude > Config.moveStuds then
+		local apart = event.root.Position - event.part.Position
+		local gone = if event.walk
+			then apart.Magnitude > Config.walkStuds
+			else (apart - event.offset).Magnitude > Config.moveStuds
+		if gone then
 			stop(event, cancelled(0), true)
 		elseif t - event.startedAt > event.plan.limit + Config.graceSeconds then
 			stop(event, { ok = false, misses = 1, perfect = false, reason = "late" }, true)

@@ -1,7 +1,7 @@
 --!strict
 -- DealerController (GAME_PROMPT 7.1): the Bayview Motors panel. The server opens it
 -- (DealerOpen) from the dealer counter's prompt; Buy sends BuyCar(id) and the server
--- checks rank, cash, garage slots and distance. Closes on the X or 40 studs away.
+-- checks cash, garage slots and distance. Closes on the X or 40 studs away.
 
 local GuiService = game:GetService("GuiService")
 local HttpService = game:GetService("HttpService")
@@ -139,8 +139,7 @@ local function fill()
 		info.TextSize = 12
 		info.TextColor3 = Color3.fromRGB(170, 175, 185)
 		info.TextXAlignment = Enum.TextXAlignment.Left
-		info.Text =
-			string.format("%s  ·  %d mph  ·  rank %d", spec.class, math.round(spec.topSpeed * 0.626), spec.rank)
+		info.Text = string.format("%s  ·  %d mph", spec.class, math.round(spec.topSpeed * 0.626))
 		info.Parent = row
 		local buy = Instance.new("TextButton")
 		buy.AnchorPoint = Vector2.new(1, 0.5)

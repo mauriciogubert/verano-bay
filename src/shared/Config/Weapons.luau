@@ -34,7 +34,6 @@ export type WeaponDef = {
 	mag: number,
 	range: number, -- studs
 	price: number, -- 0 = starter
-	rank: number, -- rank needed to buy
 	pellets: number,
 	spreadDeg: number, -- pellet cone half-angle
 	reloadSeconds: number,
@@ -69,60 +68,62 @@ end
 Weapons.list = {} :: { [string]: WeaponDef }
 
 -- Names are look-alikes on purpose, like the cars.
+-- NO RANKS, LEVELS OR XP, here or anywhere in the game (the owner's decision, 23 December 2026; docs/DECISIONS.md). What
+-- holds a player back from a gun is its price and nothing else, so good guns are expensive: from 1,000 for a first
+-- upgrade to 350,000 for the minigun, climbing faster the better the gun.
 -- Pistols
-add("P9", "pistol", "pistol", "Glokk 17", 1.4, { damage = 18, rpm = 300, mag = 12, range = 250, price = 0, rank = 1, reloadSeconds = 1.4, recoilDeg = 1.2 })
-add("BR9", "pistol", "pistol", "Berreta 92", 1.5, { damage = 19, rpm = 330, mag = 15, range = 250, price = 1200, rank = 1, reloadSeconds = 1.5, recoilDeg = 1.2 })
-add("M19", "pistol", "pistol", "Colter 1911", 1.5, { damage = 25, rpm = 260, mag = 8, range = 250, price = 1800, rank = 2, reloadSeconds = 1.5, recoilDeg = 1.7 })
-add("FN57", "pistol", "pistol", "Five-Sevan", 1.55, { damage = 21, rpm = 380, mag = 20, range = 290, price = 5500, rank = 6, reloadSeconds = 1.6, recoilDeg = 1.0 })
-add("DE50", "pistol", "pistol", "Dezert Eagle", 1.85, { damage = 44, rpm = 170, mag = 7, range = 300, price = 9500, rank = 9, reloadSeconds = 1.9, recoilDeg = 3.6 })
-add("G18", "pistol", "pistol", "Glokk 18C", 1.55, { damage = 14, rpm = 850, auto = true, mag = 24, range = 200, price = 12000, rank = 12, reloadSeconds = 1.7, recoilDeg = 1.5 })
+add("P9", "pistol", "pistol", "Glokk 17", 1.4, { damage = 18, rpm = 300, mag = 12, range = 250, price = 0, reloadSeconds = 1.4, recoilDeg = 1.2 })
+add("BR9", "pistol", "pistol", "Berreta 92", 1.5, { damage = 19, rpm = 330, mag = 15, range = 250, price = 1000, reloadSeconds = 1.5, recoilDeg = 1.2 })
+add("M19", "pistol", "pistol", "Colter 1911", 1.5, { damage = 25, rpm = 260, mag = 8, range = 250, price = 2800, reloadSeconds = 1.5, recoilDeg = 1.7 })
+add("FN57", "pistol", "pistol", "Five-Sevan", 1.55, { damage = 21, rpm = 380, mag = 20, range = 290, price = 14500, reloadSeconds = 1.6, recoilDeg = 1.0 })
+add("DE50", "pistol", "pistol", "Dezert Eagle", 1.85, { damage = 44, rpm = 170, mag = 7, range = 300, price = 27000, reloadSeconds = 1.9, recoilDeg = 3.6 })
+add("G18", "pistol", "pistol", "Glokk 18C", 1.55, { damage = 14, rpm = 850, auto = true, mag = 24, range = 200, price = 41500, reloadSeconds = 1.7, recoilDeg = 1.5 })
 -- Revolvers
-add("SNUB", "revolver", "revolver", "Smyth Snubnose", 1.35, { damage = 30, rpm = 180, mag = 5, range = 160, price = 900, rank = 1, reloadSeconds = 2.0, recoilDeg = 2.2 })
-add("RV6", "revolver", "revolver", "Colter Pythun", 2.3, { damage = 38, rpm = 150, mag = 6, range = 300, price = 3500, rank = 3, reloadSeconds = 2.2, recoilDeg = 2.6 })
+add("SNUB", "revolver", "revolver", "Smyth Snubnose", 1.35, { damage = 30, rpm = 180, mag = 5, range = 160, price = 1000, reloadSeconds = 2.0, recoilDeg = 2.2 })
+add("RV6", "revolver", "revolver", "Colter Pythun", 2.3, { damage = 38, rpm = 150, mag = 6, range = 300, price = 5200, reloadSeconds = 2.2, recoilDeg = 2.6 })
 -- SMGs
-add("UZI", "smg", "rifle", "Uzzi 9mm", 1.9, { damage = 11, rpm = 650, auto = true, mag = 32, range = 170, price = 4500, rank = 4, reloadSeconds = 1.9, recoilDeg = 1.1 })
-add("MX", "smg", "rifle", "Hekler MP-5K", 2.5, { damage = 12, rpm = 750, auto = true, mag = 30, range = 200, price = 6000, rank = 5, reloadSeconds = 2, recoilDeg = 1.2 })
-add("MP7", "smg", "rifle", "Hekler MP-7", 1.9, { damage = 13, rpm = 880, auto = true, mag = 30, range = 210, price = 11000, rank = 9, reloadSeconds = 1.9, recoilDeg = 1.1 })
-add("TOM", "smg", "rifle", "Tommy Gun", 3.0, { damage = 15, rpm = 700, auto = true, mag = 50, range = 190, price = 13000, rank = 11, reloadSeconds = 2.8, recoilDeg = 1.4 })
-add("VEC", "smg", "rifle", "Kriz Vectar", 2.1, { damage = 12, rpm = 1000, auto = true, mag = 25, range = 180, price = 16000, rank = 14, reloadSeconds = 1.8, recoilDeg = 0.9 })
-add("P90", "smg", "rifle", "FM P-90", 1.7, { damage = 13, rpm = 880, auto = true, mag = 50, range = 220, price = 18500, rank = 16, reloadSeconds = 2.4, recoilDeg = 1.0 })
+add("UZI", "smg", "rifle", "Uzzi 9mm", 1.9, { damage = 11, rpm = 650, auto = true, mag = 32, range = 170, price = 8000, reloadSeconds = 1.9, recoilDeg = 1.1 })
+add("MX", "smg", "rifle", "Hekler MP-5K", 2.5, { damage = 12, rpm = 750, auto = true, mag = 30, range = 200, price = 11000, reloadSeconds = 2, recoilDeg = 1.2 })
+add("MP7", "smg", "rifle", "Hekler MP-7", 1.9, { damage = 13, rpm = 880, auto = true, mag = 30, range = 210, price = 27000, reloadSeconds = 1.9, recoilDeg = 1.1 })
+add("TOM", "smg", "rifle", "Tommy Gun", 3.0, { damage = 15, rpm = 700, auto = true, mag = 50, range = 190, price = 36500, reloadSeconds = 2.8, recoilDeg = 1.4 })
+add("VEC", "smg", "rifle", "Kriz Vectar", 2.1, { damage = 12, rpm = 1000, auto = true, mag = 25, range = 180, price = 52500, reloadSeconds = 1.8, recoilDeg = 0.9 })
+add("P90", "smg", "rifle", "FM P-90", 1.7, { damage = 13, rpm = 880, auto = true, mag = 50, range = 220, price = 64000, reloadSeconds = 2.4, recoilDeg = 1.0 })
 -- Shotguns. Class "shotgun" is a pump gun; the others are held like a rifle.
-add("DB", "shotgun", "rifle", "Sawed-Off", 2.2, { damage = 10, pellets = 10, spreadDeg = 8.5, rpm = 150, mag = 2, range = 50, price = 2800, rank = 2, reloadSeconds = 2.2, recoilDeg = 4.5 })
-add("R12", "shotgun", "shotgun", "Remmington 870", 3.4, { damage = 8, pellets = 8, spreadDeg = 5, rpm = 70, mag = 6, range = 80, price = 9000, rank = 10, reloadSeconds = 2.6, recoilDeg = 3.5 })
-add("SPAS", "shotgun", "shotgun", "Spaz-12", 3.2, { damage = 9, pellets = 8, spreadDeg = 4.6, rpm = 80, mag = 8, range = 85, price = 14000, rank = 13, reloadSeconds = 2.8, recoilDeg = 3.5 })
-add("BEN", "shotgun", "rifle", "Benelle M4", 3.4, { damage = 8, pellets = 8, spreadDeg = 4.8, rpm = 170, mag = 7, range = 85, price = 19000, rank = 17, reloadSeconds = 2.8, recoilDeg = 3.0 })
-add("AA12", "shotgun", "rifle", "Auto-12", 3.1, { damage = 6, pellets = 8, spreadDeg = 5.5, rpm = 300, auto = true, mag = 20, range = 75, price = 38000, rank = 28, reloadSeconds = 3.2, recoilDeg = 1.9 })
+add("DB", "shotgun", "rifle", "Sawed-Off", 2.2, { damage = 10, pellets = 10, spreadDeg = 8.5, rpm = 150, mag = 2, range = 50, price = 2800, reloadSeconds = 2.2, recoilDeg = 4.5 })
+add("R12", "shotgun", "shotgun", "Remmington 870", 3.4, { damage = 8, pellets = 8, spreadDeg = 5, rpm = 70, mag = 6, range = 80, price = 31500, reloadSeconds = 2.6, recoilDeg = 3.5 })
+add("SPAS", "shotgun", "shotgun", "Spaz-12", 3.2, { damage = 9, pellets = 8, spreadDeg = 4.6, rpm = 80, mag = 8, range = 85, price = 47000, reloadSeconds = 2.8, recoilDeg = 3.5 })
+add("BEN", "shotgun", "rifle", "Benelle M4", 3.4, { damage = 8, pellets = 8, spreadDeg = 4.8, rpm = 170, mag = 7, range = 85, price = 70000, reloadSeconds = 2.8, recoilDeg = 3.0 })
+add("AA12", "shotgun", "rifle", "Auto-12", 3.1, { damage = 6, pellets = 8, spreadDeg = 5.5, rpm = 300, auto = true, mag = 20, range = 75, price = 150000, reloadSeconds = 3.2, recoilDeg = 1.9 })
 -- Rifles
-add("GAL", "rifle", "rifle", "Galill ARM", 3.2, { damage = 20, rpm = 640, auto = true, mag = 35, range = 380, price = 17000, rank = 16, reloadSeconds = 2.3, recoilDeg = 1.3 })
-add("FAM", "rifle", "rifle", "Famus F1", 2.4, { damage = 18, rpm = 850, auto = true, mag = 25, range = 360, price = 19000, rank = 17, reloadSeconds = 2.3, recoilDeg = 1.3 })
-add("M16", "rifle", "rifle", "Colter M16", 3.4, { damage = 21, rpm = 680, auto = true, mag = 30, range = 430, price = 20000, rank = 18, reloadSeconds = 2.2, recoilDeg = 1.1 })
-add("K7", "rifle", "rifle", "Kalash 47", 3.2, { damage = 24, rpm = 600, auto = true, mag = 30, range = 400, price = 22000, rank = 20, reloadSeconds = 2.2, recoilDeg = 1.6 })
-add("M4", "rifle", "rifle", "Colter M4A1", 3.0, { damage = 21, rpm = 780, auto = true, mag = 30, range = 400, price = 24000, rank = 21, reloadSeconds = 2.1, recoilDeg = 1.1 })
-add("AUG", "rifle", "rifle", "Stayr AUG", 2.5, { damage = 22, rpm = 700, auto = true, mag = 30, range = 440, price = 26000, rank = 22, reloadSeconds = 2.3, recoilDeg = 1.0 })
-add("G36", "rifle", "rifle", "Hekler G-36", 3.2, { damage = 22, rpm = 740, auto = true, mag = 30, range = 430, price = 27000, rank = 23, reloadSeconds = 2.2, recoilDeg = 1.0 })
-add("SCAR", "rifle", "rifle", "FM SKAR-H", 3.1, { damage = 30, rpm = 560, auto = true, mag = 20, range = 450, price = 32000, rank = 26, reloadSeconds = 2.4, recoilDeg = 1.7 })
+add("GAL", "rifle", "rifle", "Galill ARM", 3.2, { damage = 20, rpm = 640, auto = true, mag = 35, range = 380, price = 64000, reloadSeconds = 2.3, recoilDeg = 1.3 })
+add("FAM", "rifle", "rifle", "Famus F1", 2.4, { damage = 18, rpm = 850, auto = true, mag = 25, range = 360, price = 70000, reloadSeconds = 2.3, recoilDeg = 1.3 })
+add("M16", "rifle", "rifle", "Colter M16", 3.4, { damage = 21, rpm = 680, auto = true, mag = 30, range = 430, price = 76500, reloadSeconds = 2.2, recoilDeg = 1.1 })
+add("K7", "rifle", "rifle", "Kalash 47", 3.2, { damage = 24, rpm = 600, auto = true, mag = 30, range = 400, price = 89500, reloadSeconds = 2.2, recoilDeg = 1.6 })
+add("M4", "rifle", "rifle", "Colter M4A1", 3.0, { damage = 21, rpm = 780, auto = true, mag = 30, range = 400, price = 96000, reloadSeconds = 2.1, recoilDeg = 1.1 })
+add("AUG", "rifle", "rifle", "Stayr AUG", 2.5, { damage = 22, rpm = 700, auto = true, mag = 30, range = 440, price = 105000, reloadSeconds = 2.3, recoilDeg = 1.0 })
+add("G36", "rifle", "rifle", "Hekler G-36", 3.2, { damage = 22, rpm = 740, auto = true, mag = 30, range = 430, price = 110000, reloadSeconds = 2.2, recoilDeg = 1.0 })
+add("SCAR", "rifle", "rifle", "FM SKAR-H", 3.1, { damage = 30, rpm = 560, auto = true, mag = 20, range = 450, price = 135000, reloadSeconds = 2.4, recoilDeg = 1.7 })
 -- Snipers
-add("MOS", "sniper", "sniper", "Mozin Nagat", 4.4, { scope = { 28, 14 }, damage = 88, rpm = 42, mag = 5, range = 800, price = 12000, rank = 12, reloadSeconds = 2.8, recoilDeg = 6.5 })
-add("DMR", "sniper", "sniper", "Springfeld M14", 3.9, { scope = { 30, 16 }, damage = 46, rpm = 220, mag = 10, range = 750, price = 21000, rank = 19, reloadSeconds = 2.4, recoilDeg = 3.2 })
-add("SR1", "sniper", "sniper", "Remmington 700", 4.2, { scope = { 25, 9 }, damage = 100, rpm = 40, mag = 1, range = 900, price = 30000, rank = 25, reloadSeconds = 1.5, recoilDeg = 7 })
-add("AWP", "sniper", "sniper", "Arktik .338", 4.3, { scope = { 22, 8 }, damage = 140, rpm = 44, mag = 5, range = 1100, price = 45000, rank = 32, reloadSeconds = 2.8, recoilDeg = 7.5 })
-add("BAR50", "sniper", "sniper", "Barrit .50", 4.9, { scope = { 22, 6 }, damage = 175, rpm = 90, mag = 10, range = 1300, price = 75000, rank = 40, reloadSeconds = 3.4, recoilDeg = 9 })
+add("MOS", "sniper", "sniper", "Mozin Nagat", 4.4, { scope = { 28, 14 }, damage = 88, rpm = 42, mag = 5, range = 800, price = 41500, reloadSeconds = 2.8, recoilDeg = 6.5 })
+add("DMR", "sniper", "sniper", "Springfeld M14", 3.9, { scope = { 30, 16 }, damage = 46, rpm = 220, mag = 10, range = 750, price = 83000, reloadSeconds = 2.4, recoilDeg = 3.2 })
+add("SR1", "sniper", "sniper", "Remmington 700", 4.2, { scope = { 25, 9 }, damage = 100, rpm = 40, mag = 1, range = 900, price = 125000, reloadSeconds = 1.5, recoilDeg = 7 })
+add("AWP", "sniper", "sniper", "Arktik .338", 4.3, { scope = { 22, 8 }, damage = 140, rpm = 44, mag = 5, range = 1100, price = 180000, reloadSeconds = 2.8, recoilDeg = 7.5 })
+add("BAR50", "sniper", "sniper", "Barrit .50", 4.9, { scope = { 22, 6 }, damage = 175, rpm = 90, mag = 10, range = 1300, price = 255000, reloadSeconds = 3.4, recoilDeg = 9 })
 -- Heavy
-add("M249", "heavy", "rifle", "FM Minimee", 3.7, { damage = 20, rpm = 780, auto = true, mag = 100, range = 420, price = 48000, rank = 30, reloadSeconds = 4.4, recoilDeg = 1.2 })
-add("M60", "heavy", "rifle", "M60 \"Hog\"", 4.0, { damage = 27, rpm = 550, auto = true, mag = 100, range = 450, price = 52000, rank = 33, reloadSeconds = 4.8, recoilDeg = 1.6 })
+add("M249", "heavy", "rifle", "FM Minimee", 3.7, { damage = 20, rpm = 780, auto = true, mag = 100, range = 420, price = 165000, reloadSeconds = 4.4, recoilDeg = 1.2 })
+add("M60", "heavy", "rifle", "M60 \"Hog\"", 4.0, { damage = 27, rpm = 550, auto = true, mag = 100, range = 450, price = 190000, reloadSeconds = 4.8, recoilDeg = 1.6 })
 add("RPG", "heavy", "rifle", "RPG-7", 4.2, {
 	damage = 220,
 	rpm = 30,
 	mag = 1,
 	range = 900,
-	price = 90000,
-	rank = 45,
+	price = 300000,
 	reloadSeconds = 3.2,
 	recoilDeg = 5,
 	rocket = { speed = 260, radius = 24, carShare = 2.2 },
 	restock = { price = 1500, packs = { 1, 3 }, max = 10 },
 })
-add("MINI", "heavy", "rifle", "Minigun", 3.8, { damage = 16, rpm = 960, auto = true, mag = 200, range = 380, price = 150000, rank = 50, reloadSeconds = 6, recoilDeg = 0.8 })
+add("MINI", "heavy", "rifle", "Minigun", 3.8, { damage = 16, rpm = 960, auto = true, mag = 200, range = 380, price = 355000, reloadSeconds = 6, recoilDeg = 0.8 })
 -- Thrown, and the police stun gun
 add("FRAG", "thrown", "grenade", "Frag Grenade", 0.6, {
 	grenade = { speed = 75, radius = 16, fuse = 0.15, maxFlight = 4 },
@@ -131,8 +132,7 @@ add("FRAG", "thrown", "grenade", "Frag Grenade", 0.6, {
 	rpm = 60,
 	mag = 1,
 	range = 60,
-	price = 2500,
-	rank = 8,
+	price = 22500,
 	reloadSeconds = 0.6,
 	color = Color3.fromRGB(215, 120, 40),
 	size = Vector3.new(0.6, 0.8, 0.6),
@@ -144,7 +144,6 @@ add("STUN", "pistol", "pistol", "Stun Gun", 1.2, {
 	mag = 1,
 	range = 25,
 	price = 0,
-	rank = 1,
 	reloadSeconds = 0.1,
 	color = Color3.fromRGB(230, 200, 40),
 	recoilDeg = 1.0,
@@ -166,7 +165,7 @@ Weapons.kinds = {
 }
 
 -- The police kit (GAME_PROMPT 7.5): given on duty instead of owned weapons, with
--- unlimited rounds. A kit weapon still needs its def.rank (R12: rank 10).
+-- unlimited rounds.
 Weapons.policeKit = { "STUN", "P9", "R12" }
 Weapons.stunSeconds = 3
 

@@ -14,12 +14,10 @@ local RunService = game:GetService("RunService")
 
 local HeatConfig = require(ReplicatedStorage.Shared.Config.Heat)
 local HeatLogic = require(ReplicatedStorage.Shared.Logic.Heat)
-local ProgressionConfig = require(ReplicatedStorage.Shared.Config.Progression)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local Notify = require(script.Parent.Parent.Util.Notify)
 local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
 local Zones = require(script.Parent.Parent.Util.Zones)
-local ProgressionService = require(script.Parent.ProgressionService)
 
 type State = {
 	level: number,
@@ -271,7 +269,6 @@ local function tick(dt: number)
 				setLevel(player, s, 0)
 				print(`[Heat] {player.Name} evaded Heat {level}`)
 				Notify.send(player, "You lost them.", "good")
-				ProgressionService:AddXP(player, ProgressionConfig.xp.EvadePerLevel * level, "evade")
 				continue
 			end
 		end

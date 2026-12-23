@@ -117,7 +117,7 @@ local function respawn(player: Player, where: string)
 	for attempt = 1, SPAWN_ATTEMPTS do
 		local err: any
 		ok, err = pcall(function()
-			R6Character.spawn(player) -- always R6, dressed by LookService
+			R6Character.spawn(player) -- always R6, the player's own avatar (LookService)
 		end)
 		if ok or player.Parent ~= Players then
 			break
@@ -263,7 +263,7 @@ function HealthService:Damage(
 	if humanoid == nil or humanoid.Health <= 0 or s.downed or s.respawning or amount <= 0 then
 		return 0
 	end
-	if player:GetAttribute("NeedsLook") == true or player:GetAttribute("Jailed") == true or Workspace:GetServerTimeNow() < s.protectedUntil then
+	if player:GetAttribute("Jailed") == true or Workspace:GetServerTimeNow() < s.protectedUntil then
 		return 0
 	end
 	local hitCop = false

@@ -1,4 +1,4 @@
---!strict
+--!nonstrict
 local expect = require("./expect")
 local loadShared = require("./loadShared")
 
@@ -86,6 +86,11 @@ local function makeTests(): { [string]: () -> () }
 			local kept: any = { version = 2, ownedWeapons = { P9 = true }, inventory = { b4 = { id = "bar", n = 2 } } }
 			Migrations.migrate(kept, MigrationSteps, 3)
 			expect.deepEq(kept.inventory, { b4 = { id = "bar", n = 2 } })
+		end,
+		["v4 -> v5 drops ranks, XP and made-up characters"] = function()
+			local d: any = { version = 4, xp = 900, rank = 4, cash = 5, look = { Hat = "cap" }, lookDone = true }
+			expect.eq(Migrations.migrate(d, MigrationSteps, 5), true, "ok")
+			expect.deepEq(d, { version = 5, cash = 5, look = {} }, "everybody is their own avatar again")
 		end,
 	}
 end

@@ -35,7 +35,7 @@ local function open(page: Frame): () -> ()
 		Kit.row(list, {
 			icon = Art.apps.team,
 			title = "Police officer",
-			sub = if cop then "That's you" else "Needs rank 5",
+			sub = if cop then "That's you" else "Keep the streets clean",
 			buttons = if cop
 				then nil
 				else {
@@ -49,7 +49,7 @@ local function open(page: Frame): () -> ()
 		})
 		Kit.note(
 			list,
-			"To join the police you need rank 5, no stars and an empty bag. About a third of the server can be police."
+			"To join the police you need no stars and an empty bag. About a third of the server can be police."
 		)
 		Kit.heading(list, "Passive mode")
 		Kit.row(list, {

@@ -13,8 +13,6 @@ function DefaultData.template(): Types.SaveData
 	return {
 		version = Data.schemaVersion,
 		cash = Economy.startingCash,
-		xp = 0,
-		rank = 1,
 		ownedCars = {},
 		garageSlots = Economy.startingGarageSlots,
 		ownedWeapons = { [Economy.starterWeapon] = true },
@@ -25,7 +23,6 @@ function DefaultData.template(): Types.SaveData
 		inventory = {},
 		cosmetics = {},
 		look = {}, -- Logic/Look; empty until the player made their character
-		lookDone = false,
 		clothes = {},
 		customs = {},
 		savings = 0,

@@ -1,6 +1,6 @@
 --!strict
 -- TeamService (GAME_PROMPT 7.5): the Criminals and Police teams.
---   * Going on duty: the PD duty desk or the SetTeam remote (phone). Needs rank 5, no
+--   * Going on duty: the PD duty desk or the SetTeam remote (phone). Needs no
 --     cop ban, room under the cap (ceil(players x 0.35)), Heat 0 and an empty bag.
 --     On duty the player gets the police kit instead of their own weapons.
 --   * Duty pay: $100 for each full minute on duty while someone in the server is wanted.
@@ -26,7 +26,6 @@ local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
 local HeatService = require(script.Parent.HeatService)
 local PoliceAIService = require(script.Parent.PoliceAIService)
-local ProgressionService = require(script.Parent.ProgressionService)
 local VehicleService = require(script.Parent.VehicleService)
 local WeaponService = require(script.Parent.WeaponService)
 local Analytics = require(script.Parent.Parent.Util.Analytics)
@@ -98,7 +97,6 @@ function TeamService:CanJoinWith(player: Player, policeCount: number, playerCoun
 		return false, "Still loading"
 	end
 	return PoliceLogic.canJoin(
-		ProgressionService:GetRank(player),
 		data.copBanUntil,
 		os.time(),
 		policeCount,
@@ -138,7 +136,7 @@ function TeamService:Join(player: Player): (boolean, string?)
 	WeaponService:RefreshTools(player)
 	placeAt(player, "PoliceSpawn")
 	Notify.send(player, "On duty. Cuff wanted players for bounties.", "good")
-	Analytics.count(player, "PoliceJoin", tostring(ProgressionService:GetRank(player)))
+	Analytics.count(player, "PoliceJoin")
 	print(`[Team] {player.Name} joined the police ({TeamService:PoliceCount()} on duty)`)
 	return true, nil
 end

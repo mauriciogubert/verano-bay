@@ -4,8 +4,7 @@
 -- published server; Studio playtests are no-ops.
 --   * Economy: one currency, "Cash". transactionType comes from
 --     Config/Economy.transactionTypes[reason] (Gameplay or Shop), itemSku = reason.
---   * Onboarding funnel (one-time): 1 Joined, 2 First robbery step, 3 First deposit,
---     4 Reached rank 2.
+--   * Onboarding funnel (one-time): 1 Joined, 2 First robbery step, 3 First deposit.
 --   * Robbery funnel (recurring, one session per robbery run per player):
 --     1 Started, 2 Alarm, 3 Paid, 4 Banked.
 --   * Custom counters, batched every 30 s: Arrest, JailEscape, PoliceJoin, CarBought,
@@ -20,7 +19,7 @@ local Economy = require(ReplicatedStorage.Shared.Config.Economy)
 
 local CURRENCY = "Cash"
 local FLUSH_SECONDS = 30
-local ONBOARDING = { "Joined", "First robbery step", "First deposit", "Reached rank 2" }
+local ONBOARDING = { "Joined", "First robbery step", "First deposit" }
 local ROBBERY_STEPS = { "Started", "Alarm", "Paid", "Banked" }
 
 local Analytics = {}

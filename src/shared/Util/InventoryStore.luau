@@ -40,8 +40,7 @@ end
 
 -- What the wheel shows now (the kit on police duty).
 function InventoryStore.view(): { [number]: Inventory.WheelEntry }
-	local rank = Players.LocalPlayer:GetAttribute("Rank")
-	local kit = if onDuty() then Inventory.kit(if type(rank) == "number" then rank else 1) else nil
+	local kit = if onDuty() then Inventory.kit() else nil
 	return Inventory.wheelView(InventoryStore.model, kit)
 end
 

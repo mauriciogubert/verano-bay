@@ -11,23 +11,21 @@ return function(Shared: Instance): { [string]: () -> () }
 		["a look survives the trip"] = function()
 			for seed = 1, 20 do
 				local look = Look.random(Random.new(seed))
+				look.skin = nil
 				expect.deepEq(Look.decode(Look.encode(look)), look)
 			end
 			expect.eq(Look.decode("nonsense"), nil)
 		end,
-		["there is plenty of everything, and a new player may take any of it"] = function()
+		["there is plenty of everything"] = function()
 			local keys = {}
 			for _, kind in Look.KINDS do
 				expect.eq(#Look.catalog(kind) >= 25, true, kind)
 				for _, item in Look.catalog(kind) do
 					expect.eq(Look.kindOf(item.key), kind)
-					expect.eq(Look.isStarter(item.key), true)
 					expect.eq(keys[item.key], nil, "one key, one thing")
 					keys[item.key] = true
 				end
 			end
-			expect.eq(Look.isStarter("officer"), false)
-			expect.eq(Look.isStarter("#55"), false)
 		end,
 		["hair has one of the colors, or its own paint"] = function()
 			local colors = (require :: any)((Shared :: any).Config.HairColors)
@@ -39,17 +37,11 @@ return function(Shared: Instance): { [string]: () -> () }
 				expect.eq(table.find(colors.LIST, tint) ~= nil, true)
 			end
 			for key in colors.twins do
-				expect.eq(Look.isStarter(key), true, "a twin is still a thing somebody can own")
+				expect.eq(Look.kindOf(key) ~= nil, true, "a twin is still a thing somebody can own")
 			end
-		end,
-		["the closest skin color"] = function()
-			for _, hex in Look.SKINS do
-				expect.eq(Look.skinLike(Color3.fromHex(hex)), hex)
-			end
-			expect.eq(Look.skinLike(Color3.new(0, 0, 0)), Look.SKINS[#Look.SKINS])
 		end,
 		["the longest look fits through the remote"] = function()
-			local look = { skin = Look.SKINS[1], tint = "#4a3022" }
+			local look = { tint = "#4a3022" }
 			for _, kind in Look.KINDS do
 				look[kind] = "#1234567890123456"
 			end
@@ -57,16 +49,16 @@ return function(Shared: Instance): { [string]: () -> () }
 		end,
 		["clean drops what is not theirs and what does not belong"] = function()
 			local shirt, hat = Look.catalog("Shirt")[2].key, Look.catalog("Hat")[1].key
-			local look = Look.clean({ Shirt = shirt, Pants = hat, Hat = hat, Hair = 4, skin = "#123456" }, function(key)
+			local look = Look.clean({ Shirt = shirt, Pants = hat, Hat = hat, Hair = 4, Back = Look.NONE, Face = Look.NONE }, function(key)
 				return key ~= hat
 			end)
 			expect.eq(look.Shirt, shirt)
 			expect.eq(look.Pants, nil)
 			expect.eq(look.Hat, nil)
 			expect.eq(look.Hair, nil)
-			expect.eq(look.skin, Look.SKINS[4])
-			expect.eq(look.Face ~= nil, true, "nobody is without a face")
-			expect.eq(Look.clean(nil, yes).skin, Look.SKINS[4])
+			expect.eq(look.Back, Look.NONE, "nothing there, on purpose")
+			expect.eq(look.Face, nil, "nobody is without a face")
+			expect.eq(Look.clean(nil, yes).Shirt, nil, "their own")
 		end,
 		["uniforms are not offered"] = function()
 			for _, item in Look.catalog("Shirt") do

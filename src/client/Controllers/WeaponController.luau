@@ -2,7 +2,7 @@
 -- WeaponController (GAME_PROMPT 7.6, combat-movement plan Group B, docs/plans/reference-video-2.md section 4):
 -- fires the equipped weapon through the Input Action System. The client casts for instant feedback (muzzle
 -- flash, tracer, blood, hit marker) and sends FireWeapon; the server re-casts and applies the damage.
---   Fire: left mouse, R2, or the touch FIRE button. Reload: R, X, or the touch button. Aim: right mouse, E or L2
+--   Fire: left mouse, R2, or the touch FIRE button. Reload: R, X, or the touch button. Aim: right mouse, F or L2
 --   (CameraFeelController pushes the camera in and narrows the FOV). With a class "grenade" weapon these do
 --   nothing here: the grenade controller owns the throw.
 --   Aim is physical. The barrel hangs on a spring that swings after the camera (Weapons.heft: how heavy the class is),
@@ -11,7 +11,7 @@
 --   is not a crosshair: it is drawn where the barrel of the gun in the hand points right now, wherever that is, so it
 --   swings with the arm on the move and is only steady while aiming.
 --   Scope (class "sniper"): aiming shows a full-screen scope; the mouse wheel steps through def.scope.
---   Shoulder: F (or DPadRight) swaps the camera shoulder, in the always-on InputContext "Camera".
+--   Shoulder: ` (or DPadRight) swaps the camera shoulder, in the always-on InputContext "Camera".
 --   On foot, armed or not, the camera sits over the shoulder (in camera space, see writeOffset) with the mouse
 --   locked, and the body turns on a spring to face the camera (aiming, firing, a grenade in hand, a sidestep,
 --   standing still) or its travel (see Aim.facingYaw). A gun that is out but not aimed or fired rests in its carry
@@ -124,7 +124,6 @@ local stride, stepAmp = 0, 0 -- the stride's phase (radians) and how far its ste
 local barrelDir = Vector3.new(0, 0, -1) -- where the gun in the hand points, as it is drawn
 local waitingShot: number? = nil -- os.clock of a trigger pull that waits for the gun to come up
 local ready = false -- LocalReady as last written
-local aimMouse, aimKey = false, false -- the two buttons that aim
 local bodyYaw: number? = nil -- the eased facing of the body, radians; nil while the body is not ours
 local bodyYawVel = 0 -- rad/s of the body-yaw spring (the rate of the body's lag behind its target)
 local lastFaceYaw: number? = nil -- LocalFaceYaw as last written
@@ -1221,7 +1220,7 @@ function WeaponController:Start()
 	context.Enabled = false
 	local fire = action(context, "Fire", { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2 }, touchFire)
 	local reloadAction = action(context, "Reload", { Enum.KeyCode.R, Enum.KeyCode.ButtonX })
-	local aim = action(context, "Aim", { Enum.KeyCode.MouseRightButton, Enum.KeyCode.ButtonL2 })
+	local aim = action(context, "Aim", { Enum.KeyCode.F, Enum.KeyCode.MouseRightButton, Enum.KeyCode.ButtonL2 })
 	context.Parent = gui
 
 	-- Always on, armed or not: the camera shoulder swap.
@@ -1230,7 +1229,7 @@ function WeaponController:Start()
 	cameraContext.Priority = 1000
 	cameraContext.Sink = false
 	cameraContext.Enabled = true
-	local swapKey = action(cameraContext, "ShoulderSwap", { Enum.KeyCode.F, Enum.KeyCode.DPadRight })
+	local swapKey = action(cameraContext, "ShoulderSwap", { Enum.KeyCode.Backquote, Enum.KeyCode.DPadRight })
 	cameraContext.Parent = gui
 	local savedSide = player:GetAttribute("ShoulderSide")
 	shoulderSide = if type(savedSide) == "number" and savedSide < 0 then -1 else 1
@@ -1258,26 +1257,10 @@ function WeaponController:Start()
 	end)
 	reloadAction.Pressed:Connect(reload)
 	aim.Pressed:Connect(function()
-		aimMouse = true
 		setAiming(true)
 	end)
 	aim.Released:Connect(function()
-		aimMouse = false
-		setAiming(aimKey)
-	end)
-	-- E aims too. Read here and not through an action: a proximity prompt on the screen takes the key from those.
-	-- (InteractController uses a prompt on a tap of E while a gun is out, and leaves a held E to this.)
-	UserInputService.InputBegan:Connect(function(input: InputObject)
-		if input.KeyCode == Enum.KeyCode.E and context.Enabled and UserInputService:GetFocusedTextBox() == nil then
-			aimKey = true
-			setAiming(true)
-		end
-	end)
-	UserInputService.InputEnded:Connect(function(input: InputObject)
-		if input.KeyCode == Enum.KeyCode.E and aimKey then
-			aimKey = false
-			setAiming(aimMouse)
-		end
+		setAiming(false)
 	end)
 	swapKey.Pressed:Connect(function()
 		if not Modal.any() then

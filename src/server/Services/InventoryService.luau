@@ -24,7 +24,6 @@ local Limbs = require(Shared.Logic.Limbs)
 local Net = require(Shared.Net.Net)
 local DataService = require(script.Parent.DataService)
 local HealthService = require(script.Parent.HealthService)
-local ProgressionService = require(script.Parent.ProgressionService)
 local WeaponService = require(script.Parent.WeaponService)
 local HandItems = require(script.Parent.Parent.Util.HandItems)
 local Near = require(script.Parent.Parent.Util.Near)
@@ -423,7 +422,7 @@ local function onEquip(player: Player, segment: number)
 	if model == nil or humanoid == nil or not canAct(player) or humanoid.SeatPart ~= nil then
 		return
 	end
-	local kit = if onDuty(player) then Inventory.kit(ProgressionService:GetRank(player)) else nil
+	local kit = if onDuty(player) then Inventory.kit() else nil
 	local entry = Inventory.wheelView(model, kit)[segment]
 	if entry == nil then
 		return

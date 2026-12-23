@@ -15,7 +15,6 @@ local BagService = require(script.Parent.BagService)
 local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
 local HeatService = require(script.Parent.HeatService)
-local ProgressionService = require(script.Parent.ProgressionService)
 local Notify = require(script.Parent.Parent.Util.Notify)
 
 local BankService = {}
@@ -61,10 +60,6 @@ end
 local function save(player: Player, n: number)
 	local data = DataService:GetData(player)
 	if data == nil or n == 0 then
-		return
-	end
-	if ProgressionService:GetRank(player) < Config.bank.savingsRank then
-		Notify.send(player, `Savings open at rank {Config.bank.savingsRank}`, "bad")
 		return
 	end
 	if n > 0 then

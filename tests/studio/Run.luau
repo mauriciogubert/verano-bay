@@ -28,7 +28,6 @@ local SPECS = {
 	"VehicleMath",
 	"TrafficLogic",
 	"RoadGraph",
-	"Progression",
 	"Heat",
 	"Weapons",
 	"Grenade",

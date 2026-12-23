@@ -11,7 +11,7 @@
 --     an officer.
 --
 --   * On police duty (Phase 4) the tools are the police kit instead (stun gun, P9,
---     R12 at rank 10) with unlimited rounds. Cops can't hurt cops or police units; a
+--     R12) with unlimited rounds. Cops can't hurt cops or police units; a
 --     cop who hits a Heat-0 player or knocks down a pedestrian gets a strike instead.
 --   * Passive players can't fire.
 --   * Grenades (class "grenade", FRAG) are Tools too, with Mag 1 and Total = grenades owned, but never go through
@@ -48,7 +48,6 @@ local Body = require(ReplicatedStorage.Shared.Util.Body)
 local Limbs = require(ReplicatedStorage.Shared.Logic.Limbs)
 local Ragdoll = require(ReplicatedStorage.Shared.Util.Ragdoll)
 local TrafficService = require(script.Parent.TrafficService)
-local ProgressionService = require(script.Parent.ProgressionService)
 local VehicleService = require(script.Parent.VehicleService)
 local Vehicles = require(Shared.Config.Vehicles)
 local PoliceEvents = require(script.Parent.Parent.Util.PoliceEvents)
@@ -93,12 +92,9 @@ local function stateOf(player: Player): PlayerState
 	return s
 end
 
--- A police-kit weapon for this player right now (on duty, rank high enough).
+-- A police-kit weapon for this player right now (on duty).
 local function isKit(player: Player, id: string): boolean
-	if player:GetAttribute("Police") ~= true or table.find(Config.policeKit, id) == nil then
-		return false
-	end
-	return ProgressionService:GetRank(player) >= Config.list[id].rank
+	return player:GetAttribute("Police") == true and table.find(Config.policeKit, id) ~= nil
 end
 
 local function totalOf(player: Player, id: string): number

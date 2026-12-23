@@ -14,8 +14,7 @@ export type OwnedCar = {
 export type SaveData = {
 	version: number, -- schema version; starts at 1; Migrations.luau upgrades old saves
 	cash: number, -- banked dollars, integer
-	xp: number,
-	rank: number,
+	-- No xp, rank or level: the game has none and never will (docs/DECISIONS.md).
 	ownedCars: { [string]: OwnedCar }, -- key = GUID from HttpService:GenerateGUID(false)
 	garageSlots: number,
 	ownedWeapons: { [string]: boolean },
@@ -24,7 +23,6 @@ export type SaveData = {
 	inventory: { [string]: { id: string, n: number } }, -- slot address -> stack, see Logic/Inventory (schema v3)
 	cosmetics: { [string]: boolean },
 	look: { [string]: string }, -- Logic/Look
-	lookDone: boolean, -- made their character
 	clothes: { [string]: boolean }, -- owned, by Wardrobe key or "#id"
 	customs: { [string]: { k: string, n: string } }, -- "#id" -> kind and name of a Marketplace item bought by id
 	savings: number, -- nothing takes this but the player

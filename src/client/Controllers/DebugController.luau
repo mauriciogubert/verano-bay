@@ -115,7 +115,7 @@ local function buildPanel()
 	toggle.Type = Enum.InputActionType.Bool
 	toggle.Parent = context
 	local toggleKey = Instance.new("InputBinding")
-	toggleKey.KeyCode = Enum.KeyCode.Backquote
+	toggleKey.KeyCode = Enum.KeyCode.F4
 	toggleKey.Parent = toggle
 	toggle.Pressed:Connect(function()
 		frame.Visible = not frame.Visible

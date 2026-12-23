@@ -19,7 +19,6 @@ return {
 		bountyShare = 0.5, -- of the suspect's bag; the rest is confiscated
 		bountyPerHeat = 250,
 		escapedMultiplier = 2, -- re-arresting a jail escapee
-		arrestXpPerHeat = 150,
 		dutyPayPerMinute = 100, -- only while someone in the server is wanted
 		strikeFine = 500,
 		recoveryShare = 0.25, -- of a dropped bag a cop picks up

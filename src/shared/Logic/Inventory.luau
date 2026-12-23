@@ -421,15 +421,9 @@ function Inventory.effects(model: Model): {
 	return sum
 end
 
--- The police kit guns a cop of this rank carries.
-function Inventory.kit(rank: number): { string }
-	local kit = {}
-	for _, id in Weapons.policeKit do
-		if rank >= Weapons.list[id].rank then
-			table.insert(kit, id)
-		end
-	end
-	return kit
+-- The police kit guns, in wheel order.
+function Inventory.kit(): { string }
+	return table.clone(Weapons.policeKit)
 end
 
 -- What the wheel shows, by segment. On police duty (kit given) the kit comes first, then the player's own

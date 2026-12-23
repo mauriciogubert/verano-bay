@@ -26,4 +26,11 @@ steps[3] = function(data)
 	data.inventory = Inventory.validate(data.inventory)
 end
 
+-- v4 -> v5: ranks and XP are gone for good, and so are made-up characters: everybody is their own Roblox avatar. The
+-- clothes somebody bought stay in the closet.
+steps[4] = function(data)
+	data.xp, data.rank = nil, nil
+	data.look, data.lookDone = {}, nil
+end
+
 return steps

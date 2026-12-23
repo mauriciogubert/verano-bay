@@ -7,7 +7,7 @@
 --     10 s apart, not while jailed, downed or on duty). Its doors start locked for everybody
 --     but the owner and their crew (LockService). A stolen car can be registered at a garage (Register).
 --   * Dealership: the DealerCounter prompt opens the dealer panel (DealerOpen);
---     BuyCar(id) needs the player within 40 studs of the counter, the rank, the cash
+--     BuyCar(id) needs the player within 40 studs of the counter, the cash
 --     and a free garage slot, and only sells each model once.
 --   * Bag tiers: BuyBagTier (a row of the gun shop's panel) near its counter buys the next tier at Config/Economy.bagTierPrices.
 
@@ -26,7 +26,6 @@ local Vehicles = require(ReplicatedStorage.Shared.Config.Vehicles)
 local BagService = require(script.Parent.BagService)
 local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
-local ProgressionService = require(script.Parent.ProgressionService)
 local VehicleService = require(script.Parent.VehicleService)
 local Analytics = require(script.Parent.Parent.Util.Analytics)
 local Notify = require(script.Parent.Parent.Util.Notify)
@@ -223,9 +222,6 @@ function GarageService:BuyCar(player: Player, id: string): (boolean, string?)
 	if data == nil then
 		return false, "Not loaded"
 	end
-	if ProgressionService:GetRank(player) < spec.rank then
-		return false, `Needs rank {spec.rank}`
-	end
 	local count = 0
 	for _, car in data.ownedCars do
 		count += 1
@@ -335,7 +331,7 @@ function GarageService:BuyBagTier(player: Player): (boolean, string?)
 		return false, `Needs ${price}`
 	end
 	data.bagTier = nextTier
-	BagService:Add(player, 0, 0, false) -- republishes BagCap
+	BagService:Add(player, 0) -- republishes BagCap
 	print(`[Garage] {player.Name} bought bag tier {nextTier} for ${price}`)
 	return true, nil
 end

@@ -1,19 +1,21 @@
 --!strict
--- LookService: what players look like. Nobody plays as their Roblox avatar: a new player makes a character from the starter
--- things (attribute NeedsLook until they did), and later changes at closets, barbershops and clothing stores.
---   * data.look (Logic/Look), data.clothes (owned keys) and data.customs (Marketplace items bought by id).
+-- LookService: what players look like. Everybody is their own Roblox avatar, on an R6 body: nothing to fill in, nobody is
+-- asked who they are. Closets, barbershops and clothing stores put things over it.
+--   * The avatar is looked up once per visit. What an R6 body can't wear is made up for: layered hair is put on as a piece,
+--     and somebody in nothing but layered clothes gets plain ones, not a bare body.
+--   * data.look (Logic/Look: only what is worn over the avatar), data.clothes (owned keys) and data.customs (Marketplace
+--     items bought by id).
 --   * An item bought by id is built once per server into ReplicatedStorage.CustomWear.<#id> (attributes Kind, Title,
 --     Template; accessories also a part "Piece" with Limb and At), where Outfit finds it on both sides.
---   * While making the character anything is free: the catalog, items by id (LookFind) and what the player's own Roblox
---     avatar wears (LookMine). `tried` remembers what was looked up, so that LookMake can keep it.
 --   * On police duty the uniform goes over it, in jail the orange suit; hair, face and skin stay.
--- Player attributes: NeedsLook, Dress (what a witness would describe), Masked. HeatService compares them.
+-- Player attributes: Dress (what a witness would describe), Masked. HeatService compares them.
 
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
+local HairColors = require(Shared.Config.HairColors)
 local Look = require(Shared.Logic.Look)
 local Net = require(Shared.Net.Net)
 local Outfit = require(Shared.Util.Outfit)
@@ -28,6 +30,8 @@ local R6Character = require(script.Parent.Parent.Util.R6Character)
 
 local REACH = 14
 local MAX_CUSTOMS = 60
+local AVATAR_WAIT = 8 -- seconds a spawn waits for the avatar
+local AVATAR_TRIES = 3
 local PLACES = { "Closet", "Barber", "ClothesCounter" }
 local ACCESSORY = {
 	[8] = "HatAccessory",
@@ -44,7 +48,9 @@ local LookService = {}
 
 local folder: Folder
 local building: { [string]: boolean } = {}
-local tried: { [Player]: Look.Customs } = {}
+
+type Avatar = { description: HumanoidDescription, hair: { string }, fill: Look.Look }
+local avatars: { [Player]: Avatar } = {}
 local asking: { [Player]: boolean } = {}
 
 -- Newer hair is a layer made for smaller heads. A blocky body doesn't wear it by itself: this much bigger, at the crown.
@@ -160,16 +166,11 @@ end
 
 local function lookOf(player: Player): Look.Look
 	local data = DataService:GetData(player)
-	local look: Look.Look
-	if data and data.lookDone then
-		look = table.clone(data.look)
-	else
-		look = Look.random(Random.new(player.UserId))
-	end
+	local look: Look.Look = if data then table.clone(data.look) else {}
 	local jailed, police = player:GetAttribute("Jailed") == true, player:GetAttribute("Police") == true
 	if jailed or police then
 		for _, kind in { "Hat", "Neck", "Shoulder", "Waist", "Back" } do
-			look[kind] = nil :: any
+			look[kind] = Look.NONE
 		end
 	end
 	if jailed then
@@ -189,12 +190,76 @@ end
 local function wear(player: Player, model: Model?)
 	local character = model or player.Character
 	if character then
-		Outfit.wear(character, lookOf(player) :: any)
-		if model == nil then
-			WornGear.refresh(character, InventoryService:Worn(player))
-		end
+		Outfit.over(character, lookOf(player) :: any)
+		WornGear.refresh(character, InventoryService:Worn(player))
 	end
 	publish(player)
+end
+
+-- The avatar -------------------------------------------------------------------------------------------------------
+
+-- Looks the player's avatar up. Yields.
+local function fetch(player: Player)
+	if asking[player] or avatars[player] then
+		return
+	end
+	asking[player] = true
+	for attempt = 1, AVATAR_TRIES do
+		local ok, result = pcall(function()
+			return Players:GetHumanoidDescriptionFromUserIdAsync(player.UserId)
+		end)
+		if ok then
+			local avatar: Avatar = { description = result, hair = {}, fill = {} }
+			local layered = false
+			for _, worn in result:GetAccessories(true) do
+				if worn.IsLayered and worn.AccessoryType == Enum.AccessoryType.Hair then
+					if resolve(worn.AssetId) then
+						table.insert(avatar.hair, Look.customKey(worn.AssetId))
+					end
+				elseif worn.IsLayered then
+					layered = true
+				end
+			end
+			if layered then
+				local plain = Look.random(Random.new(player.UserId))
+				avatar.fill.Shirt = if result.Shirt == 0 and result.GraphicTShirt == 0 then plain.Shirt else nil :: any
+				avatar.fill.Pants = if result.Pants == 0 then plain.Pants else nil :: any
+			end
+			if player.Parent then
+				avatars[player] = avatar
+			end
+			break
+		end
+		if player.UserId <= 0 or attempt == AVATAR_TRIES then -- (a test player in Studio has none)
+			warn(`[Look] no avatar for {player.UserId}: {result}`)
+			break
+		end
+		task.wait(attempt)
+	end
+	asking[player] = nil
+end
+
+-- A new body for the player. Yields while the avatar is on its way.
+local function body(player: Player): Model
+	local since = os.clock()
+	task.spawn(fetch, player)
+	while asking[player] and os.clock() - since < AVATAR_WAIT and player.Parent do
+		task.wait(0.05)
+	end
+	local avatar = avatars[player]
+	local description = if avatar then avatar.description else Instance.new("HumanoidDescription")
+	local model = Players:CreateHumanoidModelFromDescription(description, Enum.HumanoidRigType.R6)
+	if avatar then
+		for _, key in avatar.hair do
+			Outfit.put(model, key, HairColors.OWN)
+		end
+		Outfit.fill(model, avatar.fill :: any)
+	else
+		Outfit.wear(model, Look.random(Random.new(player.UserId)) :: any)
+	end
+	Outfit.own(model)
+	wear(player, model)
+	return model
 end
 
 local function sync(player: Player)
@@ -209,12 +274,9 @@ local function onLoaded(player: Player)
 	if data == nil then
 		return
 	end
-	if data.lookDone then
-		data.look = Look.clean(data.look, function(key)
-			return data.clothes[key] == true
-		end, data.customs)
-	end
-	player:SetAttribute("NeedsLook", not data.lookDone)
+	data.look = Look.clean(data.look, function(key)
+		return data.clothes[key] == true
+	end, data.customs)
 	sync(player)
 	wear(player)
 	-- What they bought by id has to be built on this server first; it goes on when it is there.
@@ -231,35 +293,10 @@ local function onLoaded(player: Player)
 	end)
 end
 
-local function onMake(player: Player, text: string)
-	local data = DataService:GetData(player)
-	local raw = Look.decode(text)
-	if data == nil or data.lookDone or raw == nil then
-		return
-	end
-	local extra = tried[player] or {}
-	data.look = Look.clean(raw, function(key)
-		return Look.isStarter(key) or extra[key] ~= nil
-	end, extra)
-	for _, kind in Look.KINDS do
-		local key = data.look[kind]
-		if key then
-			data.clothes[key] = true
-			data.customs[key] = extra[key]
-		end
-	end
-	tried[player] = nil
-	data.lookDone = true
-	player:SetAttribute("NeedsLook", false)
-	wear(player)
-	sync(player)
-	print(`[Look] {player.Name} made their character`)
-end
-
 local function onWear(player: Player, text: string)
 	local data = DataService:GetData(player)
 	local raw = Look.decode(text)
-	if data == nil or raw == nil or not data.lookDone or not near(player, PLACES) then
+	if data == nil or raw == nil or not near(player, PLACES) then
 		return sync(player)
 	end
 	data.look = Look.clean(raw, function(key)
@@ -280,7 +317,7 @@ end
 local function onBuy(player: Player, key: string)
 	local data = DataService:GetData(player)
 	local kind = Look.kindOf(key)
-	if data == nil or kind == nil or not data.lookDone or data.clothes[key] then
+	if data == nil or kind == nil or data.clothes[key] then
 		return
 	end
 	local item: any = nil
@@ -299,77 +336,9 @@ local function onBuy(player: Player, key: string)
 	own(player, data, key, kind, item.name)
 end
 
--- Looked up while making a character: it may be kept.
-local function try(player: Player, id: number, entry: Instance)
-	local data = DataService:GetData(player)
-	if data and not data.lookDone and player.Parent then
-		local list = tried[player] or {}
-		tried[player] = list
-		list[Look.customKey(id)] = { k = entry:GetAttribute("Kind") :: any, n = entry:GetAttribute("Title") :: any }
-	end
-end
-
--- What the player's own avatar wears, as far as a blocky body can wear it.
-local function onMine(player: Player)
-	local data = DataService:GetData(player)
-	if data == nil or data.lookDone or asking[player] then
-		return
-	end
-	asking[player] = true
-	local items: { { id: number, k: string } } = {}
-	local skipped = 0
-	local skin: string? = nil
-	local ok, err = pcall(function()
-		local own = Players:GetHumanoidDescriptionFromUserIdAsync(player.UserId)
-		skin = Look.skinLike(own.HeadColor)
-		local ids = {}
-		for _, id in { own.Shirt, own.Pants, own.Face } do
-			if id > 0 then
-				table.insert(ids, id)
-			end
-		end
-		for _, worn in own:GetAccessories(true) do
-			if worn.IsLayered and worn.AccessoryType ~= Enum.AccessoryType.Hair then
-				skipped += 1
-			else
-				table.insert(ids, worn.AssetId)
-			end
-		end
-		local left = #ids
-		local found: { [number]: Instance } = {}
-		for i, id in ids do
-			task.spawn(function()
-				found[i] = resolve(id) :: any
-				left -= 1
-			end)
-		end
-		local since = os.clock()
-		while left > 0 and os.clock() - since < 20 do
-			task.wait(0.1)
-		end
-		for i, id in ids do
-			local entry = found[i]
-			if entry then
-				try(player, id, entry)
-				table.insert(items, { id = id, k = entry:GetAttribute("Kind") :: string })
-			else
-				skipped += 1
-			end
-		end
-	end)
-	asking[player] = nil
-	if not ok then
-		warn(`[Look] avatar of {player.UserId}: {err}`)
-	end
-	if player.Parent then
-		Net.fireClient("LookOwn", player, { items = items, skipped = skipped, skin = skin })
-	end
-end
-
 local function onFind(player: Player, id: number)
 	local entry, why = resolve(id)
 	if entry then
-		try(player, id, entry)
 		Net.fireClient("LookFound", player, id, entry:GetAttribute("Kind"), entry:GetAttribute("Title"))
 	else
 		Net.fireClient("LookFound", player, id, nil, why)
@@ -379,7 +348,7 @@ end
 local function onBuyId(player: Player, id: number)
 	local data = DataService:GetData(player)
 	local key = Look.customKey(id)
-	if data == nil or not data.lookDone or data.clothes[key] or not near(player, { "Barber", "ClothesCounter" }) then
+	if data == nil or data.clothes[key] or not near(player, { "Barber", "ClothesCounter" }) then
 		return
 	end
 	local n = 0
@@ -412,14 +381,13 @@ function LookService:Init()
 	folder = Instance.new("Folder")
 	folder.Name = "CustomWear"
 	folder.Parent = ReplicatedStorage
-	R6Character.dress = wear
-	Net.onServerEvent("LookMake", onMake)
+	R6Character.body = body
 	Net.onServerEvent("LookWear", onWear)
 	Net.onServerEvent("LookBuy", onBuy)
 	Net.onServerEvent("LookFind", onFind)
-	Net.onServerEvent("LookMine", onMine)
 	Net.onServerEvent("LookBuyId", onBuyId)
 	local function setup(player: Player)
+		task.spawn(fetch, player)
 		for _, attribute in { "Jailed", "Police" } do
 			player:GetAttributeChangedSignal(attribute):Connect(function()
 				wear(player)
@@ -438,7 +406,7 @@ function LookService:Init()
 	end
 	DataService.Loaded:Connect(onLoaded)
 	Players.PlayerRemoving:Connect(function(player)
-		tried[player], asking[player] = nil, nil
+		avatars[player], asking[player] = nil, nil
 	end)
 end
 

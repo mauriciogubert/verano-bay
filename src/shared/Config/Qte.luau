@@ -58,6 +58,7 @@ local Config = {
 	retrySeconds = 0.6, -- after a failed event
 	graceSeconds = 2, -- a result may be this much later than the plan's limit
 	moveStuds = 14, -- moving this far, relative to the step, drops the event
+	walkStuds = 14, -- an event played on the move (opts.walk): this far from the step itself drops it
 	alarmMisses = 3, -- mistakes in a quiet run that set the alarm off (QteForgive adds to it)
 	forgetSeconds = 90, -- mistakes on a site nobody has started robbing are forgotten after this
 	perfectBonus = 0.1, -- extra cash for an event without a flaw

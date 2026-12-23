@@ -38,7 +38,6 @@ export type Robbery = {
 	firstOpen: number?,
 	timeLimit: number, -- seconds from the first step
 	payout: { number }, -- min, max total: of the share steps, or of a delivery another service judges
-	xp: number,
 	stepDistance: number,
 	roam: boolean?, -- the job leaves its site: robbers may go anywhere without ending it
 	steps: { [string]: Step },
@@ -54,7 +53,6 @@ local Robberies: { [string]: Robbery } = {
 		cooldown = 240,
 		timeLimit = 120,
 		payout = { 600, 1100 },
-		xp = 100,
 		stepDistance = 10,
 		steps = {
 			register = { kind = "register", label = "Rob register", hold = PROMPT, share = 0.4, alarm = 0 },
@@ -79,7 +77,6 @@ local Robberies: { [string]: Robbery } = {
 		firstOpen = 60,
 		timeLimit = 300,
 		payout = { 0, 0 },
-		xp = 400,
 		stepDistance = 9,
 		steps = {
 			glass = { kind = "glass", label = "Smash glass", hold = PROMPT, group = "entry", alarm = 0, vanish = true },
@@ -112,7 +109,6 @@ local Robberies: { [string]: Robbery } = {
 		firstOpen = 60,
 		timeLimit = 420,
 		payout = { 0, 0 },
-		xp = 800,
 		stepDistance = 9,
 		steps = {
 			keypad = {
@@ -138,7 +134,6 @@ local Robberies: { [string]: Robbery } = {
 		firstOpen = 60,
 		timeLimit = 360,
 		payout = { 0, 0 },
-		xp = 600,
 		stepDistance = 9,
 		steps = {
 			cut = { kind = "cut", label = "Cut the glass", hold = PROMPT, group = "entry", alarm = 45, vanish = true },
@@ -181,7 +176,6 @@ local Robberies: { [string]: Robbery } = {
 		firstOpen = 180,
 		timeLimit = 420,
 		payout = { 0, 0 },
-		xp = 900,
 		stepDistance = 9,
 		steps = {
 			keycard = {
@@ -223,7 +217,6 @@ local Robberies: { [string]: Robbery } = {
 		firstOpen = 300,
 		timeLimit = 420,
 		payout = { 0, 0 },
-		xp = 800,
 		stepDistance = 10,
 		steps = {
 			fence = {
@@ -275,7 +268,6 @@ local Robberies: { [string]: Robbery } = {
 		firstOpen = 120,
 		timeLimit = 420,
 		payout = { 3000, 9000 }, -- by the condition the car is delivered in
-		xp = 700,
 		stepDistance = 11,
 		roam = true,
 		steps = {
@@ -320,7 +312,6 @@ local Robberies: { [string]: Robbery } = {
 		firstOpen = 60,
 		timeLimit = 420,
 		payout = { 0, 0 },
-		xp = 1000,
 		stepDistance = 10,
 		steps = {
 			hatchA = {

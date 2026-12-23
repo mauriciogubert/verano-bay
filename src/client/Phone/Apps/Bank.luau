@@ -94,21 +94,17 @@ local function open(page: Frame, phone: any): () -> ()
 			})
 		end
 		Kit.heading(list, "Family savings")
-		if number("Rank") < Config.bank.savingsRank then
-			Kit.note(list, `Opens at rank {Config.bank.savingsRank}. Nothing can be taken from it, and it earns interest.`)
-		else
-			local box = Kit.frame(list, UDim2.new(), UDim2.new(1, 0, 0, 100), Kit.CARD, 14)
-			box.LayoutOrder = 50
-			Kit.text(box, Kit.cash(number("Savings")), 24, { font = Kit.HEAVY, at = UDim2.fromOffset(14, 10), size = UDim2.new(1, -28, 0, 28) })
-			for i, def in { { "+$1k", 1000 }, { "+$10k", 10000 }, { "+ Half", 0 }, { "Take out", -1 } } do
-				Kit.button(box, def[1] :: string, if i == 4 then Kit.LINE else Kit.GREEN, function()
-					local n = def[2] :: number
-					Net.fireServer(
-						"BankSave",
-						if n == 0 then math.floor(number("Cash") / 2) elseif n < 0 then -number("Savings") else n
-					)
-				end, UDim2.new(0.25, -9, 0, 34), UDim2.new((i - 1) * 0.25, 7, 0, 52)).TextSize = 13
-			end
+		local box = Kit.frame(list, UDim2.new(), UDim2.new(1, 0, 0, 100), Kit.CARD, 14)
+		box.LayoutOrder = 50
+		Kit.text(box, Kit.cash(number("Savings")), 24, { font = Kit.HEAVY, at = UDim2.fromOffset(14, 10), size = UDim2.new(1, -28, 0, 28) })
+		for i, def in { { "+$1k", 1000 }, { "+$10k", 10000 }, { "+ Half", 0 }, { "Take out", -1 } } do
+			Kit.button(box, def[1] :: string, if i == 4 then Kit.LINE else Kit.GREEN, function()
+				local n = def[2] :: number
+				Net.fireServer(
+					"BankSave",
+					if n == 0 then math.floor(number("Cash") / 2) elseif n < 0 then -number("Savings") else n
+				)
+			end, UDim2.new(0.25, -9, 0, 34), UDim2.new((i - 1) * 0.25, 7, 0, 52)).TextSize = 13
 		end
 		Kit.heading(list, "Statement").LayoutOrder = 60
 		if #lines == 0 then
@@ -141,7 +137,7 @@ local function open(page: Frame, phone: any): () -> ()
 		end
 	end
 	local links: { any } = { moved:Connect(soon) }
-	for _, name in { "Cash", "Bag", "Owed", "Savings", "Rank" } do
+	for _, name in { "Cash", "Bag", "Owed", "Savings" } do
 		table.insert(links, player:GetAttributeChangedSignal(name):Connect(soon))
 	end
 	return function()

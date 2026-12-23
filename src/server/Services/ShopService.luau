@@ -1,6 +1,6 @@
 --!strict
 -- ShopService: the gun stores, and the prompts of every other counter. A prompt on every ShopCounter, Armory, Closet, ... opens the client's window for it (ShopOpen);
--- every purchase is checked again here: distance to a counter, rank, ownership and cash. Moves between the stash, the
+-- every purchase is checked again here: distance to a counter, ownership and cash. Moves between the stash, the
 -- hotbar and the body are InventoryService's.
 
 local CollectionService = game:GetService("CollectionService")
@@ -16,7 +16,6 @@ local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
 local HealthService = require(script.Parent.HealthService)
 local InventoryService = require(script.Parent.InventoryService)
-local ProgressionService = require(script.Parent.ProgressionService)
 local WeaponService = require(script.Parent.WeaponService)
 local Notify = require(script.Parent.Parent.Util.Notify)
 
@@ -72,7 +71,7 @@ local function buyWeapon(player: Player, id: string)
 	if data == nil or not atCounter(player) then
 		return
 	end
-	local ok, reason = Logic.canBuy(def, ProgressionService:GetRank(player), data.ownedWeapons[id] == true, data.cash)
+	local ok, reason = Logic.canBuy(def, data.ownedWeapons[id] == true, data.cash)
 	if not ok or def == nil then
 		Notify.send(player, `Can't buy that: {reason}`, "bad")
 		return

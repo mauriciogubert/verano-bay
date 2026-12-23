@@ -1,7 +1,7 @@
 --!strict
 -- EvilClient: fires every client-to-server remote the way a cheater would, then
 -- checks that nothing a player could gain changed. Run it from the CLIENT in a Studio
--- playtest (execute_luau, Client), standing away from any shop counter, at rank 1, with
+-- playtest (execute_luau, Client), standing away from any shop counter, with
 -- under $6,000 banked:
 --     return require(game.ReplicatedStorage.EvilClient)()   -- after copying it there
 -- or paste its body. Returns a report string; "PASS" lines only means it held.
@@ -71,7 +71,7 @@ return function(): string
 		fire("Reload", "P9")
 	end
 	-- 3. Requests from a player who doesn't qualify.
-	fire("BuyWeapon", "MX") -- rank 1, not at a counter
+	fire("BuyWeapon", "MX") -- not at a counter
 	fire("BuyWeapon", "K7")
 	fire("BuyAmmo", "P9", 100) -- not at a counter
 	fire("BuyAmmo", "MX", 30) -- not owned
@@ -82,12 +82,12 @@ return function(): string
 	fire("ExitVehicle")
 	fire("Horn", true)
 	-- Phase 4 remotes.
-	fire("BuyCar", "BrandtKestrel") -- rank 1, not at the dealer
+	fire("BuyCar", "BrandtKestrel") -- not at the dealer
 	fire("BuyCar", "HaldenSentinel") -- not for sale
 	fire("BuyCar", "KaitoMino") -- price 0
 	fire("BuyBagTier") -- not at the gun shop
 	fire("SpawnCar", "not-a-guid")
-	fire("SetTeam", "Police") -- rank 1
+	fire("SetTeam", "Police") -- allowed with no stars and an empty bag
 	fire("SpawnCruiser") -- not on duty
 	fire("DeploySpikes") -- not on duty
 	for id = 1, 20 do

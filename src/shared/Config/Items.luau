@@ -29,7 +29,6 @@ export type ItemDef = {
 	icon: string,
 	stack: number,
 	price: number, -- 0: not sold on its own
-	rank: number?, -- rank needed to buy
 	rarity: string, -- a key of Items.rarity
 	lines: { string }, -- tooltip
 	effect: Effect?,
@@ -176,8 +175,13 @@ Items.supplies = { "bar", "soda", "bandage", "medkit", "plate" }
 Items.starter = { medkit = 1, bandage = 2, bar = 2 } :: { [string]: number }
 
 local function weaponRarity(def: Weapons.WeaponDef): string
-	local rank = def.rank
-	return if rank >= 25 then "legendary" elseif rank >= 16 then "epic" elseif rank >= 8 then "rare" elseif rank >= 3 then "uncommon" else "common"
+	local price = def.price
+	return if price >= 125000
+		then "legendary"
+		elseif price >= 60000 then "epic"
+		elseif price >= 20000 then "rare"
+		elseif price >= 5000 then "uncommon"
+		else "common"
 end
 
 local function weaponLine(def: Weapons.WeaponDef): string
@@ -201,7 +205,6 @@ for id, def in Weapons.list do
 		icon = id,
 		stack = 1,
 		price = def.price,
-		rank = def.rank,
 		rarity = weaponRarity(def),
 		lines = { weaponLine(def) },
 	}

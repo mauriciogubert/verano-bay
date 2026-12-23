@@ -2,7 +2,6 @@
 -- InteractController: how anything you can use says so. What the shown ProximityPrompt is about glows white, and the
 -- bottom right corner reads "E - Drive". Holding fills a line under it. On touch the text is the button.
 -- It also decides when prompts work at all: on foot, with no panel open.
--- With a gun out E aims (WeaponController), so then only a tap of E uses something; what takes a held E still does.
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -20,8 +19,6 @@ local Modal = require(ReplicatedStorage.Shared.Util.Modal)
 local ROWS = 2
 local SMALL = 16 -- studs across: a model this size glows whole
 local WHITE = Color3.new(1, 1, 1)
-local TAP = 0.25 -- seconds: a shorter press of E is a tap
-local NEVER = 60 -- seconds a prompt is told to be held for while only a tap may use it
 
 type Row = {
 	frame: TextButton,
@@ -42,9 +39,6 @@ local rows: { Row } = {}
 local glow: Highlight
 local gui: ScreenGui
 local subject: Instance? = nil
-local tapOnly: { [ProximityPrompt]: boolean } = {} -- used with a tap for now; their HoldDuration is ours
-local eAt = -math.huge -- os.clock when E went down
-local tappedAt = -math.huge
 -- A car door is about one seat, not about the car: a seat-shaped ghost glows through the bodywork.
 local ghost: Model
 local ghostParts: { BasePart } = {}
@@ -183,49 +177,6 @@ local function wording(prompt: ProximityPrompt): (string, string)
 	return prompt.ActionText, prompt.ObjectText
 end
 
-local function release(prompt: ProximityPrompt)
-	if tapOnly[prompt] then
-		tapOnly[prompt] = nil
-		if prompt.HoldDuration == NEVER then
-			prompt.HoldDuration = 0
-		end
-	end
-end
-
-local function use(prompt: ProximityPrompt)
-	if tapOnly[prompt] then
-		tappedAt = os.clock()
-		release(prompt)
-		prompt:InputHoldBegin()
-		task.defer(function()
-			prompt:InputHoldEnd()
-		end)
-	else
-		prompt:InputHoldBegin()
-	end
-end
-
--- Which prompts want a tap right now.
-local function sortTaps()
-	local gun = AimState.on and UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
-	if gun and os.clock() - tappedAt < 0.2 then
-		return
-	end
-	for prompt in tapOnly do
-		if not gun or prompt.HoldDuration ~= NEVER then -- (the server gave it a time of its own)
-			release(prompt)
-		end
-	end
-	if gun then
-		for _, prompt in shown do
-			if prompt.HoldDuration == 0 and prompt.KeyboardKeyCode == Enum.KeyCode.E then
-				tapOnly[prompt] = true
-				prompt.HoldDuration = NEVER
-			end
-		end
-	end
-end
-
 local function buildRow(i: number): Row
 	local frame = Instance.new("TextButton")
 	frame.Name = `Prompt{i}`
@@ -282,7 +233,7 @@ local function buildRow(i: number): Row
 	frame.InputBegan:Connect(function(input: InputObject)
 		local kind = input.UserInputType
 		if row.prompt and (kind == Enum.UserInputType.Touch or kind == Enum.UserInputType.MouseButton1) then
-			use(row.prompt)
+			row.prompt:InputHoldBegin()
 		end
 	end)
 	frame.InputEnded:Connect(function(input: InputObject)
@@ -428,7 +379,6 @@ function InteractController:Start()
 		local i = table.find(shown, prompt)
 		if i then
 			table.remove(shown, i)
-			release(prompt)
 			local first = shown[1]
 			subject = if first then InteractController.subjectOf(first) else nil
 		end
@@ -450,24 +400,7 @@ function InteractController:Start()
 		if ProximityPromptService.Enabled ~= on then
 			ProximityPromptService.Enabled = on
 		end
-		sortTaps()
 		draw()
-	end)
-	UserInputService.InputBegan:Connect(function(input: InputObject) -- (the prompt itself takes the key)
-		if input.KeyCode == Enum.KeyCode.E then
-			eAt = if UserInputService:GetFocusedTextBox() ~= nil then -math.huge else os.clock()
-		end
-	end)
-	UserInputService.InputEnded:Connect(function(input: InputObject)
-		if input.KeyCode == Enum.KeyCode.E and os.clock() - eAt <= TAP then
-			eAt = -math.huge
-			for _, prompt in shown do
-				if tapOnly[prompt] and ProximityPromptService.Enabled then
-					task.defer(use, prompt) -- once the engine has let go of its own hold
-					break
-				end
-			end
-		end
 	end)
 	player:GetAttributeChangedSignal("Scoped"):Connect(function()
 		gui.Enabled = player:GetAttribute("Scoped") ~= true

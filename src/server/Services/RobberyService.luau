@@ -61,7 +61,7 @@ type Run = {
 	startedAt: number,
 	total: number,
 	robbers: { [Player]: boolean },
-	paidXp: { [Player]: boolean },
+	counted: { [Player]: boolean },
 	flags: { [string]: boolean },
 	alarm: boolean,
 	called: boolean?, -- the police know about it
@@ -285,7 +285,7 @@ local function reset(run: Run)
 		s.done = false
 	end
 	run.robbers = {}
-	run.paidXp = {}
+	run.counted = {}
 	run.flags = {}
 	run.alarm = false
 	run.called = false
@@ -384,11 +384,11 @@ local function pay(run: Run, player: Player, cash: number, clean: boolean?)
 			Analytics.robbery(p, 1, run.model.Name)
 		end
 		enlist(run, p)
-		local xp = if run.paidXp[p] then 0 else run.def.xp
-		run.paidXp[p] = true
+		local first = not run.counted[p]
+		run.counted[p] = true
 		local amount = if i == 1 then mine else each
-		if amount > 0 or xp > 0 then
-			local added = BagService:Add(p, amount, xp, xp > 0)
+		if amount > 0 or first then
+			local added = BagService:Add(p, amount, first)
 			if amount > 0 then
 				Notify.send(
 					p,
@@ -503,7 +503,7 @@ local function complete(run: Run, step: StepRec, player: Player, root: BasePart,
 		run.model:SetAttribute("DrillLeft", Config.DRILL_SECONDS)
 		Notify.send(player, `Drilling: stay within {Config.DRILL_RANGE} studs`, "info")
 	end
-	if step.kind ~= "keypad" then -- a hack alone earns nothing, not even XP
+	if step.kind ~= "keypad" then -- a hack alone earns nothing
 		if run.called then
 			HeatService:Crime(player, run.def.heat, root.Position, { face = true })
 		end
@@ -667,7 +667,7 @@ local function setup(model: Model)
 		startedAt = 0,
 		total = 0,
 		robbers = {},
-		paidXp = {},
+		counted = {},
 		flags = {},
 		alarm = false,
 		drillLeft = nil,
@@ -937,7 +937,7 @@ function RobberyService:Start()
 		for _, run in runs do
 			run.laserHit[player] = nil
 			run.robbers[player] = nil
-			run.paidXp[player] = nil
+			run.counted[player] = nil
 		end
 	end)
 	task.spawn(function()

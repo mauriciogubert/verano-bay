@@ -229,17 +229,17 @@ return function(Shared: Instance): { [string]: () -> () }
 		end,
 		["the police wheel shows the kit and the player's own supplies"] = function()
 			local m = I.starting({ P9 = true, K7 = true })
-			local low, high = I.wheelView(m, I.kit(1)), I.wheelView(m, I.kit(10))
-			expect.eq(low[1].id, "STUN")
-			expect.eq(low[2].id, "P9")
-			expect.eq(low[1].at, nil, "kit guns live in no slot")
-			expect.eq(high[3].id, "R12")
-			for _, entry in high do
+			local view = I.wheelView(m, I.kit())
+			expect.eq(view[1].id, "STUN")
+			expect.eq(view[2].id, "P9")
+			expect.eq(view[1].at, nil, "kit guns live in no slot")
+			expect.eq(view[3].id, "R12")
+			for _, entry in view do
 				assert(entry.id ~= "K7", "own gun shown")
 			end
-			expect.eq(high[4].id, "medkit", "supplies follow")
-			expect.eq(high[4].at, "w6")
-			expect.eq(I.fistSlot(low), 8, "five taken, so the last empty one")
+			expect.eq(view[4].id, "medkit", "supplies follow")
+			expect.eq(view[4].at, "w6")
+			expect.eq(I.fistSlot(view), 8, "six taken, so the last empty one")
 		end,
 	}
 end

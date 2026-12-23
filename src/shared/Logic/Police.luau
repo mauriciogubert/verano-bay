@@ -6,7 +6,6 @@ local Economy = require("../Config/Economy")
 
 local Police = {}
 
-Police.minRank = 5
 Police.capShare = 0.35 -- police <= ceil(players * capShare)
 Police.strikeWindow = 600 -- seconds
 Police.strikesToBan = 3
@@ -19,7 +18,6 @@ end
 -- Can this player go on duty? `police` = players already on the Police team;
 -- `players` = everyone in the server, the joiner included. Returns (ok, reason).
 function Police.canJoin(
-	rank: number,
 	banUntil: number,
 	now: number,
 	police: number,
@@ -27,9 +25,6 @@ function Police.canJoin(
 	heat: number,
 	bag: number
 ): (boolean, string?)
-	if rank < Police.minRank then
-		return false, `Police needs rank {Police.minRank}`
-	end
 	if banUntil > now then
 		return false, `Banned from police for {math.ceil((banUntil - now) / 60)} more min`
 	end

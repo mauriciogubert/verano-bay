@@ -38,7 +38,7 @@ function Weapons.spread(dir: Vector3, n: number, spreadDeg: number, rng: Random)
 end
 
 -- Whether a player can buy this weapon. Returns (ok, reason).
-function Weapons.canBuy(def: Config.WeaponDef?, rank: number, owned: boolean, cash: number): (boolean, string?)
+function Weapons.canBuy(def: Config.WeaponDef?, owned: boolean, cash: number): (boolean, string?)
 	if def == nil then
 		return false, "unknown weapon"
 	end
@@ -47,9 +47,6 @@ function Weapons.canBuy(def: Config.WeaponDef?, rank: number, owned: boolean, ca
 	end
 	if owned then
 		return false, "already owned"
-	end
-	if rank < def.rank then
-		return false, `needs rank {def.rank}`
 	end
 	if cash < def.price then
 		return false, "not enough cash"
@@ -69,7 +66,6 @@ function Weapons.slungId(carried: { [string]: boolean }, held: string?): string?
 	return nil
 end
 
--- Rounds a purchase of `count` can actually add, and its cost.
 -- Rounds a purchase adds and what it costs. A def with `restock` (grenades) has its own price and cap.
 function Weapons.ammoPurchase(count: number, have: number, def: Config.WeaponDef?): (number, number)
 	local restock = if def then def.restock else nil

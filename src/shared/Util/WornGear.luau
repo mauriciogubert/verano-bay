@@ -7,7 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local WornGear = {}
 
 local FOLDER = "WornGear"
-local HIDDEN = "HiddenByGear"
+local HIDDEN = "HiddenByGear" -- its own transparency, meanwhile
 
 local LIMBS: { [string]: { string } } = {
 	head = { "Head" },
@@ -38,32 +38,6 @@ local function hides(id: string): { [Enum.AccessoryType]: boolean }
 	return set
 end
 
-local function hideAccessories(character: Model, worn: { [string]: string })
-	local hide: { [Enum.AccessoryType]: boolean } = {}
-	for _, id in worn do
-		for kind in hides(id) do
-			hide[kind] = true
-		end
-	end
-	for _, accessory in character:GetChildren() do
-		if not accessory:IsA("Accessory") then
-			continue
-		end
-		local handle = accessory:FindFirstChild("Handle")
-		if handle == nil or not handle:IsA("BasePart") then
-			continue
-		end
-		local was = accessory:GetAttribute(HIDDEN)
-		if hide[accessory.AccessoryType] and was == nil then
-			accessory:SetAttribute(HIDDEN, handle.Transparency)
-			handle.Transparency = 1
-		elseif not hide[accessory.AccessoryType] and type(was) == "number" then
-			handle.Transparency = was
-			accessory:SetAttribute(HIDDEN, nil)
-		end
-	end
-end
-
 -- The Marketplace things a player wears are parts welded on by Outfit, marked with their Kind.
 local PART_KIND = {
 	Hat = Enum.AccessoryType.Hat,
@@ -71,24 +45,35 @@ local PART_KIND = {
 	Glasses = Enum.AccessoryType.Face,
 	Beard = Enum.AccessoryType.Face,
 }
-local function hideParts(character: Model, worn: { [string]: string })
+
+-- Shows or hides everything on the character that gear can cover, and what other clothes cover (Outfit.over).
+local function sortOut(character: Model, worn: { [string]: string })
 	local hide: { [Enum.AccessoryType]: boolean } = {}
 	for _, id in worn do
 		for kind in hides(id) do
 			hide[kind] = true
 		end
 	end
-	for _, part in character:GetChildren() do
-		local kind = PART_KIND[part:GetAttribute("Kind")]
-		if kind and part:IsA("BasePart") then
-			local was = part:GetAttribute(HIDDEN)
-			if hide[kind] and was == nil then
-				part:SetAttribute(HIDDEN, part.Transparency)
+	for _, child in character:GetChildren() do
+		local part: Instance? = child
+		local kind = PART_KIND[child:GetAttribute("Kind")]
+		if child:IsA("Accessory") then
+			part, kind = child:FindFirstChild("Handle"), child.AccessoryType
+		elseif child:GetAttribute("Outfit") ~= true then
+			continue
+		end
+		if part == nil or not part:IsA("BasePart") then
+			continue
+		end
+		local was = child:GetAttribute(HIDDEN)
+		if child:GetAttribute("Covered") == true or (kind and hide[kind]) then
+			if was == nil then
+				child:SetAttribute(HIDDEN, part.Transparency)
 				part.Transparency = 1
-			elseif not hide[kind] and type(was) == "number" then
-				part.Transparency = was
-				part:SetAttribute(HIDDEN, nil)
 			end
+		elseif type(was) == "number" then
+			part.Transparency = was
+			child:SetAttribute(HIDDEN, nil)
 		end
 	end
 end
@@ -105,8 +90,7 @@ end
 
 -- After the clothes were changed underneath: hats and hair that must not poke through are hidden again.
 function WornGear.refresh(character: Model, worn: { [string]: string })
-	hideAccessories(character, worn)
-	hideParts(character, worn)
+	sortOut(character, worn)
 end
 
 local function put(source: Model, limb: BasePart, into: Model)
