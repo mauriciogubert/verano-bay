@@ -16,6 +16,7 @@ local CarMods = require(Shared.Logic.CarMods)
 local Mods = require(Shared.Vehicles.Mods)
 local Graybox = require(Shared.Vehicles.Graybox)
 local Crumple = require(Shared.Vehicles.Crumple)
+local Crash = require(Shared.Logic.Crash)
 local Chassis = require(Shared.Vehicles.Chassis)
 local Net = require(Shared.Net.Net)
 local Traffic = require(Shared.Config.Traffic)
@@ -23,18 +24,11 @@ local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
 
 local ENTER_DISTANCE = 12
--- A hit is a horizontal velocity change of at least IMPACT_DV within IMPACT_WINDOW.
--- A window (not one frame) because the server sees client-driven cars smoothed over
--- several frames. Full braking changes speed by about 15 studs/s in 0.4 s.
-local IMPACT_DV = 20
 -- A change that is not a number, or faster than any car goes, is a physics glitch (an anchored root, a
 -- teleport), not a crash.
 local MAX_IMPACT_DV = 400
-local IMPACT_WINDOW = 0.4
--- Once a hit starts, keep measuring the full change against the pre-hit velocity for
--- this long before scoring it: the crash is still happening when the threshold trips.
-local IMPACT_SETTLE = 0.3
 local IMPACT_COOLDOWN = 0.5
+local TOUCH = 1.5 -- studs from the body at which something still counts as touched
 local SPAWN_GRACE = 2
 local LOT_RETURN_SECONDS = 60
 local FLIPPED_SECONDS = 5
@@ -55,6 +49,17 @@ export type SpawnOptions = {
 
 type Spot = { seat: Seat, prompt: ProximityPrompt, place: Cabin.Place }
 
+-- A jolt being looked into. touched: whether something solid was there; against: when that was a car.
+type Hit = {
+	at: number,
+	before: Crash.Sample,
+	jolt: number,
+	change: number,
+	delta: Vector3,
+	cframe: CFrame,
+	touched: boolean,
+	against: any, -- CarRecord?
+}
 type CarRecord = {
 	model: Model,
 	spec: Vehicles.VehicleSpec,
@@ -70,8 +75,8 @@ type CarRecord = {
 	lotPad: CFrame?,
 	spawnedAt: number,
 	lastVelocity: Vector3,
-	history: { { t: number, v: Vector3 } },
-	pendingHit: { at: number, before: Vector3, peak: number, peakDelta: Vector3, cframe: CFrame }?,
+	history: { Crash.Sample },
+	pendingHit: Hit?,
 	lastHitAt: number,
 	idleSince: number?,
 	flippedSince: number?,
@@ -211,6 +216,69 @@ local function settle(record: CarRecord, spot: Spot)
 	end
 end
 
+-- Beside the car at a door, upright; the other side when a wall is in the way.
+local function besideDoor(record: CarRecord, spot: Spot): CFrame
+	local cf = record.chassis.root.CFrame
+	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+	if look.Magnitude < 0.1 then
+		look = Vector3.new(0, 0, -1)
+	end
+	local along = if spot.place.shared
+		then spot.place.door.Z
+		elseif spot.place.root.Z > 2 then spot.place.root.Z - 1
+		else 0
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { folder }
+	local first: Vector3? = nil
+	for _, side in { spot.place.side, -spot.place.side } do
+		local out = side * (record.spec.size.X / 2 + 2.5)
+		local from = cf:PointToWorldSpace(Vector3.new(0, 0, along)) + Vector3.new(0, 3, 0)
+		local at = cf:PointToWorldSpace(Vector3.new(out, 0, along)) + Vector3.new(0, 3, 0)
+		first = first or at
+		if Workspace:Raycast(from, (at - from) * 1.15, params) == nil then
+			return CFrame.lookAt(at, at + look.Unit)
+		end
+	end
+	local at = first :: Vector3
+	return CFrame.lookAt(at, at + look.Unit)
+end
+
+-- The player's own machine lets go of the seat a moment after the server does and brings the character back to where it sat,
+-- on the roof. So for a second after leaving, whoever is still inside the car's outline is stood up beside it.
+local function clearOf(record: CarRecord, spot: Spot, player: Player)
+	task.spawn(function()
+		for _ = 1, 10 do
+			task.wait(0.1)
+			local character = player.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			if humanoid == nil or root == nil or humanoid.Health <= 0 or humanoid.SeatPart or not isIntact(record) then
+				return
+			end
+			local at = record.chassis.root.CFrame:PointToObjectSpace((root :: BasePart).Position)
+			local size = record.spec.size
+			if math.abs(at.X) < size.X / 2 + 0.6 and math.abs(at.Z) < size.Z / 2 + 0.6 and math.abs(at.Y) < 9 then
+				(character :: Model):PivotTo(besideDoor(record, spot))
+			end
+		end
+	end)
+end
+
+-- Remembers who sits where, to see them out.
+local function watchSeat(record: CarRecord, spot: Spot)
+	local rider: Player? = nil
+	spot.seat:GetPropertyChangedSignal("Occupant"):Connect(function()
+		local occupant = spot.seat.Occupant
+		if occupant then
+			rider = Players:GetPlayerFromCharacter(occupant.Parent)
+		elseif rider then
+			clearOf(record, spot, rider)
+			rider = nil
+		end
+	end)
+end
+
 local function onOccupantChanged(record: CarRecord)
 	local player = driverOf(record)
 	if player then
@@ -280,19 +348,7 @@ local function exitCar(player: Player)
 		weld:Destroy()
 	end
 	humanoid.Sit = false
-	-- Stand the character up beside their own door, upright.
-	local cf = record.chassis.root.CFrame
-	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
-	if look.Magnitude < 0.1 then
-		look = Vector3.new(0, 0, -1)
-	end
-	local side = spot.place.side
-	local along = if spot.place.shared
-		then spot.place.door.Z
-		elseif spot.place.root.Z > 2 then spot.place.root.Z - 1
-		else 0
-	local at = cf:PointToWorldSpace(Vector3.new(side * (record.spec.size.X / 2 + 2.5), 0, along)) + Vector3.new(0, 3, 0)
-	character:PivotTo(CFrame.lookAt(at, at + look.Unit))
+	character:PivotTo(besideDoor(record, spot))
 end
 
 -- A player at the wheel of an unlocked car is dragged out by another.
@@ -409,6 +465,7 @@ function VehicleService:Spawn(vehicleId: string, cframe: CFrame, ai: AIInput?, o
 		end)
 	end
 	for i, spot in spots do
+		watchSeat(record, spot)
 		spot.prompt.Triggered:Connect(function(player: Player)
 			onDoor(record, spot, player)
 		end)
@@ -676,62 +733,175 @@ function VehicleService:Repair(model: Model)
 	end
 	model:SetAttribute("Health", record.spec.health)
 	model:SetAttribute("Crumple", nil)
+	Graybox.fitHull(model, record.spec)
 	model:SetAttribute("HitBy", nil)
 end
 
 -- Adds a dent: localDir points from the car's centre toward where it was hit, in the car's own space.
 -- The state is stored as the "Crumple" attribute; every client bends the body from it.
-function VehicleService:Crumple(model: Model, localDir: Vector3, severity: number)
+-- at: where on the car, as shares of half its width (X) and half its length (Z). Left out: where localDir leaves the body.
+function VehicleService:Crumple(model: Model, localDir: Vector3, severity: number, at: { X: number, Z: number }?)
 	if cars[model] == nil or severity <= 0 or localDir.Magnitude < 0.001 or (cars[model].spec :: any).tracks then
 		return
 	end
 	local current = Crumple.decode(model:GetAttribute("Crumple"))
 	local dir = localDir.Unit
-	local text = Crumple.encode(Crumple.add(current, { X = dir.X, Y = dir.Y, Z = dir.Z }, severity))
+	local spec = cars[model].spec
+	if at == nil then
+		local out = math.max(math.abs(dir.X) / spec.size.X, math.abs(dir.Z) / spec.size.Z, 1e-3)
+		at = { X = dir.X / spec.size.X / out, Z = dir.Z / spec.size.Z / out }
+	end
+	local state = Crumple.add(current, { X = dir.X, Y = dir.Y, Z = dir.Z }, severity, at)
+	local text = Crumple.encode(state)
 	if text ~= model:GetAttribute("Crumple") then
 		model:SetAttribute("Crumple", text)
+		if not spec.bike then
+			Graybox.fitHull(model, spec, state)
+		end
 	end
 end
 
-local function flatDelta(a: Vector3, b: Vector3): number
-	local d = a - b
-	return Vector3.new(d.X, 0, d.Z).Magnitude
+-- The car a part belongs to.
+local function carOf(part: Instance): CarRecord?
+	local at: Instance? = part
+	while at and at ~= Workspace do
+		local record = cars[at :: any]
+		if record then
+			return record
+		end
+		at = at.Parent
+	end
+	return nil
 end
 
--- Score a finished hit. If another car is within touching distance it was a car-to-car
--- crash; otherwise the car hit the world (infinite mass, ratio capped at 2).
-local function scoreHit(record: CarRecord, records: { CarRecord }, dvFlat: number, peakDelta: Vector3, cframe: CFrame)
+-- Whether something solid is right beside the car on the side a jolt came from (`way`): that is what it crashed into.
+-- The ground and people don't count. The body is swept from its middle outward; at speed it looks a little farther,
+-- because the car seen here is a moment behind.
+local function touching(record: CarRecord, cframe: CFrame, way: Vector3, speed: number): (boolean, CarRecord?)
+	local level = Vector3.new(way.X, 0, way.Z)
+	local root = record.chassis.root
+	local hull = record.model:FindFirstChild("Hull") :: BasePart?
+	if level.Magnitude < 0.01 or hull == nil then
+		return false, nil
+	end
+	local body, size = cframe * root.CFrame:ToObjectSpace(hull.CFrame), hull.Size
+	local toward = body:VectorToObjectSpace(level.Unit)
+	local reach = TOUCH + math.min(speed * 0.05, 4)
+	local ignore: { Instance } = { record.model }
+	local params = RaycastParams.new()
+	params.RespectCanCollide = true
+	params.CollisionGroup = hull.CollisionGroup
+	local function sweep(slab: Vector3, by: Vector3): (boolean, CarRecord?)
+		for _ = 1, 8 do
+			params.FilterDescendantsInstances = ignore
+			local hit = Workspace:Blockcast(body * CFrame.new(0, size.Y * 0.12, 0), slab, by, params)
+			if hit == nil then
+				return false, nil
+			end
+			local model = hit.Instance:FindFirstAncestorOfClass("Model")
+			if model and model:FindFirstChildOfClass("Humanoid") then
+				table.insert(ignore, model)
+			elseif hit.Normal.Y > 0.7 then
+				table.insert(ignore, hit.Instance)
+			else
+				return true, carOf(hit.Instance)
+			end
+		end
+		return false, nil
+	end
+	if math.abs(toward.Z) > 0.3 then
+		local slab = Vector3.new(size.X - 0.6, size.Y * 0.7, 0.4)
+		local hit, other = sweep(slab, body.ZVector * math.sign(toward.Z) * (size.Z / 2 + reach))
+		if hit then
+			return true, other
+		end
+	end
+	if math.abs(toward.X) > 0.3 then
+		local slab = Vector3.new(0.4, size.Y * 0.7, size.Z - 0.6)
+		return sweep(slab, body.XVector * math.sign(toward.X) * (size.X / 2 + reach))
+	end
+	return false, nil
+end
+
+-- Two cars that jolt at the same moment, close together, hit each other, even if one is seen a little behind.
+local function joltedWith(record: CarRecord, records: { CarRecord }, now: number): CarRecord?
+	local pos = record.chassis.root.Position
+	for _, other in records do
+		if other ~= record and (other.pendingHit ~= nil or now - other.lastHitAt < Crash.SETTLE * 2) then
+			local reach = (record.spec.size.Z + other.spec.size.Z) / 2 + 5
+			if (other.chassis.root.Position - pos).Magnitude < reach then
+				return other
+			end
+		end
+	end
+	return nil
+end
+
+-- Where along the car's hit side the other thing is: the middle of what they share with another car, or whatever of the
+-- world is nearest in front of that side.
+local function contact(record: CarRecord, cframe: CFrame, localDir: Vector3, other: CarRecord?): { X: number, Z: number }
+	local w, l = record.spec.size.X / 2, record.spec.size.Z / 2
+	if other then
+		local to = cframe:ToObjectSpace(other.chassis.root.CFrame)
+		local ow, ol = other.spec.size.X / 2, other.spec.size.Z / 2
+		local reachX = math.abs(to.RightVector.X) * ow + math.abs(to.LookVector.X) * ol
+		local reachZ = math.abs(to.RightVector.Z) * ow + math.abs(to.LookVector.Z) * ol
+		local function shared(at: number, reach: number, half: number): number
+			return math.clamp((math.max(-half, at - reach) + math.min(half, at + reach)) / 2 / half, -1, 1)
+		end
+		return { X = shared(to.X, reachX, w), Z = shared(to.Z, reachZ, l) }
+	end
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances = { record.model }
+	local ends = math.abs(localDir.Z) >= math.abs(localDir.X)
+	local best, sum, count = math.huge, 0, 0
+	for i = -2, 2 do
+		local share = i / 2 * 0.92
+		local from = if ends then Vector3.new(share * w, 0, 0) else Vector3.new(0, 0, share * l)
+		local way = if ends then Vector3.zAxis * math.sign(localDir.Z) else Vector3.xAxis * math.sign(localDir.X)
+		local hit = Workspace:Raycast(cframe * from, cframe:VectorToWorldSpace(way) * ((if ends then l else w) + 5), params)
+		if hit then
+			if hit.Distance < best - 1.2 then
+				best, sum, count = hit.Distance, share, 1
+			elseif hit.Distance < best + 1.2 then
+				best, sum, count = math.min(best, hit.Distance), sum + share, count + 1
+			end
+		end
+	end
+	local at = if count > 0 then sum / count else 0
+	return if ends then { X = at, Z = math.sign(localDir.Z) } else { X = math.sign(localDir.X), Z = at }
+end
+
+-- Score a crash. Against another car the masses share the change; the world does not give (infinite mass, ratio capped
+-- at 2).
+local function scoreHit(record: CarRecord, against: CarRecord?, dvFlat: number, peakDelta: Vector3, cframe: CFrame)
 	if dvFlat ~= dvFlat or dvFlat > MAX_IMPACT_DV then
 		return
 	end
 	local ownMass = record.chassis.root.AssemblyMass
 	local otherMass = math.huge
 	local relativeSpeed = dvFlat
-	local pos = record.chassis.root.Position
-	for _, other in records do
-		if other ~= record then
-			local reach = (record.spec.size.Z + other.spec.size.Z) / 2 + 3
-			if (other.chassis.root.Position - pos).Magnitude < reach then
-				otherMass = other.chassis.root.AssemblyMass
-				-- Perfectly inelastic: my change = relative speed * m2 / (m1 + m2).
-				relativeSpeed = dvFlat * (ownMass + otherMass) / otherMass
-				break
-			end
-		end
+	if against and isIntact(against) then
+		otherMass = against.chassis.root.AssemblyMass
+		-- Perfectly inelastic: my change = relative speed * m2 / (m1 + m2).
+		relativeSpeed = dvFlat * (ownMass + otherMass) / otherMass
 	end
 	local driver = driverOf(record)
 	local passive = driver ~= nil and driver:GetAttribute("Passive") == true
 	if not passive then
 		VehicleService.Impacted:Fire(record.model, relativeSpeed, peakDelta, cframe)
 	end
-	-- Dents come sooner than damage: crumple even when collisionDamage is 0.
+	-- Slower than Crumple.THRESHOLD it is only a bump.
 	-- The pose is the car's at the peak change, not 0.3 s later after it may have spun.
 	local flat = Vector3.new(-peakDelta.X, 0, -peakDelta.Z)
 	if cframe.UpVector.Y < 0.5 then
 		VehicleService:Crumple(record.model, Vector3.new(0, 1, 0), Crumple.severity(relativeSpeed))
 	elseif flat.Magnitude >= 0.001 then
 		local localDir = cframe:VectorToObjectSpace(flat.Unit)
-		VehicleService:Crumple(record.model, localDir, Crumple.severity(relativeSpeed))
+		local severity = Crumple.severity(relativeSpeed)
+		if severity > 0 then
+			VehicleService:Crumple(record.model, localDir, severity, contact(record, cframe, localDir, against))
+		end
 	end
 	if passive then
 		return -- passive mode: a dent is all your car gets (GAME_PROMPT 7.12)
@@ -746,62 +916,69 @@ local function scoreHit(record: CarRecord, records: { CarRecord }, dvFlat: numbe
 	end
 end
 
--- A hit is a sudden horizontal velocity change: IMPACT_DV within IMPACT_WINDOW starts
--- it, then the change keeps growing for IMPACT_SETTLE before it is scored.
+-- Watches every car for crashes (Logic/Crash): a jolt that tires can't explain, with something solid on that side.
+-- Braking, drifting, jumping and landing are none.
 local function checkImpacts(now: number)
 	local records: { CarRecord } = {}
+	local samples: { [CarRecord]: Crash.Sample } = {}
 	for _, record in cars do
 		if isIntact(record) then
+			local root = record.chassis.root
+			local v = root.AssemblyLinearVelocity
+			samples[record] = { t = now, v = v, own = root.CFrame:VectorToObjectSpace(v) }
 			table.insert(records, record)
 		end
 	end
-	local velocities: { [CarRecord]: Vector3 } = {}
 	for _, record in records do
-		velocities[record] = record.chassis.root.AssemblyLinearVelocity
-	end
-	for _, record in records do
-		local v = velocities[record]
+		local sample = samples[record]
 		local history = record.history
-		table.insert(history, { t = now, v = v })
-		while #history > 1 and now - history[1].t > IMPACT_WINDOW do
-			table.remove(history, 1)
-		end
-		local pending = record.pendingHit
-		if pending then
-			local delta = flatDelta(v, pending.before)
-			if delta > pending.peak then
-				pending.peak = delta
-				pending.peakDelta = v - pending.before
-				pending.cframe = record.chassis.root.CFrame
-			end
-			if now - pending.at >= IMPACT_SETTLE then
-				record.pendingHit = nil
-				record.lastHitAt = now
-				table.clear(history)
-				table.insert(history, { t = now, v = v })
-				scoreHit(record, records, pending.peak, pending.peakDelta, pending.cframe)
-			end
-		elseif now - record.lastHitAt > IMPACT_COOLDOWN and now - record.spawnedAt > SPAWN_GRACE then
-			-- Largest horizontal change against any sample in the window; the sample it
-			-- was measured against is the pre-hit velocity.
-			local dvFlat, before = 0, v
-			for _, sample in history do
-				local d = flatDelta(v, sample.v)
-				if d > dvFlat then
-					dvFlat, before = d, sample.v
-				end
-			end
-			if dvFlat > IMPACT_DV then
-				record.pendingHit = {
+		local hit = record.pendingHit
+		local tires = Chassis.hold(record.spec, math.min(sample.v.Magnitude, record.spec.topSpeed))
+		if hit == nil and now - record.lastHitAt > IMPACT_COOLDOWN and now - record.spawnedAt > SPAWN_GRACE then
+			local before = Crash.before(history, sample, tires)
+			if before then
+				hit = {
 					at = now,
 					before = before,
-					peak = dvFlat,
-					peakDelta = v - before,
+					jolt = 0,
+					change = 0,
+					delta = Vector3.zero,
 					cframe = record.chassis.root.CFrame,
+					touched = false,
+					against = nil,
 				}
+				record.pendingHit = hit
 			end
 		end
-		record.lastVelocity = v
+		if hit then
+			local jolt = Crash.jolt(hit.before, sample, tires)
+			if jolt > hit.jolt then
+				hit.jolt, hit.change = jolt, Crash.change(hit.before, sample)
+				hit.delta = sample.v - hit.before.v
+				hit.cframe = record.chassis.root.CFrame
+			end
+			if not hit.touched then
+				local speed = math.max(hit.before.v.Magnitude, sample.v.Magnitude)
+				hit.touched, hit.against = touching(record, record.chassis.root.CFrame, -hit.delta, speed)
+			end
+			if now - hit.at >= Crash.SETTLE then
+				if not hit.touched then
+					hit.against = joltedWith(record, records, now)
+					hit.touched = hit.against ~= nil
+				end
+				record.pendingHit = nil
+				table.clear(history)
+				if hit.touched then
+					record.lastHitAt = now
+					scoreHit(record, hit.against, hit.change, hit.delta, hit.cframe)
+				end
+			end
+		end
+		table.insert(history, sample)
+		while #history > 1 and now - history[1].t > Crash.WINDOW do
+			table.remove(history, 1)
+		end
+		record.lastVelocity = sample.v
 	end
 end
 
@@ -870,7 +1047,7 @@ local function checkLot(now: number)
 		local root = record.chassis.root
 		local away = (root.Position - pad.Position).Magnitude > 30
 		local flipped = root.CFrame.UpVector.Y < 0.3
-		-- Dented counts as damaged too: a crumple starts below the speed that costs health.
+		-- Dented counts as damaged too.
 		local damaged = (model:GetAttribute("Health") :: number) < record.spec.health
 			or model:GetAttribute("Crumple") ~= nil
 		if away or damaged then

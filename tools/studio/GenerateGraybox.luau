@@ -14,7 +14,7 @@
 --   Map.Eastside        asphalt, low-rise blocks, the Eastside sites (Phase 3)
 --   Map.Connectors      the three roads from Downtown to Eastside, with sidewalks
 --   Map.Markings        lane lines and stop lines for every segment
---   Map.Lockup          the Verano County Lockup graybox (Phase 3)
+--   Map.Lockup          the Verano Bay Prison graybox (Phase 3)
 --   Map.RoadGraph       RoadNode parts (Model, Persistent streaming), section 7.2
 --   Map.WalkGraph       WalkNode parts (server only in practice)
 --   Map.Intersections   one Model per intersection: traffic signals + walk signals
@@ -795,7 +795,7 @@ local function buildMarkings(map: Instance)
 	marks:flush()
 end
 
--- The Verano County Lockup (graybox): a walled yard with a gate on the south side
+-- The Verano Bay Prison (graybox): a walled yard with a gate on the south side
 -- facing Eastside, and a row of 8 closed cells along the north wall.
 local function buildLockup(map: Instance)
 	local folder = Instance.new("Folder")
@@ -812,7 +812,7 @@ local function buildLockup(map: Instance)
 	local side = (s - gate) / 2
 	part(folder, "WallSW", Vector3.new(side, wallH, t), CFrame.new(c.X - s / 2 + side / 2, floor + wallH / 2, c.Z - s / 2), wallColor, Enum.Material.Concrete)
 	part(folder, "WallSE", Vector3.new(side, wallH, t), CFrame.new(c.X + s / 2 - side / 2, floor + wallH / 2, c.Z - s / 2), wallColor, Enum.Material.Concrete)
-	sign(folder, "VERANO COUNTY LOCKUP", Vector3.new(60, 6, 1), CFrame.new(c.X, floor + wallH + 4, c.Z - s / 2 - 1.5) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(40, 60, 110))
+	sign(folder, "VERANO BAY PRISON", Vector3.new(60, 6, 1), CFrame.new(c.X, floor + wallH + 4, c.Z - s / 2 - 1.5) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(40, 60, 110))
 
 	-- Cells: 14 x 14 x 12, closed on every side; the front is bars.
 	local cellW, cellD, cellH = 14, 14, 12

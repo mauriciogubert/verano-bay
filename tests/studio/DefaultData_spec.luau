@@ -20,7 +20,7 @@ return function(Shared: Instance): { [string]: () -> () }
 			local t = DefaultData.template()
 			expect.eq(t.cash, 2500, "cash")
 			expect.eq(t.rank, 1, "rank")
-			expect.eq(t.version, 3, "version")
+			expect.eq(t.version, 4, "version")
 			expect.eq(next(t.inventory), nil, "inventory empty")
 			expect.eq(t.ammo.P9, 48, "ammo.P9")
 			expect.eq(t.garageSlots, 12, "garageSlots")

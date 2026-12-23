@@ -15,6 +15,7 @@ local Art = require(ReplicatedStorage.Shared.Config.Art)
 local Contracts = require(ReplicatedStorage.Shared.Config.Contracts)
 local Robberies = require(ReplicatedStorage.Shared.Config.Robberies)
 local Heist = require(ReplicatedStorage.Shared.Logic.Heist)
+local Counters = require(script.Parent.Parent.Store.Counters)
 local Modal = require(ReplicatedStorage.Shared.Util.Modal)
 
 local DESIGN = Vector2.new(1000, 640) -- the folder's own units; a UIScale fits it to the screen
@@ -548,6 +549,9 @@ end
 
 function ContractController:Start()
 	build()
+	Counters.on("Contracts", function() -- the planning board on a safehouse wall
+		ContractController:Open()
+	end)
 	local always = context("Contracts", 900, false)
 	bind(always, "Open", { Enum.KeyCode.B, Enum.KeyCode.DPadLeft }, function()
 		ContractController:Open()

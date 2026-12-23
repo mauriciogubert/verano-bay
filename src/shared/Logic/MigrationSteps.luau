@@ -21,4 +21,9 @@ steps[2] = function(data)
 	end
 end
 
+-- v3 -> v4: no more bag slots. The hotbar and what is worn stay; the rest goes to the stash (validate finds it a place).
+steps[3] = function(data)
+	data.inventory = Inventory.validate(data.inventory)
+end
+
 return steps

@@ -5,16 +5,19 @@
 --   * Weapons stay Tools (WeaponService): the model only says which wheel slot each owned one sits in. It follows
 --     data.ownedWeapons and data.bagTier by itself (attributes OwnedWeapons and BagCap announce changes).
 --   * On police duty the wheel shows the kit instead of the player's own guns, which can't be moved meanwhile.
---   * Worn gear: raises the armor capacity, gives each piece's armor once a life (taking a piece off takes that armor
---     along, so it can't be refilled by changing clothes), and shows on the body (Util/WornGear).
+--   * The hotbar is all a player carries. The stash is reached at an armory (tag Armory: weapons and supplies) and a
+--     closet (tag Closet: whatever is worn).
+--   * Worn gear guards its regions (Logic/Armor), full at the start of a life. A piece taken off keeps its damage until the
+--     next life, so changing clothes repairs nothing. It shows on the body (Util/WornGear).
 -- Player attributes set here: QteForgive, QteWindow (read by the quick-time events), ReloadMul, SpeedMul, Quiet, and
--- SprintBoostUntil (server time). HealthService publishes Armor and ArmorCap.
+-- SprintBoostUntil (server time). HealthService publishes the armor.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
+local Armor = require(Shared.Logic.Armor)
 local Items = require(Shared.Config.Items)
 local Inventory = require(Shared.Logic.Inventory)
 local Limbs = require(Shared.Logic.Limbs)
@@ -22,17 +25,20 @@ local Net = require(Shared.Net.Net)
 local DataService = require(script.Parent.DataService)
 local HealthService = require(script.Parent.HealthService)
 local ProgressionService = require(script.Parent.ProgressionService)
+local WeaponService = require(script.Parent.WeaponService)
 local HandItems = require(script.Parent.Parent.Util.HandItems)
+local Near = require(script.Parent.Parent.Util.Near)
 local Notify = require(script.Parent.Parent.Util.Notify)
-local WornGear = require(script.Parent.Parent.Util.WornGear)
+local WornGear = require(game:GetService("ReplicatedStorage").Shared.Util.WornGear)
 
+local REACH = 14 -- studs from an armory or a closet
 local HEAL_STEP = 0.25 -- seconds between the small heals of a medkit
 local BOOST_REFRESH = 3 -- a new soda is refused while the last one still has more than this many seconds
 
 type State = {
 	dressed: Model?, -- the character that already got its gear and armor this life
 	worn: { [string]: string }, -- slot -> item id as last applied
-	stored: { [string]: number }, -- armor a piece still brings when put on (nil: all of it)
+	stored: { [string]: number }, -- how whole a piece is, 0..1, since it was last taken off (nil: all of it)
 	nextUse: number,
 	healing: number, -- bumped to stop a running heal
 }
@@ -95,12 +101,12 @@ local function wornOf(model: Inventory.Model): { [string]: string }
 	return worn
 end
 
-local function armorOf(id: string): number
+local function guardsOf(id: string): { [string]: number }
 	local effect = Items.list[id].effect
-	return if effect ~= nil then effect.armor or 0 else 0
+	return if effect ~= nil and effect.guards ~= nil then effect.guards else {}
 end
 
--- Applies what the player wears. newLife: a fresh character starts with the full armor of its gear.
+-- Applies what the player wears. newLife: a fresh character starts with whole gear.
 local function applyGear(player: Player, newLife: boolean)
 	local model = modelOf(player)
 	local character = player.Character
@@ -116,34 +122,53 @@ local function applyGear(player: Player, newLife: boolean)
 	player:SetAttribute("Quiet", effects.quiet)
 
 	local worn = wornOf(model)
+	local armor = HealthService:GetArmor(player)
 	if newLife then
 		s.stored = {}
-		for _, id in worn do
-			s.stored[id] = 0
-		end
-		HealthService:SetArmorCap(player, Inventory.armorCap(model))
-		HealthService:SetArmor(player, effects.armor)
+		armor = effects.guards
 	else
-		for slot, id in s.worn do
-			if worn[slot] ~= id then
-				local taken = math.min(armorOf(id), HealthService:GetArmor(player))
-				s.stored[id] = taken
-				HealthService:SetArmor(player, HealthService:GetArmor(player) - taken)
+		local before: Armor.Pools = Armor.none()
+		for _, id in s.worn do
+			for region, n in guardsOf(id) do
+				before[region] += n
 			end
 		end
-		HealthService:SetArmorCap(player, Inventory.armorCap(model))
+		for slot, id in s.worn do
+			if worn[slot] ~= id then
+				local whole = 1
+				for region, n in guardsOf(id) do
+					local share = armor[region] / math.max(1, before[region])
+					armor[region] -= n * share
+					before[region] -= n
+					whole = math.min(whole, share)
+				end
+				s.stored[id] = whole
+			end
+		end
 		for slot, id in worn do
 			if s.worn[slot] ~= id then
-				local brings = s.stored[id] or armorOf(id)
-				s.stored[id] = 0
-				HealthService:SetArmor(player, HealthService:GetArmor(player) + brings)
+				for region, n in guardsOf(id) do
+					armor[region] += n * (s.stored[id] or 1)
+				end
 			end
 		end
 	end
+	HealthService:SetArmor(player, armor, effects.guards)
 	s.worn = worn
 	if character ~= nil then
 		WornGear.apply(character, worn)
 	end
+	local ids = {}
+	for _, id in worn do
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+	player:SetAttribute("WornGear", table.concat(ids, ",")) -- LookService and the wardrobe read it
+end
+
+-- Slot -> item id of what is on the body.
+function InventoryService:Worn(player: Player): { [string]: string }
+	return stateOf(player).worn
 end
 
 -- Gives a new character its gear, once the save is loaded and the body is there (either can come first).
@@ -170,26 +195,6 @@ local function findTool(player: Player, id: string): Tool?
 	return nil
 end
 
-local function heldWeapon(player: Player): string?
-	local character = player.Character
-	local tool = if character then character:FindFirstChildOfClass("Tool") else nil
-	local id = if tool then tool:GetAttribute("WeaponId") else nil
-	return if type(id) == "string" then id else nil
-end
-
--- A weapon that has left the wheel leaves the hands too.
-local function stowIfOffWheel(player: Player, model: Inventory.Model)
-	local id = heldWeapon(player)
-	local humanoid = humanoidOf(player)
-	if id == nil or humanoid == nil or onDuty(player) then
-		return
-	end
-	local at = Inventory.find(model, id)
-	if at ~= nil and Inventory.kindOf(at) ~= "wheel" then
-		humanoid:UnequipTools()
-	end
-end
-
 -- Brings the model in line with the save (weapons bought, bag upgraded).
 local function reconcile(player: Player)
 	local data = DataService:GetData(player)
@@ -197,6 +202,7 @@ local function reconcile(player: Player)
 		return
 	end
 	Inventory.reconcile(data.inventory, data.ownedWeapons, data.bagTier)
+	WeaponService:SyncTools(player)
 	sync(player)
 end
 
@@ -221,6 +227,10 @@ function InventoryService:Give(player: Player, id: string, n: number?): number
 	local want = math.max(0, math.floor(n or 1))
 	local given = want - Inventory.add(model, id, want)
 	if given > 0 then
+		if def.kind == "gear" then -- new gear is put on at once; what was there goes to the stash
+			Inventory.quickMove(model, Inventory.stashOf(id))
+			applyGear(player, false)
+		end
 		sync(player)
 	end
 	return given
@@ -248,8 +258,8 @@ local function wouldHelp(player: Player, effect: Items.Effect): (boolean, string
 	if effect.heal ~= nil and HealthService:IsUnhurt(player) then
 		return false, "You're not hurt"
 	end
-	if effect.armor ~= nil and HealthService:GetArmor(player) >= HealthService:GetArmorCap(player) then
-		return false, "Your armor is already full"
+	if effect.armor ~= nil and HealthService:IsArmorFull(player) then
+		return false, "Nothing you wear needs a plate"
 	end
 	if effect.boost ~= nil then
 		local boosted = player:GetAttribute("SprintBoostUntil")
@@ -304,7 +314,7 @@ local function consume(player: Player, model: Inventory.Model, address: string, 
 		heal(player, effect.heal, effect.seconds or 0)
 	end
 	if effect.armor ~= nil then
-		HealthService:SetArmor(player, HealthService:GetArmor(player) + effect.armor)
+		HealthService:RepairArmor(player, effect.armor)
 	end
 	if effect.boost ~= nil then
 		player:SetAttribute("SprintBoostUntil", Workspace:GetServerTimeNow() + (effect.seconds or 0))
@@ -312,12 +322,29 @@ local function consume(player: Player, model: Inventory.Model, address: string, 
 	Notify.send(player, `{def.name}: {def.lines[1]}`, "good")
 end
 
+-- The stash is not in the pocket: whatever goes in or out needs the right furniture close by.
+local function mayReach(player: Player, model: Inventory.Model, from: string, to: string): boolean
+	local stack = model[from]
+	if stack == nil then
+		return true
+	end
+	local gear = Items.list[stack.id].kind == "gear"
+	if not gear and Inventory.kindOf(from) == "wheel" and Inventory.kindOf(to) == "wheel" then
+		return true
+	end
+	if Near.tagged(player, if gear then "Closet" else "Armory", REACH) ~= nil then
+		return true
+	end
+	Notify.send(player, if gear then "You change at a closet" else "Your stash is at the armory", "info")
+	return false
+end
+
 local function onMove(player: Player, from: string, to: string, n: number)
 	local model = modelOf(player)
 	if model == nil then
 		return
 	end
-	if canAct(player) then
+	if canAct(player) and mayReach(player, model, from, to) then
 		local locked = false
 		if onDuty(player) then
 			for _, address in { from, to } do
@@ -338,7 +365,7 @@ local function onMove(player: Player, from: string, to: string, n: number)
 				if Inventory.kindOf(from) == "worn" or Inventory.kindOf(to) == "worn" or to == "q" then
 					applyGear(player, false)
 				end
-				stowIfOffWheel(player, model)
+				WeaponService:SyncTools(player)
 			end
 		end
 	end
@@ -351,7 +378,8 @@ local function onUse(player: Player, address: string)
 		return
 	end
 	local stack = model[address]
-	if stack ~= nil and canAct(player) then
+	local reach = if stack ~= nil and Items.list[stack.id].kind == "gear" then "q" else "w1"
+	if stack ~= nil and canAct(player) and mayReach(player, model, address, reach) then
 		local def = Items.list[stack.id]
 		if HandItems.has(def.id) then
 			HandItems.take(player, def.id)
@@ -419,6 +447,12 @@ local function onLoaded(player: Player)
 	data.inventory = Inventory.validate(data.inventory)
 	reconcile(player)
 	dress(player)
+end
+
+-- The counter's repair: everything worn is whole again.
+function InventoryService:RepairGear(player: Player)
+	stateOf(player).stored = {}
+	HealthService:RepairArmor(player, math.huge)
 end
 
 function InventoryService:Init()

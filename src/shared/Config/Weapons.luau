@@ -244,8 +244,7 @@ Weapons.aim = {
 	swayHurt = 2.4,
 	recoilHip = 1.2,
 	recoilAiming = 0.75,
-	ring = 9, -- diameter of the ring that shows where the barrel points, reference pixels
-	ringBloom = 1.8, -- the ring opens this much wider than the shots really stray, so the kick is easy to see
+	ring = 3.5, -- diameter of the ring that shows where the barrel points, reference pixels
 	-- Bloom: every shot opens the ring, and the bullets go anywhere inside it. Degrees off the barrel.
 	bloomPerRecoil = 0.42, -- added per degree of the shot's recoil
 	bloomAiming = 0.55, -- times this while aiming down the gun
@@ -267,8 +266,12 @@ Weapons.aim = {
 	offsetEaseSeconds = 0.07, -- time constant of the Y ease (a crouch drop takes about 0.2 s)
 	offsetLeaveLowSeconds = 0.035, -- the Y time constant coming up out of a slide or prone (back in 0.1 s)
 	-- Offset Y while the body is low, world up. A lying body's camera stays well above the floor.
+<<<<<<< round3
 	lowOffsetY = { Prone = 1.0, Slide = 1.0, Crouch = -0.68 },
+=======
+	lowOffsetY = { Prone = 1.0, Slide = 1.0, Crouch = -0.55 },
 	crawlOffsetY = -1.3, -- both legs broken
+>>>>>>> studio
 	-- Slide only: the camera moves in over the lying body (studs right, studs back; z < 0 is forward), so it looks
 	-- down the body from above the head as the reference does at 130.1-130.8. Eases with the Y tau.
 	slideOffset = { x = 1.6, z = -1.7 },

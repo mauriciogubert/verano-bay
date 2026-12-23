@@ -9,6 +9,7 @@
 
 local Vehicles = require("../Config/Vehicles")
 local Cabin = require("./Cabin")
+local Crumple = require("./Crumple")
 local Skins = require("./Skins")
 local Wheels = require("./Wheels")
 
@@ -37,6 +38,28 @@ function Graybox.mountOffsets(spec: Vehicles.VehicleSpec): { Vector3 }
 		Vector3.new(-x, y, z),
 		Vector3.new(x, y, z),
 	}
+end
+
+-- Gives the Hull the shape of the dented body, so cars touch where the metal is.
+function Graybox.fitHull(model: Model, spec: Vehicles.VehicleSpec, state: Crumple.State?)
+	local hull, root = model:FindFirstChild("Hull"), model.PrimaryPart
+	if root == nil or hull == nil or not hull:IsA("BasePart") then
+		return
+	end
+	local W, H, L = spec.size.X, spec.size.Y, spec.size.Z
+	local x0, x1, z0, z1 = Crumple.box(state or Crumple.new(), W / 2, H, L / 2)
+	local bottom = -Graybox.rideHeight(spec) + spec.wheelRadius
+	local height = (H - spec.wheelRadius) * 0.5
+	hull.Size = Vector3.new(x1 - x0, height, z1 - z0)
+	local weld = hull:FindFirstChild("HullWeld") :: Weld?
+	if weld == nil then
+		local new = Instance.new("Weld")
+		new.Name = "HullWeld"
+		new.Part0, new.Part1 = root, hull
+		new.Parent = hull
+		weld = new
+	end
+	(weld :: Weld).C0 = CFrame.new((x0 + x1) / 2, bottom + height / 2, (z0 + z1) / 2)
 end
 
 local function makePart(name: string, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material): Part
@@ -99,6 +122,7 @@ function Graybox.build(spec: Vehicles.VehicleSpec, paint: Color3?): Model
 	root.CFrame = CFrame.identity
 	root.Transparency = 1
 	root.CanTouch = false
+	root.CanCollide = false -- the Hull does that, and follows the dents
 	root.TopSurface = Enum.SurfaceType.Smooth
 	root.BottomSurface = Enum.SurfaceType.Smooth
 	local volume = root.Size.X * root.Size.Y * root.Size.Z
@@ -130,7 +154,7 @@ function Graybox.build(spec: Vehicles.VehicleSpec, paint: Color3?): Model
 		Enum.Material.SmoothPlastic
 	)
 	hull.CanCollide = true
-	hull.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.3, 0, 1, 1)
+	hull.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.3, 0.05, 1, 40) -- metal gives, it does not bounce
 	table.insert(parts, hull)
 
 	-- The cabin is see-through glass so the driver shows. It is not queryable (makePart
@@ -221,6 +245,10 @@ function Graybox.build(spec: Vehicles.VehicleSpec, paint: Color3?): Model
 
 	for _, part in parts do
 		part.Parent = model
+		if part == hull then
+			Graybox.fitHull(model, spec)
+			continue
+		end
 		local weld = Instance.new("WeldConstraint")
 		weld.Part0 = root
 		weld.Part1 = part

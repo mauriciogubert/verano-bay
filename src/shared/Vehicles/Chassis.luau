@@ -95,6 +95,12 @@ function Chassis.new(model: Model, spec: Vehicles.VehicleSpec): Chassis
 	}
 end
 
+-- The most that tires, brakes and air can change this car's speed, in studs/s per second.
+function Chassis.hold(spec: Vehicles.VehicleSpec, speed: number): number
+	local weight = GRAVITY + VehicleMath.downforceAccel(speed, spec.aero.downforce)
+	return math.max(spec.grip.front, spec.grip.rear) * GRIP * weight + VehicleMath.dragAccel(speed, spec.aero.drag)
+end
+
 -- Also exclude a driver's character from the wheel rays.
 function Chassis.setIgnore(self: Chassis, extra: { Instance })
 	local list: { Instance } = { self.model }

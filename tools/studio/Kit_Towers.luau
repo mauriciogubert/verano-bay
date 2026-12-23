@@ -528,7 +528,7 @@ function ADS.planet(P)
 	P.arc(0, 0, 0.27, 0.27, 7, "#d13aa6", 200, 340)
 	P.poly({ { -0.42, -0.17 }, { -0.4, -0.1 }, { 0.42, 0.17 }, { 0.4, 0.1 } }, "#ffd15c")
 	P.arc(-0.08, 0.12, 0.05, 0.05, 8, "#ff9bd8")
-	P.text("ORBITA TRAVEL", 0.5, 0.11, 0.92, 0.17, "cyan")
+	P.text("TRAVEL AGENCY", 0.5, 0.11, 0.92, 0.17, "cyan")
 end
 function ADS.cat(P)
 	P.bg("#12b8c9")
@@ -3292,6 +3292,13 @@ Kit.List = {
 	"Tower_A", "Tower_B", "Tower_C", "Tower_D", "Tower_E", "Tower_F", "Tower_G", "Tower_H", "Tower_I", "Tower_J", "Tower_K", "Tower_L",
 	"Mega_A", "Mega_B", "Mid_A", "Mid_B", "Mid_C", "Mid_D", "Mid_E", "Mid_F", "Flat_A", "Flat_B", "ParkingDeck",
 	"Holo_A", "Holo_B", "Holo_C", "NeonArch", "FoodCart", "VendingRow", "SubwayEntrance", "SkyDeck",
+}
+-- The drawing helpers, for Kit_Skyline.
+Kit.tools = {
+	N = N, GLOW = GLOW, hex = hex, mix = mix, rect = rect, cham = cham, ngon = ngon, area = area, inset = inset, sides = sides, edges = edges,
+	pane = pane, bar = bar, frame = frame, neon = neon, beam = beam, glowColor = glowColor, facade = facade, slab = slab, body = body, ring = ring,
+	band = band, ac = ac, tank = tank, mast = mast, dish = dish, heli = heli, tree = tree, planter = planter, letters = letters,
+	lettersDown = lettersDown, textWidth = textWidth, screen = screen, shops = shops, entrance = entrance, blade = blade, service = service,
 }
 function Kit.build(name, MK)
 	return assert(T[name], `Kit_Towers has no {name}`)(MK)

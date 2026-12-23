@@ -64,6 +64,41 @@ function HeatLogic.response(level: number)
 	return Config.response[math.min(level, Config.maxLevel)]
 end
 
+export type Known = { dress: string?, face: boolean, car: any? } -- what the police know
+export type Now = { dress: string, masked: boolean, car: any? } -- how the player looks right now
+
+-- Which of it still points at the player: clothes, face, car.
+function HeatLogic.givesAway(known: Known, now: Now): (boolean, boolean, boolean)
+	return known.dress ~= nil and known.dress == now.dress,
+		known.face and not now.masked,
+		known.car ~= nil and known.car == now.car
+end
+
+-- How much faster they are lost, out of sight: one step for each thing they know that no longer fits.
+function HeatLogic.lostFactor(known: Known, now: Now): number
+	local clothes, face, car = HeatLogic.givesAway(known, now)
+	local factor = 1
+	if known.dress ~= nil and not clothes then
+		factor *= Config.changedFactor
+	end
+	if known.face and not face then
+		factor *= Config.changedFactor
+	end
+	if known.car ~= nil and not car then
+		factor *= Config.changedFactor
+	end
+	return factor
+end
+
+-- Whether an officer who comes across the player knows who it is. In a car it is the car they look at.
+function HeatLogic.recognised(known: Known, now: Now): boolean
+	local clothes, face, car = HeatLogic.givesAway(known, now)
+	if known.dress == nil and not known.face and known.car == nil then
+		return true -- nothing to compare yet: the first sight after the crime
+	end
+	return car or (now.car == nil and (clothes or face))
+end
+
 -- Jail sentence in seconds (GAME_PROMPT 7.5): 30 + 15 x Heat at arrest.
 function HeatLogic.sentence(level: number): number
 	return 30 + 15 * math.max(0, level)

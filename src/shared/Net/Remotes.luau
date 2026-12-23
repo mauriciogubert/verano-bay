@@ -40,8 +40,8 @@ local Remotes: { [string]: RemoteDef } = {
 		dir = "c2s",
 		reliable = true,
 		args = { { type = "string", maxLen = 8 }, { type = "Vector3" }, { type = "Vector3" } },
-		ratePerSec = 14,
-		burst = 20,
+		ratePerSec = 20,
+		burst = 26,
 	},
 	Reload = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 8 } }, ratePerSec = 2, burst = 4 },
 	-- Witnesses (WitnessService). The ambient crowd lives on the client, so it is asked for a caller there:
@@ -84,14 +84,14 @@ local Remotes: { [string]: RemoteDef } = {
 		dir = "c2s",
 		reliable = true,
 		args = {
-			{ type = "string", maxLen = 6 },
-			{ type = "string", maxLen = 6 },
+			{ type = "string", maxLen = 14 },
+			{ type = "string", maxLen = 14 },
 			{ type = "number", integer = true, min = 0, max = 99 },
 		},
 		ratePerSec = 12,
 		burst = 24,
 	},
-	InvUse = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 6 } }, ratePerSec = 4, burst = 8 },
+	InvUse = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 14 } }, ratePerSec = 4, burst = 8 },
 	-- The bandage in the hand onto a broken limb (Logic/Limbs).
 	InvBandage = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 8 } }, ratePerSec = 3, burst = 6 },
 	InvEquip = {
@@ -102,6 +102,31 @@ local Remotes: { [string]: RemoteDef } = {
 		burst = 12,
 	},
 	InvSync = { dir = "s2c", reliable = true },
+	-- Looks (LookService). LookSync({ look, clothes, customs }). LookMake(look): a new player's character, once.
+	-- LookWear(look) at a closet, barber or clothes counter; LookBuy(key) from the catalog; LookFind(id) looks a
+	-- Marketplace item up (answer LookFound(id, kind?, name or why not)), LookBuyId(id) buys it. Looks travel encoded.
+	-- LookMine() asks, while making a character, for what the player's own avatar wears; LookOwn({ items, skipped, skin }).
+	LookSync = { dir = "s2c", reliable = true },
+	LookFound = { dir = "s2c", reliable = true },
+	LookOwn = { dir = "s2c", reliable = true },
+	LookMine = { dir = "c2s", reliable = true, args = {}, ratePerSec = 0.5, burst = 2 },
+	LookMake = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 320 } }, ratePerSec = 1, burst = 3 },
+	LookWear = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 320 } }, ratePerSec = 5, burst = 10 },
+	LookBuy = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 24 } }, ratePerSec = 3, burst = 5 },
+	LookFind = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "number", integer = true, min = 1, max = 9e15 } },
+		ratePerSec = 0.5,
+		burst = 3,
+	},
+	LookBuyId = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "number", integer = true, min = 1, max = 9e15 } },
+		ratePerSec = 1,
+		burst = 2,
+	},
 	DebugSetHeat = {
 		dir = "c2s",
 		reliable = true,
@@ -120,6 +145,10 @@ local Remotes: { [string]: RemoteDef } = {
 	NpcShotFx = { dir = "s2c", reliable = false },
 	-- BlastFx(pos, radius, mine): an explosion that is not a grenade; mine: this player set it off.
 	BlastFx = { dir = "s2c", reliable = true },
+	-- RocketFx(from, to, seconds): a rocket in flight.
+	RocketFx = { dir = "s2c", reliable = true },
+	-- CarThrown(car, velocity, spin): a blast throws the car this player drives.
+	CarThrown = { dir = "s2c", reliable = true },
 	-- Tanks. TankAim(yaw, pitch) in radians from the hull, TankFire(aim point); ShellFx(from, to, seconds).
 	TankAim = {
 		dir = "c2s",
@@ -235,6 +264,55 @@ local Remotes: { [string]: RemoteDef } = {
 		ratePerSec = 2,
 		burst = 3,
 	},
+	-- Phone. PhoneSync(kind, payload) is everything the phone is told: "call", "bank", "text", "radio", "ride", "hustle",
+	-- "scan" (Client.Phone.Feed hands it on).
+	PhoneSync = { dir = "s2c", reliable = true },
+	CallDial = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "number", integer = true } },
+		ratePerSec = 1,
+		burst = 3,
+	},
+	CallAnswer = { dir = "c2s", reliable = true, args = { { type = "boolean" } }, ratePerSec = 2, burst = 4 },
+	CallEnd = { dir = "c2s", reliable = true, args = {}, ratePerSec = 2, burst = 4 },
+	-- BankSave(n): n > 0 into savings, n < 0 back out.
+	BankSave = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "number", integer = true, min = -1e9, max = 1e9 } },
+		ratePerSec = 2,
+		burst = 4,
+	},
+	BankPayBill = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
+	-- RideBook(tier, where to). Deliver(car guid): Tow Bros bring it, out of the impound too. FixCar: the mechanic comes.
+	RideBook = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "string", maxLen = 8 }, { type = "Vector3" } },
+		ratePerSec = 1,
+		burst = 2,
+	},
+	RideCancel = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
+	Deliver = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 40 } }, ratePerSec = 1, burst = 2 },
+	TowPlan = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
+	FixCar = { dir = "c2s", reliable = true, args = {}, ratePerSec = 0.5, burst = 2 },
+	BuyProperty = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "string", maxLen = 14 } },
+		ratePerSec = 1,
+		burst = 2,
+	},
+	ScanLandmark = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "string", maxLen = 14 } },
+		ratePerSec = 2,
+		burst = 4,
+	},
+	HustleAnswer = { dir = "c2s", reliable = true, args = { { type = "boolean" } }, ratePerSec = 1, burst = 3 },
+	HustleAsk = { dir = "c2s", reliable = true, args = {}, ratePerSec = 0.5, burst = 2 },
 	-- GrenadeFx(throwerUserId, origin, velocity, blastPos, blastDelay): to other players near the throw; blastDelay is
 	-- seconds from the release to the blast.
 	GrenadeFx = { dir = "s2c", reliable = true },

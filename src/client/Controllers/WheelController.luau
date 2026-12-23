@@ -1,6 +1,6 @@
 --!strict
 -- WheelController: the item wheel. Hold Tab (gamepad L1, or the round touch button), point at a segment, let go: the
--- weapon goes into the hands (a quick tap of the same key opens the inventory instead). Details: the
+-- weapon goes into the hands (a quick tap puts the weapon away, or takes the last one out again). Details: the
 -- weapon goes into the hands, a consumable is used once, an empty segment means bare hands. The mouse wheel and 1 to 8
 -- pick as well; 1 to 8 also work with the wheel shut (the weapon already in the hands is put away).
 --   The wheel is a SurfaceGui on an invisible client-only part held in front of the camera, so leaning the part toward
@@ -18,13 +18,14 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage.Shared
 local Art = require(Shared.Config.Art)
 local Items = require(Shared.Config.Items)
+local Armor = require(Shared.Logic.Armor)
 local CameraFeel = require(Shared.Logic.CameraFeel)
 local Inventory = require(Shared.Logic.Inventory)
 local PanelMath = require(Shared.Logic.PanelMath)
 local Net = require(Shared.Net.Net)
 local InventoryStore = require(Shared.Util.InventoryStore)
+local ItemPicture = require(Shared.Util.ItemPicture)
 local Modal = require(Shared.Util.Modal)
-local InventoryController = require(script.Parent.InventoryController)
 
 local SEGMENTS = PanelMath.SEGMENTS
 local CANVAS = 660 -- design units; the ring is RING wide in its middle
@@ -42,7 +43,7 @@ local BLUR = 14
 local MOUSE_WAKE = 5 -- pixels the mouse must move to take over from the number keys
 local STICK_DEAD = 0.45
 local HOLD_SECONDS = 0.17 -- the key held this long is a hold, let go before is a tap
-local PANEL_GUIS = { "ShopPanel", "Dealer", "Phone" }
+local PANEL_GUIS = { "Dealer" } -- the phone tells Modal
 
 local GREY = Color3.fromRGB(96, 102, 114)
 local RIM = Color3.fromRGB(26, 28, 34)
@@ -296,7 +297,7 @@ local function refresh()
 		local entry = view[i]
 		local def = if entry ~= nil then Items.list[entry.id] else nil
 		if entry ~= nil and def ~= nil then
-			Art.set(segment.icon, Art.items[def.icon])
+			ItemPicture.set(segment.icon, entry.id)
 			segment.icon.ImageTransparency = 0
 			if def.kind == "weapon" then
 				local tool = InventoryStore.tool(entry.id)
@@ -307,17 +308,16 @@ local function refresh()
 				segment.ammo.Text = `x{entry.n}`
 			end
 		elseif i == fist then
-			Art.set(segment.icon, Art.items.fist)
+			ItemPicture.set(segment.icon, "fist")
 			segment.icon.ImageTransparency = 0.25
 			segment.ammo.Text = ""
 		else
-			Art.set(segment.icon, nil)
+			ItemPicture.set(segment.icon, nil)
 			segment.ammo.Text = ""
 		end
 		segment.arc.Visible = i == current
 	end
-	local armor = player:GetAttribute("Armor")
-	armorLabel.Text = tostring(math.ceil(if type(armor) == "number" then armor else 0))
+	armorLabel.Text = tostring(math.ceil(Armor.total(player)))
 	refreshCentre()
 end
 
@@ -555,6 +555,35 @@ function WheelController:Pick(i: number)
 	end
 end
 
+-- Puts the weapon away, or takes the last one out again.
+local lastHeld: string? = nil
+function WheelController:Holster()
+	if not allowed() then
+		return
+	end
+	local _, held = InventoryStore.held()
+	if held ~= nil then
+		lastHeld = held
+		Net.fireServer("InvEquip", 0)
+		return
+	end
+	view = InventoryStore.view()
+	local first: number? = nil
+	for i = 1, SEGMENTS do
+		local entry = view[i]
+		if entry ~= nil and Items.list[entry.id].kind == "weapon" then
+			first = first or i
+			if entry.id == lastHeld then
+				first = i
+				break
+			end
+		end
+	end
+	if first ~= nil then
+		choose(first)
+	end
+end
+
 local function newContext(name: string, priority: number, sink: boolean, enabled: boolean): InputContext
 	local context = Instance.new("InputContext")
 	context.Name = name
@@ -588,10 +617,6 @@ local function buildInput()
 	local hold = newAction(keys, "Hold", Enum.InputActionType.Bool, { Enum.KeyCode.Tab, Enum.KeyCode.ButtonL1 })
 	local pressedAt: number? = nil
 	hold.Pressed:Connect(function()
-		-- The press that shuts the inventory is not the start of a new one.
-		if InventoryController:Busy() then
-			return
-		end
 		local at = os.clock()
 		pressedAt = at
 		task.delay(HOLD_SECONDS, function()
@@ -609,7 +634,7 @@ local function buildInput()
 		if state == "open" then
 			WheelController:Close(true)
 		elseif os.clock() - at < HOLD_SECONDS + 0.05 then
-			InventoryController:Toggle()
+			WheelController:Holster()
 		end
 	end)
 	local digits = {
@@ -714,16 +739,19 @@ function WheelController:Start()
 	buildInput()
 	buildTouch()
 	task.spawn(hideCoreGui)
+	Net.onClientEvent("InvSync", InventoryStore.set)
 	InventoryStore.changed:Connect(function()
 		if state == "open" then
 			refresh()
 		end
 	end)
-	player:GetAttributeChangedSignal("Armor"):Connect(function()
-		if state == "open" then
-			refresh()
-		end
-	end)
+	for _, attribute in Armor.ATTRIBUTE do
+		player:GetAttributeChangedSignal(attribute):Connect(function()
+			if state == "open" then
+				refresh()
+			end
+		end)
+	end
 	RunService:BindToRenderStep("ItemWheel", Enum.RenderPriority.Camera.Value + 50, function(dt)
 		WheelController:Step(dt)
 	end)

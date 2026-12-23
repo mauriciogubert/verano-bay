@@ -3,10 +3,11 @@
 --   require(game.ServerStorage.Tools.BuildHalcyon).build()
 -- A 359-stud tower in the middle of downtown block 3_3 (BuildDistricts keeps that square free): a solid lower shaft,
 -- one hollow penthouse floor with glass walls, and a solid cap that carries the roof. The outside look is the kit
--- model HR_Halcyon. All positions are in the tower's own space (Y from its centre).
+-- model HR_Halcyon (Kit_Heroes.install puts it back after this ran); the lobby and the penthouse are Kit_Halcyon's. All positions are in the tower's own space (Y from its centre).
 
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
+local SiteKit = require(script.Parent.SiteKit)
 
 local BuildHalcyon = {}
 
@@ -60,7 +61,20 @@ function BuildHalcyon.build(): { [string]: any }
 		return part(decor, name, Vector3.new(w, h, d), CFrame.new(x, FLOOR + y + h / 2, z), color, material, collide)
 	end
 
-	part(decor, "Shaft", Vector3.new(HALF * 2, FLOOR + top, HALF * 2), CFrame.new(0, (FLOOR - top) / 2, 0), Color3.fromRGB(38, 52, 84), Enum.Material.SmoothPlastic)
+	-- The shaft, hollow at the bottom of its front for the lobby (heights from the ground up).
+	local function shaft(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: Color3?)
+		part(decor, "Shaft", Vector3.new(x1 - x0, y1 - y0, z1 - z0), CFrame.new((x0 + x1) / 2, (y0 + y1) / 2 - top, (z0 + z1) / 2), color or Color3.fromRGB(38, 52, 84), Enum.Material.SmoothPlastic)
+	end
+	local tall = FLOOR + top
+	shaft(-HALF, HALF, 0, tall, -13.9, HALF)
+	shaft(-HALF, -40.1, 0, tall, -HALF, -13.9)
+	shaft(40.1, HALF, 0, tall, -HALF, -13.9)
+	shaft(-40.1, 40.1, 25.8, tall, -74.1, -13.9)
+	shaft(-40.1, 40.1, 24.3, tall, -HALF, -74.1)
+	shaft(-40.1, -24.9, 0, 24.3, -HALF, -74.1)
+	shaft(24.9, 40.1, 0, 24.3, -HALF, -74.1)
+	shaft(-24.9, 24.9, 20.4, 24.3, -HALF, -74.1)
+	shaft(-40.1, 40.1, 0, 0.14, -HALF, -13.9, CREAM)
 	part(decor, "Cap", Vector3.new(HALF * 2, top - CEILING, HALF * 2), CFrame.new(0, (top + CEILING) / 2, 0), Color3.fromRGB(38, 52, 84), Enum.Material.SmoothPlastic)
 
 	local rise = CEILING - FLOOR
@@ -73,20 +87,6 @@ function BuildHalcyon.build(): { [string]: any }
 	glass(HALF * 2, 0.6, 0, HALF - 0.5)
 	glass(0.6, HALF * 2, -HALF + 0.5, 0)
 	glass(0.6, HALF * 2, HALF - 0.5, 0)
-	for k = -4, 4 do
-		if k ~= 0 then
-			for _, z in { -HALF + 1, HALF - 1 } do
-				box("Mullion", 0.8, rise, 1.4, k * 16, 0, z, CHARCOAL, Enum.Material.Metal)
-			end
-		end
-		for _, x in { -HALF + 1, HALF - 1 } do
-			box("Mullion", 1.4, rise, 0.8, x, 0, k * 16, CHARCOAL, Enum.Material.Metal)
-		end
-	end
-	-- The entry bay: a frame, a lintel, and two panes that are robbery steps.
-	for _, x in { -8, 0, 8 } do
-		box("BayFrame", 0.8, 14, 1.4, x, 0, -HALF + 0.5, BRASS, Enum.Material.Metal)
-	end
 	box("BayLintel", 16, rise - 14, 0.8, 0, 14, -HALF + 0.5, TINT, Enum.Material.Glass).Transparency = 0.45
 	local function stepPart(name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, step: string, index: number): Part
 		local p = part(site, name, size, cf, color, material)
@@ -103,84 +103,100 @@ function BuildHalcyon.build(): { [string]: any }
 		p:SetAttribute("EntryWindow", true)
 	end
 
-	-- Shell of the level: floor finish, ceiling, and the wall between the office (front) and the lift lobby (back).
-	box("FloorOffice", HALF * 2 - 2, 0.2, 90, 0, 0, -29, WALNUT, Enum.Material.WoodPlanks)
-	box("FloorLobby", HALF * 2 - 2, 0.2, 57, 0, 0, 45, CREAM, Enum.Material.Marble)
-	box("Ceiling", HALF * 2 - 2, 0.4, HALF * 2 - 2, 0, rise - 0.4, 0, CREAM, Enum.Material.SmoothPlastic)
-	box("Partition", 65, rise, 1.6, -41.5, 0, 16, GREEN, Enum.Material.Fabric)
-	box("Partition", 65, rise, 1.6, 41.5, 0, 16, GREEN, Enum.Material.Fabric)
-	box("PartitionLintel", 18, rise - 13, 1.6, 0, 13, 16, WALNUT, Enum.Material.Wood)
-	for _, x in { -48, 48 } do
-		box("Column", 5, rise, 5, x, 0, -30, CREAM, Enum.Material.Marble)
-		box("ColumnFoot", 6, 1, 6, x, 0, -30, BRASS, Enum.Material.Metal)
+	-- The rooms.
+	local rooms = Instance.new("Model")
+	rooms.Name = "HalcyonRooms"
+	local suite = SiteKit.new(rooms, origin * CFrame.new(0, FLOOR, 0))
+	suite:part("Floor", Vector3.new(HALF * 2 - 2, 0.2, HALF * 2 - 2), CFrame.new(0, 0.1, 0), WALNUT)
+	suite:kit("HL_Suite")
+	for _, x in { -41.4, 41.4 } do
+		suite:block(Vector3.new(64.8, rise, 1.6), CFrame.new(x, rise / 2, 16))
 	end
-	for x = -56, 56, 28 do
-		for _, z in { -56, -26, 4, 42 } do
-			local lamp = box("Downlight", 4, 0.3, 4, x, rise - 0.7, z, Color3.fromRGB(255, 232, 196), Enum.Material.Neon, false)
-			if (x + 56) % 56 == 0 then
-				local l = Instance.new("PointLight")
-				l.Range, l.Brightness, l.Color, l.Shadows = 34, 0.9, Color3.fromRGB(255, 224, 184), false
-				l.Parent = lamp
-			end
+	suite:block(Vector3.new(18, rise - 13, 1.6), CFrame.new(0, (rise + 13) / 2, 16))
+	for _, x in { -44, 44 } do -- the columns of the galleries
+		for _, z in { -60, -38, -16, 6 } do
+			suite:block(Vector3.new(2.7, rise, 2.7), CFrame.new(x, rise / 2, z))
 		end
 	end
+	for x = -60, 60, 30 do
+		for _, z in { -58, -34, -8, 34, 60 } do
+			suite:light(x, rise - 7, z, 40, 0.4, SiteKit.WARM)
+		end
+	end
+	suite:light(0, 14, -36, 36, 0.35)
+	suite:light(-27.2, 4, 9, 20, 0.9, Color3.fromRGB(255, 150, 70))
+	suite:light(34.6, 9, 9, 18, 0.5)
 
-	-- The collector's desk, seating, shelves and art.
-	box("Rug", 44, 0.1, 30, 0, 0.2, -20, Color3.fromRGB(112, 44, 40), Enum.Material.Fabric, false)
-	box("DeskTop", 18, 0.6, 7, 0, 3.4, -8, WALNUT, Enum.Material.Wood)
-	box("DeskSide", 1, 3.4, 6.4, -8, 0, -8, WALNUT, Enum.Material.Wood)
-	box("DeskSide", 1, 3.4, 6.4, 8, 0, -8, WALNUT, Enum.Material.Wood)
-	box("DeskFront", 15, 2.6, 0.5, 0, 0.8, -10.8, WALNUT, Enum.Material.Wood)
-	box("Screen", 5, 3, 0.3, 3, 4.4, -7, CHARCOAL, Enum.Material.SmoothPlastic)
-	box("ChairSeat", 3.4, 0.8, 3.4, 0, 1.8, -2, CHARCOAL, Enum.Material.Leather)
-	box("ChairBack", 3.4, 4.4, 0.8, 0, 2.6, -0.4, CHARCOAL, Enum.Material.Leather)
-	box("ChairPost", 0.6, 1.8, 0.6, 0, 0, -2, BRASS, Enum.Material.Metal)
-	for _, side in { -1, 1 } do
-		box("SofaSeat", 5, 2, 16, side * 30, 0.4, -20, GREEN, Enum.Material.Fabric)
-		box("SofaBack", 1.4, 3, 16, side * 33, 1.6, -20, GREEN, Enum.Material.Fabric)
-		box("SideTable", 3, 2, 3, side * 30, 0, -32, BRASS, Enum.Material.Metal)
-		box("Shelf", 30, 14, 2.4, side * 50, 0, 13.8, WALNUT, Enum.Material.Wood)
-		for row = 0, 3 do
-			for k = 0, 5 do
-				local hue = ((row * 6 + k) * 37 % 100) / 100
-				box("Books", 3.6, 2, 0.8, side * 50 - 11.5 + k * 4.6, 1 + row * 3.2, 12.3, Color3.fromHSV(0.02 + hue * 0.12, 0.45, 0.35 + hue * 0.3), Enum.Material.Fabric, false)
-			end
-		end
-		-- Abstract panels in the lobby.
-		box("ArtFrame", 16, 10, 0.5, side * 40, 6, 17.4, BRASS, Enum.Material.Metal, false)
-		box("ArtField", 15, 9, 0.3, side * 40, 6.5, 17.8, Color3.fromRGB(228, 214, 186), Enum.Material.SmoothPlastic, false)
-		box("ArtShape", 6, 7, 0.2, side * 40 - 2, 7.5, 18, if side < 0 then Color3.fromRGB(196, 96, 62) else Color3.fromRGB(52, 96, 116), Enum.Material.SmoothPlastic, false)
-		box("ArtShape", 5, 3, 0.2, side * 40 + 4, 8, 18, CHARCOAL, Enum.Material.SmoothPlastic, false)
-		box("PlantPot", 4, 3, 4, side * 66, 0, -66, CHARCOAL, Enum.Material.Slate)
-		for k = 0, 4 do
-			local a = k / 5 * math.pi * 2
-			part(decor, "Leaf", Vector3.new(1.4, 8, 0.3), CFrame.new(side * 66 + math.cos(a) * 1.6, FLOOR + 6.5, -66 + math.sin(a) * 1.6) * CFrame.Angles(math.sin(a) * 0.4, a, -math.cos(a) * 0.4), Color3.fromRGB(62, 108, 66), Enum.Material.Grass, false)
-		end
-	end
-
-	-- Watch cabinets: two rows of six lit plinths, one watch each.
+	-- The collection: two rows of six cabinets, a watch in each.
 	for _, side in { -1, 1 } do
 		for k = 0, 5 do
 			index += 1
-			local x, z = side * 58, -62 + k * 12
-			box("Plinth", 4, 3.4, 4, x, 0, z, CHARCOAL, Enum.Material.Marble)
-			box("PlinthTrim", 4.2, 0.2, 4.2, x, 3.4, z, BRASS, Enum.Material.Metal)
-			box("Cushion", 1.8, 0.6, 1.8, x, 3.6, z, CREAM, Enum.Material.Fabric, false)
-			box("Case", 3.6, 2.6, 3.6, x, 3.6, z, TINT, Enum.Material.Glass, false).Transparency = 0.75
-			local metal = if k % 3 == 0 then BRASS elseif k % 3 == 1 then Color3.fromRGB(196, 200, 206) else Color3.fromRGB(176, 118, 92)
-			local dial = stepPart("Watch", Vector3.new(0.3, 1.1, 1.1), CFrame.new(x, FLOOR + 4.4, z) * CFrame.Angles(0, 0, math.rad(90)), metal, Enum.Material.Metal, "watch", index)
-			dial.Shape = Enum.PartType.Cylinder
-			dial.CanCollide = false
+			local at = CFrame.new(side * 58, 0.2, -62 + k * 12) * CFrame.Angles(0, math.rad(90 * side), 0)
+			suite:kit("HL_Cabinet", at)
+			local watch = suite:kit("HL_Watch" .. (index % 6 + 1), CFrame.new())
+			watch:ScaleTo(1.4)
+			watch:PivotTo(suite.origin * at * CFrame.new(0, 4.75, -0.9) * CFrame.Angles(math.rad(-14), 0, 0))
+			local handle = stepPart("Watch", Vector3.new(2.4, 2.6, 2.4), CFrame.new(0, FLOOR, 0) * at * CFrame.new(0, 4.7, 0), CREAM, Enum.Material.SmoothPlastic, "watch", index)
+			handle.Transparency, handle.CanCollide, handle.CanQuery, handle.CastShadow = 1, false, false, false
+			SiteKit.tie(handle, watch)
 			if k % 2 == 0 then
-				local l = Instance.new("PointLight")
-				l.Range, l.Brightness, l.Color, l.Shadows = 9, 1.4, Color3.fromRGB(255, 238, 210), false
-				l.Parent = dial
+				suite:light(side * 58, 6.4, -56 + k * 12, 16, 0.55, SiteKit.SOFT)
 			end
 		end
 	end
 	index += 1
-	stepPart("Safe", Vector3.new(6, 7, 4), CFrame.new(20, FLOOR + 3.7, 13), Color3.fromRGB(70, 74, 80), Enum.Material.DiamondPlate, "safe", index)
-	part(decor, "SafeDial", Vector3.new(0.4, 1.6, 1.6), CFrame.new(20, FLOOR + 4.4, 10.8) * CFrame.Angles(0, math.rad(90), 0), BRASS, Enum.Material.Metal, false).Shape = Enum.PartType.Cylinder
+	local niche = CFrame.new(20, 0.2, 14.2)
+	local safe = stepPart("Safe", Vector3.new(7, 8, 4), CFrame.new(0, FLOOR, 0) * niche * CFrame.new(0, 4.1, -2.2), CREAM, Enum.Material.SmoothPlastic, "safe", index)
+	safe.Transparency, safe.CanCollide, safe.CanQuery, safe.CastShadow = 1, false, false, false
+	SiteKit.tie(safe, suite:kit("HL_Safe", niche), suite:kit("HL_SafeOpen", niche))
+
+	local lobby = SiteKit.new(rooms, origin * CFrame.new(0, 0.14 - top, 0))
+	lobby:kit("HL_Lobby")
+	for _, x in { -19, 19 } do
+		for _, z in { -66, -47, -28 } do
+			lobby:block(Vector3.new(3, 24, 3), CFrame.new(x, 12, z))
+		end
+	end
+	for _, x in { -30, 0, 30 } do
+		for _, z in { -64, -44, -24 } do
+			lobby:light(x, 17, z, 40, 0.34, SiteKit.WARM)
+		end
+	end
+	lobby:light(0, 9, -80, 24, 0.55)
+	for i, z in { -60, -53, -46 } do -- watches to look at, not to take
+		local w = lobby:kit("HL_Watch" .. i * 2)
+		w:ScaleTo(1.3)
+		w:PivotTo(lobby.origin * CFrame.new(33.5, 4.3, z) * CFrame.Angles(0, math.rad(90), 0) * CFrame.new(0, 0, -0.9))
+	end
+	lobby:marker("ClerkSpot", CFrame.new(-4, 0, -26.6), { Shop = "Halcyon Tower" })
+	lobby:marker("ClerkSpot", CFrame.new(4, 0, -26.6), { Shop = "Halcyon Tower" })
+	lobby:people("guard", CFrame.new(), "stand -9.5 -77.5 0 0;stand 9.5 -77.5 0 0")
+	lobby:people("street", CFrame.new(-36, 0, -46), "sitTalk 0 -1.3 -90 2.2;sit 0 4 -90 2.2")
+	lobby:people("street", CFrame.new(30, 0, -53), "browse 0 -0.5 -90 0;talk -2.6 5.5 -60 0;listen -4.6 7.4 120 0")
+	lobby:people("street", CFrame.new(31, 0, -30.4), "sitText 2.6 0 0 2.2")
+	lobby:people("street", CFrame.new(-14, 0, -58), "talk 0 0 90 0;drink -3.6 0 -90 0")
+	-- The roof. The terrace's lift is the RoofLift further down.
+	local roof = SiteKit.new(rooms, origin * CFrame.new(0, top, 0))
+	for _, p in roof:kit("HL_Terrace"):GetDescendants() do
+		if p:IsA("BasePart") and string.match(p.Name, "^water") then
+			p.Material, p.Transparency, p.CanCollide, p.CastShadow = Enum.Material.Glass, 0.35, false, false
+		end
+	end
+	for _, q in { { 0, 71.6, 128, 0 }, { -71.6, 0, 128, 90 }, { 71.6, 0, 128, 90 }, { -37, -71.6, 54, 0 }, { 37, -71.6, 54, 0 } } do
+		roof:block(Vector3.new(q[3], 4, 0.8), CFrame.new(q[1], 2, q[2]) * CFrame.Angles(0, math.rad(q[4]), 0))
+	end
+	for _, q in { { -34, 9, -42, 30 }, { 40, 5, 6, 30 }, { 40, 9, -36, 34 }, { -34, 5, 12, 34 }, { 52, 8, 40, 20 }, { -24, 8, 58, 30 }, { 8, 8, 28, 26 } } do
+		roof:light(q[1], q[2], q[3], q[4], 0.7, SiteKit.WARM)
+	end
+	roof:people("club", CFrame.new(40, 0.6, -36), "dance -6 -5 20 0;danceB 0 -7 200 0;dance 7 -3 100 0;danceB -8 5 -60 0;dance 1 3 0 0;danceB 8 7 150 0;cheer -1 10 0 0")
+	roof:people("club", CFrame.new(40, 1, -53), "work 0 -4 180 0")
+	roof:people("vendor", CFrame.new(-34, 0.2, -43.6), "serve -4 0 180 0;work 6 -1 180 0")
+	roof:people("club", CFrame.new(-34, 0.2, -34), "drink -7 1 0 0;talk 3 1.4 20 0;listen 5.6 1.4 -40 0;drink 24 7 0 0;talk 26 11 90 0")
+	roof:people("street", CFrame.new(40, 0.1, 6) * CFrame.Angles(0, math.rad(45), 0), "sitTalk 0 9.6 0 1.7;sit 3 9.6 0 1.7")
+	roof:people("club", CFrame.new(40, 0.1, 6) * CFrame.Angles(0, math.rad(-45), 0), "sitText -2 9.6 0 1.7;sitTalk 1.4 9.6 0 1.7")
+	roof:people("beach", CFrame.new(-34, 0.2, 12), "talk -12 2 60 0;listen -8.6 4 -120 0;cheer 10 -4 0 0")
+	roof:people("street", CFrame.new(10, 0.1, -64), "browse 2 0.6 0 0;text -28 6 20 0")
+	rooms.Parent = decor
 
 	-- Volume: the whole level plus the strip outside the windows where a climber hangs.
 	local volume = part(site, "Volume", Vector3.new(HALF * 2, rise + 4, HALF * 2 + 12), CFrame.new(0, FLOOR + rise / 2, -6), CREAM, Enum.Material.SmoothPlastic, false)
@@ -196,9 +212,9 @@ function BuildHalcyon.build(): { [string]: any }
 		p:SetAttribute("Patrol", patrol)
 		CollectionService:AddTag(p, "GuardPost")
 	end
-	guardPost(-30, 40, 0, Vector3.new(60, 0, 0))
-	guardPost(0, 30, 0, Vector3.new(0, 0, -20))
-	guardPost(42, -50, 90, Vector3.new(0, 0, 40))
+	guardPost(-24, 36, 0, Vector3.new(48, 0, 0))
+	guardPost(0, 24, 0, Vector3.new(0, 0, -14))
+	guardPost(40, -54, 90, Vector3.new(0, 0, 44))
 
 	-- Lifts: street -> roof, and penthouse lobby -> street. A lift door's front is where riders step out.
 	local function lift(name: string, id: string, to: string?, label: string, cf: CFrame)
@@ -214,7 +230,18 @@ function BuildHalcyon.build(): { [string]: any }
 	lift("ServiceLift", "halcyon_street", "halcyon_roof", "Service lift to the roof", CFrame.new(0, ground + 5, HALF + 5) * CFrame.Angles(0, math.pi, 0))
 	part(decor, "RoofHut", Vector3.new(14, 12, 10), CFrame.new(52, top + 6, 50), CREAM, Enum.Material.Concrete)
 	lift("RoofLift", "halcyon_roof", "halcyon_street", "Ride down to the street", CFrame.new(52, top + 5, 44.4))
-	lift("LobbyLift", "halcyon_lobby", "halcyon_street", "Escape to the street", CFrame.new(0, FLOOR + 5.2, HALF - 3))
+	-- In the lobby and in the penthouse the doors are drawn by the kits; these are the invisible handles before them.
+	local function handle(name: string, id: string, to: string, label: string, cf: CFrame, kit: string, layer: string)
+		local door = part(site, name, Vector3.new(8, 10, 1), cf, CREAM, Enum.Material.SmoothPlastic, false)
+		door.Transparency, door.CanQuery, door.CastShadow = 1, false, false
+		door:SetAttribute("LiftId", id)
+		door:SetAttribute("To", to)
+		door:SetAttribute("Label", label)
+		CollectionService:AddTag(door, "Lift")
+		SiteKit.tie(door, (rooms:FindFirstChild(kit) :: any):FindFirstChild(layer))
+	end
+	handle("HallLift", "halcyon_hall", "halcyon_roof", "Lift to the sky terrace", CFrame.new(20, 5.2 - top, -14.6), "HL_Lobby", "liftroof")
+	handle("LobbyLift", "halcyon_lobby", "halcyon_hall", "Ride down to the lobby", CFrame.new(0, FLOOR + 5.2, 71.8), "HL_Suite", "liftdown")
 
 	-- The roof edge: a davit arm over each entry window, and the rope anchor between them.
 	local crownTop = top + 3

@@ -156,25 +156,32 @@ function M.build(MK)
 			end
 		end
 		mesh.Parent = group
-		-- What stands in the way goes; the statue and the court find their place.
-		local statue, court
+		-- What stands in the way goes; ponds, playgrounds and the like get a quarter of the park each.
 		local yards = plan.lawn.Parent
-		for _, m in yards:GetChildren() do
-			if m:IsA("Model") then
-				local p = plan.cf:PointToObjectSpace(m:GetPivot().Position)
-				p = V(p.X, 0, p.Z)
-				if math.abs(p.X) < plan.a + 8 and math.abs(p.Z) < plan.b + 8 then
-					if plan.big and m.Name == "PK_Statue" then
-						statue = m
-					elseif plan.big and m.Name == "LS_Court" then
-						court = m
-					elseif not m.Name:find("^NB_") and not m.Name:find("^PD_") and toPath(plan, p) < (if m.Name:find("^SX_") or m.Name:find("^LS_") then 5 else 2.2) then
-						m:Destroy()
-						moved += 1
+		local features = {}
+		local function each(fn)
+			for _, m in yards:GetChildren() do
+				if m ~= plan.lawn and m.Name ~= "Lawn" and m:IsA("PVInstance") and not table.find(features, m) then
+					local p = plan.cf:PointToObjectSpace(m:GetPivot().Position)
+					if math.abs(p.X) < plan.a + 8 and math.abs(p.Z) < plan.b + 8 then
+						fn(m, V(p.X, 0, p.Z))
 					end
 				end
 			end
 		end
+		if plan.big then
+			each(function(m)
+				if m.Name:find("^PK_") or m.Name:find("^LS_") then
+					table.insert(features, m)
+				end
+			end)
+		end
+		each(function(m, p)
+			if not m.Name:find("^NB_") and not m.Name:find("^PD_") and toPath(plan, p) < (if m.Name:find("^SX_") or m.Name:find("^LS_") then 5 else 2.2) then
+				m:Destroy()
+				moved += 1
+			end
+		end)
 		local function place(name, at, yaw)
 			local k = kit:FindFirstChild(name)
 			if k then
@@ -186,31 +193,83 @@ function M.build(MK)
 			return k ~= nil
 		end
 		local function clearing(at, r)
-			for _, m in yards:GetChildren() do
-				if m:IsA("Model") and not m.Name:find("^NB_") and m ~= court and m ~= statue then
-					local p = plan.cf:PointToObjectSpace(m:GetPivot().Position)
-					if V(p.X - at.X, 0, p.Z - at.Z).Magnitude < r then
-						m:Destroy()
-						moved += 1
-					end
+			each(function(m, p)
+				if not m.Name:find("^NB_") and not m.Name:find("^PD_") and (p - at).Magnitude < r then
+					m:Destroy()
+					moved += 1
 				end
-			end
+			end)
 		end
 		if plan.big then
+			local function take(name)
+				for i, m in features do
+					if m.Name == name then
+						return table.remove(features, i)
+					end
+				end
+				return nil
+			end
+			-- Moves something that was here already, or brings a new one. It shrinks to fit its place.
+			local function set(name, at, yaw, room)
+				local m = take(name)
+				if m == nil then
+					if not kit:FindFirstChild(name) then
+						return
+					end
+					m = kit[name]:Clone()
+					m.Parent = group
+				end
+				local k = kit:FindFirstChild(name)
+				local w, d = k:GetAttribute("W") or 40, k:GetAttribute("D") or 40
+				if yaw ~= 0 then
+					w, d = d, w
+				end
+				local scale = math.min(1, room.X / w, room.Z / d)
+				if m:IsA("Model") then
+					m:ScaleTo(scale)
+				elseif m:IsA("BasePart") then
+					-- A kit of one mesh was placed as the bare part: find the ground again from the kit.
+					local mesh1 = k:FindFirstChildWhichIsA("MeshPart")
+					local rel = k:GetPivot():ToObjectSpace(mesh1.CFrame)
+					m.Size = mesh1.Size * scale
+					m.PivotOffset = CFrame.new()
+					m.CFrame = plan.cf * CFrame.new(at) * CFrame.Angles(0, yaw, 0) * CFrame.new(rel.Position * scale) * rel.Rotation
+					props += 1
+					return
+				end
+				m:PivotTo(plan.cf * CFrame.new(at) * CFrame.Angles(0, yaw, 0))
+				props += 1
+			end
+			local statue = take("PK_Statue")
 			if statue then
 				statue:PivotTo(plan.cf)
 			else
-				place("PK_Fountain", V(0, 0, 0), 0)
+				set("PK_Fountain", V(0, 0, 0), 0, V(27, 0, 27))
 			end
 			local qx, qz = (plan.a - 14) / 2 + 2, (plan.b - 14) / 2 + 2
-			if court then
-				clearing(V(-qx, 0, qz), 48)
-				court:PivotTo(plan.cf * CFrame.new(-qx, 0, qz) * CFrame.Angles(0, math.pi / 2, 0))
+			local room = V(plan.a - 30, 0, plan.b - 32)
+			local spots = { V(qx, 0, -qz), V(-qx, 0, -qz), V(-qx, 0, qz), V(qx, 0, qz) }
+			local court = false
+			for _, m in features do
+				court = court or m.Name == "LS_Court"
 			end
-			clearing(V(qx, 0, -qz), 34)
-			place("LS_Playground", V(qx, 0, -qz), 0)
-			clearing(V(-qx, 0, -qz), 18)
-			place("PK_Gazebo", V(-qx, 0, -qz), 0)
+			local names = { "LS_Playground", "PK_Gazebo", if court then "LS_Court" else "PK_Picnic", "PK_Pond" }
+			for i, at in spots do
+				local name = names[i]
+				if name == "PK_Picnic" then
+					for k = 0, 3 do
+						local t = k * math.pi / 2 + 0.5
+						place("ST_Cafe", at + V(math.cos(t) * 17, 0, math.sin(t) * 13), t)
+					end
+				else
+					clearing(at, if name == "PK_Gazebo" then 18 elseif name == "PK_Pond" then math.min(room.X, room.Z) * 0.62 else 36)
+					set(name, at, if name == "LS_Court" then math.pi / 2 else 0, room)
+				end
+			end
+			for _, m in features do -- more than there is room for
+				m:Destroy()
+				moved += 1
+			end
 			for i = 0, 7 do -- benches round the square
 				if i % 2 == 1 then
 					local t = i * math.pi / 4

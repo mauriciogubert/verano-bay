@@ -2,7 +2,7 @@
 -- HealthService (GAME_PROMPT 7.6): player health, armor, the downed state and respawns.
 --   * Limb health (Logic/Limbs, Util/Body): each limb has its own. A broken arm or leg stops working until it is healed;
 --     head or chest at zero downs you. Limbs regenerate to half after 8 s without damage, broken ones much later.
---     Armor (0 to ArmorCap) soaks what hits the head and the chest.
+--     Worn armor soaks what hits its own region: head, chest, arms or legs (Logic/Armor).
 --   * Our damage never takes Humanoid.Health to 0. At 0 the player is downed instead:
 --     the body goes limp (Util.Ragdoll; whatever did it may fling it), the bag drops,
 --     and after 12 s they respawn: in jail if police downed them while wanted,
@@ -15,7 +15,8 @@
 --     cop gets the bounty); hitting a player cop is AttackPolice, downing one
 --     KnockdownPolice.
 --
--- Player attributes: Downed, ProtectedUntil (server time), Armor, ArmorCap (set by InventoryService from worn gear).
+-- Player attributes: Downed, ProtectedUntil (server time), and per region of armor what is
+-- left of it and its cap (Armor.ATTRIBUTE, Armor.CAP_ATTRIBUTE; the caps come from worn gear through InventoryService).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -24,8 +25,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Economy = require(ReplicatedStorage.Shared.Config.Economy)
-local WeaponsConfig = require(ReplicatedStorage.Shared.Config.Weapons)
-local WeaponsLogic = require(ReplicatedStorage.Shared.Logic.Weapons)
+local Armor = require(ReplicatedStorage.Shared.Logic.Armor)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Limbs = require(ReplicatedStorage.Shared.Logic.Limbs)
 local Body = require(ReplicatedStorage.Shared.Util.Body)
@@ -48,8 +48,8 @@ local HOSPITAL_FEE = Economy.hospitalFee
 
 type State = {
 	lastDamage: number,
-	armor: number,
-	armorCap: number,
+	armor: Armor.Pools,
+	armorCap: Armor.Pools,
 	downed: boolean,
 	policeDown: boolean, -- downed by police while wanted
 	downedBy: Player?, -- the player cop who downed them (gets the bounty)
@@ -66,8 +66,8 @@ local function stateOf(player: Player): State
 	if s == nil then
 		s = {
 			lastDamage = 0,
-			armor = 0,
-			armorCap = WeaponsConfig.armorMax,
+			armor = Armor.none(),
+			armorCap = Armor.none(),
 			downed = false,
 			policeDown = false,
 			protectedUntil = 0,
@@ -85,8 +85,10 @@ end
 
 local function publish(player: Player, s: State)
 	player:SetAttribute("Downed", s.downed)
-	player:SetAttribute("Armor", s.armor)
-	player:SetAttribute("ArmorCap", s.armorCap)
+	for _, region in Armor.REGIONS do
+		player:SetAttribute(Armor.ATTRIBUTE[region], s.armor[region])
+		player:SetAttribute(Armor.CAP_ATTRIBUTE[region], s.armorCap[region])
+	end
 	player:SetAttribute("ProtectedUntil", s.protectedUntil)
 end
 
@@ -109,13 +111,13 @@ local function respawn(player: Player, where: string)
 	s.downed = false
 	s.policeDown = false
 	s.downedBy = nil
-	s.armor = 0
+	s.armor = Armor.none()
 	-- Nothing else spawns characters (CharacterAutoLoads is off), so a failed build is tried again.
 	local ok = false
 	for attempt = 1, SPAWN_ATTEMPTS do
 		local err: any
 		ok, err = pcall(function()
-			R6Character.spawn(player) -- always R6, built from the player's avatar
+			R6Character.spawn(player) -- always R6, dressed by LookService
 		end)
 		if ok or player.Parent ~= Players then
 			break
@@ -201,7 +203,7 @@ local function down(player: Player, source: string, attacker: Player?)
 		return
 	end
 	s.downed = true
-	s.armor = 0
+	s.armor = Armor.none()
 	s.policeDown = source == "police" and HeatService:GetHeat(player) > 0
 	local cop = if s.policeDown and attacker and attacker:GetAttribute("Police") == true then attacker else nil
 	s.downedBy = cop
@@ -261,7 +263,7 @@ function HealthService:Damage(
 	if humanoid == nil or humanoid.Health <= 0 or s.downed or s.respawning or amount <= 0 then
 		return 0
 	end
-	if player:GetAttribute("Jailed") == true or Workspace:GetServerTimeNow() < s.protectedUntil then
+	if player:GetAttribute("NeedsLook") == true or player:GetAttribute("Jailed") == true or Workspace:GetServerTimeNow() < s.protectedUntil then
 		return 0
 	end
 	local hitCop = false
@@ -291,8 +293,8 @@ function HealthService:Damage(
 	local limbs = Body.of(character)
 	local toHealth, dead = 0, false
 	for name, share in if limb then { [limb] = amount } else Limbs.split(source, amount, math.random()) do
-		if Limbs.isVital(name) then
-			share, s.armor = WeaponsLogic.applyArmor(share, s.armor)
+		if source ~= "fall" then
+			share = Armor.absorb(s.armor, name, share)
 		end
 		toHealth += share
 		dead = Limbs.hit(limbs, name, share) or dead
@@ -365,25 +367,30 @@ function HealthService:EndProtection(player: Player)
 	end
 end
 
-function HealthService:GetArmor(player: Player): number
-	return stateOf(player).armor
+-- What is left of the armor, by region (a copy).
+function HealthService:GetArmor(player: Player): Armor.Pools
+	return table.clone(stateOf(player).armor)
 end
 
-function HealthService:SetArmor(player: Player, armor: number)
+function HealthService:IsArmorFull(player: Player): boolean
 	local s = stateOf(player)
-	s.armor = math.clamp(armor, 0, s.armorCap)
+	return Armor.isFull(s.armor, s.armorCap)
+end
+
+-- What the worn gear can hold and what is in it now.
+function HealthService:SetArmor(player: Player, armor: Armor.Pools, caps: Armor.Pools)
+	local s = stateOf(player)
+	s.armorCap = table.clone(caps)
+	for _, region in Armor.REGIONS do
+		s.armor[region] = math.clamp(armor[region] or 0, 0, caps[region] or 0)
+	end
 	publish(player, s)
 end
 
-function HealthService:GetArmorCap(player: Player): number
-	return stateOf(player).armorCap
-end
-
--- The most armor this player can hold; armor above a lowered cap is lost.
-function HealthService:SetArmorCap(player: Player, cap: number)
+-- Gives `amount` back to every piece worn.
+function HealthService:RepairArmor(player: Player, amount: number)
 	local s = stateOf(player)
-	s.armorCap = math.clamp(cap, 0, WeaponsConfig.armorCapMax)
-	s.armor = math.min(s.armor, s.armorCap)
+	Armor.repair(s.armor, s.armorCap, amount)
 	publish(player, s)
 end
 
@@ -437,7 +444,6 @@ function HealthService:Init()
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		states[player] = nil
-		R6Character.forget(player)
 	end)
 end
 

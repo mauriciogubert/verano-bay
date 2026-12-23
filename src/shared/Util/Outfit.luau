@@ -9,10 +9,12 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local HairColors = require(ReplicatedStorage.Shared.Config.HairColors)
 local Wardrobe = require(ReplicatedStorage.Shared.Config.Wardrobe)
 
 export type Look = {
 	skin: string?, -- hex
+	tint: string?, -- hair and beard: hex, or HairColors.OWN
 	Shirt: string?,
 	Pants: string?,
 	Face: string?,
@@ -20,6 +22,9 @@ export type Look = {
 	Hat: string?,
 	Glasses: string?,
 	Beard: string?,
+	Neck: string?,
+	Shoulder: string?,
+	Waist: string?,
 	Back: string?,
 }
 
@@ -35,6 +40,7 @@ type Role = {
 	hat: number?,
 	glasses: number?,
 	back: number?,
+	faces: string?, -- instead of the everyday ones
 }
 
 local LIMBS = { "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
@@ -43,6 +49,8 @@ local CLOTH = { "#e2453a", "#2f6fd0", "#ffd23e", "#2f9e6b", "#23262e", "#f3f0e8"
 local HIS_FACE =
 	"smile chill checkit err freckles knowitall joyous joyful friendly shiny smirk man smile chill tango holdit frown"
 local HER_FACE = "woman woman smile glee joyful freckles joyous friendly chill colon3 smirk woman"
+-- Police, guards and prisoners: nobody there is having a good day.
+local ANGRY = "amused amused gritted snarl sergeantface sergeantface roar err err"
 local HATS = "cap capstripe capleather beanie beaniegrey beanieblue headphones headphonesblack flatcap bucket fedora"
 local JEANS = "jeans jeansdark indigo jeansblack jeansworn jeanslight jeansmid jeansclassic"
 
@@ -85,6 +93,7 @@ local ROLES: { [string]: Role } = {
 		hats = "cap capstripe",
 		hat = 0.35,
 	},
+	dealer = { shirts = "crimsontux whitetux suitwine", pants = "slacks" },
 	cook = { shirts = "chef chefred cook", pants = "slacks slacksgrey jeansblack", hats = "chefhat", hat = 0.8 },
 	farmer = {
 		shirts = "flannelred flannelbrown flannelgrey plaidblue",
@@ -97,12 +106,13 @@ local ROLES: { [string]: Role } = {
 		pants = "slacks slacksgrey",
 		hats = "cap",
 		hat = 0.45,
-		glasses = 0.3,
+		glasses = 0.15,
+		faces = ANGRY,
 	},
 	medic = { shirts = "medic", pants = "slacks" },
-	inmate = { shirts = "inmate inmatelong", pants = "inmatepants" },
-	police = { shirts = "officer sergeant", pants = "officerpants", hats = "policecap", hat = 0.6, glasses = 0.3 },
-	swat = { shirts = "swat", pants = "swatpants" },
+	inmate = { shirts = "inmate inmatelong", pants = "inmatepants", faces = ANGRY },
+	police = { shirts = "officer sergeant", pants = "officerpants", hats = "policecap", hat = 0.6, glasses = 0.1, faces = ANGRY .. " agent" },
+	swat = { shirts = "swat", pants = "swatpants", faces = ANGRY },
 	club = {
 		shirts = "leather leatheropen crimsontux whitetux suitwine alohasun alohanavy varsityblack moto trackblack",
 		pants = "jeansblack slacks trackstripe jeansdark",
@@ -126,7 +136,7 @@ end
 
 local HIS_HAIR, HER_HAIR = {}, {}
 for _, item in Wardrobe.byKind.Hair do
-	if item.key ~= "mohawk" and item.key ~= "pinkpony" and item.key ~= "manga" then
+	if not item.more and not HairColors.twins[item.key] and item.key ~= "mohawk" and item.key ~= "pinkpony" and item.key ~= "manga" then
 		table.insert(if item.long then HER_HAIR else HIS_HAIR, item.key)
 	end
 end
@@ -164,14 +174,72 @@ local function attach(rig: Model, limb: string, name: string, color: string?)
 	end
 end
 
--- Puts one accessory from the wardrobe on.
-function Outfit.put(rig: Model, key: string?)
+-- "#123": a Marketplace item somebody bought by its id. LookService leaves what it is made of in CustomWear.
+local function custom(key: string?): Instance?
+	local folder = ReplicatedStorage:FindFirstChild("CustomWear")
+	return if key and folder and string.sub(key, 1, 1) == "#" then folder:FindFirstChild(key) else nil
+end
+
+-- The texture of a shirt, pants or face.
+local function templateOf(key: string?): string?
+	local own = custom(key)
+	if own then
+		return own:GetAttribute("Template") :: string?
+	end
+	local item = key and Wardrobe.byKey[key]
+	return if item then item.template else nil
+end
+
+-- What an accessory is made of here, if it is here (yet).
+local function sourceOf(key: string): BasePart?
 	local parts = store()
-	local source = parts and key and parts:FindFirstChild(`W_{key}`)
-	if source and source:IsA("BasePart") then
-		local part = source:Clone()
-		part:SetAttribute("Kind", Wardrobe.byKey[key :: string].kind)
-		weld(rig, part, source:GetAttribute("Limb") :: any, source:GetAttribute("At") :: any)
+	local own = custom(key)
+	local source = if own then own:FindFirstChild("Piece") else parts and parts:FindFirstChild(`W_{key}`)
+	return if source and source:IsA("BasePart") then source else nil
+end
+
+function Outfit.has(key: string): boolean
+	return sourceOf(key) ~= nil
+end
+
+-- Hair without its paint, in one plain color.
+function Outfit.dye(part: BasePart, tint: string)
+	local mesh = part:FindFirstChildOfClass("SpecialMesh")
+	if mesh then
+		mesh.TextureId = ""
+		mesh.VertexColor = Vector3.one
+	elseif part:IsA("MeshPart") then
+		part.TextureID = ""
+	end
+	local skin = part:FindFirstChildOfClass("SurfaceAppearance")
+	if skin then
+		skin:Destroy()
+	end
+	part.Material = Enum.Material.SmoothPlastic
+	part.Color = Color3.fromHex(tint)
+end
+
+-- A copy of one accessory and its kind. Hair and beards are dyed.
+function Outfit.piece(key: string, tint: string?): (BasePart?, string?)
+	local source = sourceOf(key)
+	if source == nil then
+		return nil, nil
+	end
+	local own = custom(key)
+	local kind: string = if own then own:GetAttribute("Kind") :: any else Wardrobe.byKey[key].kind
+	local part = source:Clone()
+	part:SetAttribute("Kind", kind)
+	if (kind == "Hair" or kind == "Beard") and not (own and tint == HairColors.OWN) then
+		Outfit.dye(part, if tint and tint ~= HairColors.OWN then tint else HairColors.DEFAULT)
+	end
+	return part, kind
+end
+
+-- Puts one accessory from the wardrobe on.
+function Outfit.put(rig: Model, key: string?, tint: string?)
+	local part = if key then Outfit.piece(key, tint) else nil
+	if part then
+		weld(rig, part, part:GetAttribute("Limb") :: any, part:GetAttribute("At") :: any)
 	end
 end
 
@@ -191,8 +259,8 @@ end
 
 local function face(rig: Model, key: string?)
 	local head = rig:FindFirstChild("Head")
-	local item = key and Wardrobe.byKey[key]
-	if head == nil or not item or item.template == nil then
+	local template = templateOf(key)
+	if head == nil or template == nil then
 		return
 	end
 	local decal = head:FindFirstChildOfClass("Decal")
@@ -202,7 +270,7 @@ local function face(rig: Model, key: string?)
 		decal.Face = Enum.NormalId.Front
 		decal.Parent = head
 	end
-	(decal :: Decal).Texture = item.template
+	(decal :: Decal).Texture = template
 end
 
 local function paint(rig: Model, skin: Color3)
@@ -225,20 +293,20 @@ function Outfit.wear(rig: Model, look: Look)
 	if look.skin then
 		paint(rig, Color3.fromHex(look.skin))
 	end
-	local top, bottom = look.Shirt and Wardrobe.byKey[look.Shirt], look.Pants and Wardrobe.byKey[look.Pants]
-	if top and top.template then
+	local top, bottom = templateOf(look.Shirt), templateOf(look.Pants)
+	if top then
 		local shirt = Instance.new("Shirt")
-		shirt.ShirtTemplate = top.template
+		shirt.ShirtTemplate = top
 		shirt.Parent = rig
 	end
-	if bottom and bottom.template then
+	if bottom then
 		local pants = Instance.new("Pants")
-		pants.PantsTemplate = bottom.template
+		pants.PantsTemplate = bottom
 		pants.Parent = rig
 	end
 	face(rig, look.Face)
-	for _, kind in { "Hair", "Hat", "Glasses", "Beard", "Back" } do
-		Outfit.put(rig, (look :: any)[kind])
+	for _, kind in { "Hair", "Hat", "Glasses", "Beard", "Neck", "Shoulder", "Waist", "Back" } do
+		Outfit.put(rig, (look :: any)[kind], look.tint)
 	end
 end
 
@@ -251,7 +319,7 @@ function Outfit.look(seed: number, roleName: string?): Look
 		skin = SKIN[rng:NextInteger(1, #SKIN)],
 		Shirt = pick(rng, if her and role.hers then role.hers else role.shirts),
 		Pants = pick(rng, if her and role.herPants then role.herPants else role.pants),
-		Face = pick(rng, if her then HER_FACE else HIS_FACE),
+		Face = pick(rng, role.faces or if her then HER_FACE else HIS_FACE),
 	}
 	if role.hats and rng:NextNumber() < (role.hat or 0) then
 		look.Hat = pick(rng, role.hats)
@@ -263,9 +331,9 @@ function Outfit.look(seed: number, roleName: string?): Look
 			look.Hair = list[rng:NextInteger(1, #list)]
 		end
 	elseif her then
-		look.Hair = pick(rng, "longbrown longblack straightblack") -- long and flat on top, so that a hat sits on it
+		look.Hair = pick(rng, "longbrown straightblack") -- long and flat on top, so that a hat sits on it
 	end
-	if rng:NextNumber() < (role.glasses or 0) then
+	if look.Face ~= "agent" and rng:NextNumber() < (role.glasses or 0) then
 		look.Glasses =
 			pick(rng, if roleName == "office" then "nerd thick catseye" else "shades sport retro nerd angular thick")
 	end
@@ -275,6 +343,7 @@ function Outfit.look(seed: number, roleName: string?): Look
 	if rng:NextNumber() < (role.back or 0) then
 		look.Back = pick(rng, "canvas hiker upcycled canvas guitarback")
 	end
+	look.tint = HairColors.NATURAL[rng:NextInteger(1, #HairColors.NATURAL)]
 	return look
 end
 
@@ -285,8 +354,8 @@ end
 function Outfit.head(rig: Model, seed: number)
 	local look = Outfit.look(seed, nil)
 	face(rig, look.Face)
-	Outfit.put(rig, look.Hair)
-	Outfit.put(rig, look.Beard)
+	Outfit.put(rig, look.Hair, look.tint)
+	Outfit.put(rig, look.Beard, look.tint)
 end
 
 function Outfit.hold(rig: Model, name: string?)

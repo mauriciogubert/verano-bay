@@ -1550,7 +1550,7 @@ function M.CT_Temple(K)
 	H.croof(K, 0, 19, 32.5, 82, 50, 7, { tw = 50, td = 22, lift = 3.2, ext = 1, tile = TILE, hip = JADE, rim = JADE, bw = 60, bd = 32, ribs = 6, rw = 0.75, rh = 0.8, f = 1.2, hw = 1.3 })
 	on(K, "trim", "#1f4a6b")
 	bx(K, -24, 24, 24, 30, 22.5, 42.5, { skip = "t" })
-	H.board(K, "HALL OF LANTERNS", 0, 25.8, 20, 3.8, -22.5, { board = "#7d1f18", rim = GOLD, glow = true })
+	H.board(K, "TEMPLE", 0, 25.8, 20, 3.8, -22.5, { board = "#7d1f18", rim = GOLD, glow = true })
 	for _, s in { "f", "k" } do
 		side(K, s, function()
 			for _, u in if s == "f" then { -17.4, 17.4 } else { -16, 0, 16 } do
@@ -2308,7 +2308,7 @@ function M.NB_Corner_A(K)
 	on(K, "paint", "#ffffff")
 	K:prism(body, 13, 38, { noTop = true })
 	streets(K, function(m, s)
-		local names = if s == "f" then { "FERN & FIG", "CORVO BOOKS" } else { "TILDA TAILOR", "PORT RECORDS" }
+		local names = if s == "f" then { "PLANT SHOP", "CORVO BOOKS" } else { "TAILOR SHOP", "PORT RECORDS" }
 		local cols = if s == "f" then { "#3f6f4a", "#23344d" } else { "#7a3550", "#2f3034" }
 		for i = 0, 1 do
 			local u = m * (-19 + i * 21.5)
@@ -2570,7 +2570,7 @@ function M.NB_Apt_B(K)
 	K:sign("THE CITRINE", 3, 90.4, -33.3, 10.6, 3, "f", { ink = "#ffffff", glow = true })
 	-- ground floor: shop and lobby glass
 	H.shop(K, -23, 0.4, 36, 9.4, 27, { n = 6, door = { [5] = true }, frame = "#2f3034", kick = "#6b6f76", goods = { "#d9824a", "#f2c14e", "#7fb685", "#f4e6c8" } })
-	H.board(K, "PARLOUR COFFEE", -23, 8.6, 20, 2.6, 28, { board = "#7a4a30", ink = "#fff0d0", glow = true, out = 0.8 })
+	H.board(K, "CORNER COFFEE", -23, 8.6, 20, 2.6, 28, { board = "#7a4a30", ink = "#fff0d0", glow = true, out = 0.8 })
 	H.shop(K, 26, 0.4, 30, 9.4, 27, { n = 5, door = { [2] = true }, frame = "#2f3034", kick = "#6b6f76" })
 	-- floors
 	for f = 0, 6 do
@@ -2743,7 +2743,7 @@ function M.NB_Apt_D(K)
 				bx(K, -8, 8, 11.6, 13.2, -42, -37, { skip = "k", bottom = true })
 				K:sign("MERIDIAN TOWER", 0, 12.4, -42.1, 14, 1.4, "f", { ink = "#ffe9a8", glow = true })
 				H.board(K, "BLOOM & CO", -23, 13, 18, 3.4, 38, { board = "#3f6f4a", glow = true, ink = "#fff0d0" })
-				H.board(K, "KITE CLEANERS", 23, 13, 18, 3.4, 38, { board = "#2b5f86", glow = true, ink = "#fff0d0" })
+				H.board(K, "DRY CLEANERS", 23, 13, 18, 3.4, 38, { board = "#2b5f86", glow = true, ink = "#fff0d0" })
 			else
 				H.shop(K, 0, 0.4, 56, 10, 37, { n = 7, frame = "#2f3034", kick = "#8d8273" })
 			end
@@ -3099,7 +3099,7 @@ function M.NB_Grocer(K)
 	on(K, "trim", GR)
 	frame(K, A, 1.6, 20, 19, { open = true })
 	H.shop(K, 0, 0.4, 34, 12, 37, { n = 6, door = { [2] = true, [3] = true, [4] = true, [5] = true }, frame = "#2f5d3a", leaf = "#f3efe6", t = 1, tr = 0.76 })
-	H.board(K, "MERCADO SOL", 0, 13.6, 32, 5.6, 37, { board = "#d9402f", ink = "#fff3d6", glow = true })
+	H.board(K, "SUN MARKET", 0, 13.6, 32, 5.6, 37, { board = "#d9402f", ink = "#fff3d6", glow = true })
 	on(K, "neon", "#ffc83d")
 	pane(K, round(0, 24, 2.7, 10), -37.6)
 	for i = 0, 9 do

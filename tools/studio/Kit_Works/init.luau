@@ -464,7 +464,7 @@ def("ST_BusStop", 18, 7, 11, function(K)
 	K:sign("BUS", 8.2, 9.2, -2.4, 1.8, 1.5, "l", { ink = "#ffffff" })
 	K:sign("BUS", 8.8, 9.2, -2.4, 1.8, 1.5, "r", { ink = "#ffffff" })
 	K:sign("FIZZA\nLIME", 6.05, 5.6, 0.4, 3.8, 3.4, "l", { ink = "#ffffff", glow = true })
-	K:sign("HALCYON\nBEACH", 7.35, 5.6, 0.4, 3.8, 3.4, "r", { ink = "#ffffff", glow = true })
+	K:sign("VERANO\nBEACH", 7.35, 5.6, 0.4, 3.8, 3.4, "r", { ink = "#ffffff", glow = true })
 	K:layer("glass")
 	for _, u in { -4.95, -0.05, 4.2 } do
 		K:color("#8fc3d6"):box(u, 1.7, 2.4, if u > 4 then 3.1 else 4.4, 6.5, 0.15, { skip = "tlr" })
@@ -1258,7 +1258,7 @@ def("IN_Warehouse_A", 150, 100, 38, function(K) -- brick works with a sawtooth r
 	door(K, "r", -19, 2, 72.3, C.teal, "#7a4a3d")
 	ac(K, 64, 25, -14, 1.1)
 	ac(K, 64, 25, 2, 1.1, 90)
-	K:sign("DOCKSIDE WORKS", -17.5, 19.9, -26, 46, 5, "f", { ink = "#f5f0e4", board = "#7a4a3d" })
+	K:sign("DOCKSIDE FACTORY", -17.5, 19.9, -26, 46, 5, "f", { ink = "#f5f0e4", board = "#7a4a3d" })
 	for i = 0, 4 do
 		K:color(C.yellow):cyl(-67.5 + i * 25, 0.4, z0 - 7, 0.6, 3.6, 6)
 	end
@@ -1472,7 +1472,7 @@ def("IN_Warehouse_D", 150, 100, 40, function(K) -- twin gabled sheds with a cove
 	for i, p in { { -52, 0, C.wood }, { -46, 0, C.woodL }, { 15, 0, C.blue }, { 22, 0, C.wood }, { 56, 0, C.woodL } } do
 		K:color(p[3]):box(p[1], 4, z0 - 6.4, 4.4, 3.4, 4.4, { yaw = i * 9 })
 	end
-	K:sign("COPPER CREEK FREIGHT", 0, 18.6, z0 - 12.4, 56, 4.6, "f", { ink = "#f1e4c6", board = "#46352f" })
+	K:sign("COPPER CREEK WAREHOUSE", 0, 18.6, z0 - 12.4, 56, 4.6, "f", { ink = "#f1e4c6", board = "#46352f" })
 	for i = 0, 4 do
 		flat(K, -56 + i * 28, 0.6, -40, 0.8, 16, C.white)
 	end
@@ -1549,7 +1549,7 @@ def("IN_Factory", 220, 150, 90, function(K)
 	K:color(C.concM):box(-24, -1, -52.4, 13, 2.4, 5)
 	door(K, "f", -24, 1.4, -50, C.orange, C.dark, 8, 9.4)
 	wbox(K, "f", -24, 12.4, 13, 1.2, -50, 5.4, C.orange)
-	K:sign("HALCYON FOUNDRY", -60, 50, -50.4, 74, 7, "f", { ink = "#ffffff", board = "#c8472f" })
+	K:sign("STEEL MILL", -60, 50, -50.4, 74, 7, "f", { ink = "#ffffff", board = "#c8472f" })
 	for _, x in { -88, -60, -32 } do
 		K:color(C.metal):box(x, 45, -49.4, 1, 8, 1)
 	end
@@ -1713,7 +1713,7 @@ def("IN_Tanks", 130, 130, 50, function(K)
 		pipe(K, V(x, 16.4, -46), V(x, 9, -46), 0.7, 6, true)
 		K:color(C.concM):box(x, 0.4, -46, 4, 5, 2.4)
 	end
-	K:sign("BLUE HERON FUELS", 28, 18.2, -62.8, 42, 3.2, "f", { ink = "#ffffff" })
+	K:sign("BLUE HERON GAS", 28, 18.2, -62.8, 42, 3.2, "f", { ink = "#ffffff" })
 	yardFence(K, 128, 128, 7, C.metal, { 28, 44 }, 16)
 end, { "#f3f1ea", "#d9c9a8", "#b9ccd2", "#c9d3b8", "#e0b48e" })
 
@@ -1769,7 +1769,7 @@ def("IN_Power", 260, 220, 150, function(K)
 	for i = 0, 5 do
 		K:color("#2f6f8a"):box(-106 + i * 24, 42, -48, 10, 4.6, 24, { taper = { 0.7, 0.95 }, top = "#3f86a3" })
 	end
-	K:sign("VERANO POWER & LIGHT", -58, 38, -71.5, 80, 5, "f", { ink = "#2f6f8a" })
+	K:sign("POWER PLANT", -58, 38, -71.5, 80, 5, "f", { ink = "#2f6f8a" })
 	-- boiler house
 	K:color("#2f6f8a"):box(70, 0.4, -44, 62, 62, 58, { skip = "t" })
 	K:color(C.white):box(70, 26, -44, 63.2, 2, 59.2, { bottom = true })
@@ -2185,7 +2185,7 @@ def("IN_Yard", 150, 100, 16, function(K)
 	for _, x in { 41, 68 } do
 		K:box(x, 0.4, -31.8, 0.6, 8.4, 0.6, { skip = "t" })
 	end
-	K:sign("SOLWAY SUPPLY YARD", 56, 16.6, -44.7, 26, 2.8, "f", { ink = "#ffffff" })
+	K:sign("BUILDING SUPPLIES", 56, 16.6, -44.7, 26, 2.8, "f", { ink = "#ffffff" })
 	lorry(K, -30, 0.4, -8, -90, { cab = "#2f73bd", box = "#e9e4d6", stripe = "#2f73bd" })
 	lorry(K, 40, 0.4, -8, 90, { cab = "#d5453a" })
 	pile(K, 35.6, 3.6, -8, 22, 1.5, 3, C.wood, 6)
@@ -2266,7 +2266,7 @@ def("IN_Containers_C", 90, 40, 36, function(K) -- wall with a gateway you can dr
 	put(19, 0, 4, 90, 24)
 	K:color(C.yellow):box(-11.4, 0.4, -16, 1, 5, 1)
 	K:box(13, 0.4, -16, 1, 5, 1)
-	K:sign("HARBOUR GATE 4", 0, 22.6, -16.7, 34, 4.6, "f", { ink = "#ffffff" })
+	K:sign("VERANO DOCKS", 0, 22.6, -16.7, 34, 4.6, "f", { ink = "#ffffff" })
 end)
 
 -- HARBOUR -----------------------------------------------------------------------------------------------------------
@@ -3027,7 +3027,7 @@ def("AP_Terminal", 260, 100, 44, function(K) -- landside is the front, gates at 
 		K:color(C.concM):box(x, 0, -28, 16, 2.2, 5)
 		K:color(C.concM):box(x, 0, -31, 16, 1.2, 1.6)
 	end
-	K:sign("VERANO INTERNATIONAL", 0, 42.4, -39, 96, 7, "f", { ink = "#ffffff", board = "#1b4560" })
+	K:sign("VERANO AIRPORT", 0, 42.4, -39, 96, 7, "f", { ink = "#ffffff", board = "#1b4560" })
 	K:sign("DEPARTURES", -88, 26.4, -24, 40, 4, "f", { ink = "#ffffff", board = "#1f6f93" })
 	K:sign("ARRIVALS", 88, 26.4, -24, 40, 4, "f", { ink = "#ffffff", board = "#1f6f93" })
 	K:sign("VERANO", 0, 45.8, 45.6, 46, 6.4, "k", { ink = "#ffffff", board = "#1b4560" })

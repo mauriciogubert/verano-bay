@@ -1,6 +1,6 @@
 --!strict
--- Client: the local player's inventory as last sent by the server (InvSync, received by InventoryController), shared by
--- the wheel, the inventory panel and the shop. Moves are shown at once and put right by the next InvSync.
+-- Client: the local player's inventory as last sent by the server (InvSync, received by WheelController), shared by
+-- the wheel, the shop, the armory and the closet. Moves are shown at once and put right by the next InvSync.
 
 local Players = game:GetService("Players")
 local TextChatService = game:GetService("TextChatService")

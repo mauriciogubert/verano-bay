@@ -824,6 +824,7 @@ local function onNeeded(id: number, pos: Vector3)
 		if
 			d < bestDist
 			and p.callId == nil
+			and p.rig:GetAttribute("Role") ~= "inmate" -- no phones in prison
 			and p.hideId == nil
 			and p.state ~= "dead"
 			and Limbs.armsLeft(Body.brokenOf(p.rig)) > 0

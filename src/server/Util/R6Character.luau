@@ -1,6 +1,6 @@
 --!strict
--- Spawns a player as an R6 character built from their own avatar, whatever the game's avatar settings
--- say (decided 2026-12-20: Studio kept spawning R15, and the movement animations are R6 only).
+-- Spawns a player as a plain R6 body, whatever the game's avatar settings say, and has LookService dress it: nobody
+-- plays as their own Roblox avatar here (the movement animations are R6 only).
 -- Replaces Player:LoadCharacter(), so it also does what that did for us: copies StarterCharacterScripts,
 -- picks a SpawnLocation (team-aware) and replaces the old character.
 
@@ -10,30 +10,9 @@ local Workspace = game:GetService("Workspace")
 
 local R6Character = {}
 
-local descriptions: { [number]: HumanoidDescription } = {}
-
--- The player's avatar description, fetched once per user. Test players (UserId <= 0) and failed
--- fetches get the default look.
-local function descriptionFor(player: Player): HumanoidDescription
-	local cached = descriptions[player.UserId]
-	if cached ~= nil then
-		return cached
-	end
-	local desc: HumanoidDescription? = nil
-	if player.UserId > 0 then
-		local ok, result = pcall(function()
-			return Players:GetHumanoidDescriptionFromUserId(player.UserId)
-		end)
-		if ok then
-			desc = result
-		else
-			warn(`[R6Character] avatar fetch failed for {player.Name}: {result}`)
-		end
-	end
-	local final = desc or Instance.new("HumanoidDescription")
-	descriptions[player.UserId] = final
-	return final
-end
+-- Set by LookService: puts the player's clothes on a new body. Set by SafehouseService: where they wake up, if anywhere.
+R6Character.dress = nil :: ((player: Player, model: Model) -> ())?
+R6Character.home = nil :: ((player: Player) -> CFrame?)?
 
 -- A random enabled SpawnLocation this player may use, as LoadCharacter would choose.
 local function spawnCFrame(player: Player): CFrame
@@ -53,9 +32,9 @@ local function spawnCFrame(player: Player): CFrame
 	return CFrame.new(spot.Position + Vector3.new(0, spot.Size.Y / 2 + 3, 0)) * CFrame.Angles(0, yaw, 0)
 end
 
--- Builds, places and assigns a new R6 character for `player`. Yields (avatar fetch). Errors propagate.
+-- Builds, places and assigns a new R6 character for `player`. Yields. Errors propagate.
 function R6Character.spawn(player: Player): Model
-	local model = Players:CreateHumanoidModelFromDescription(descriptionFor(player), Enum.HumanoidRigType.R6)
+	local model = Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R6)
 	model.Name = player.Name
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	if humanoid ~= nil then
@@ -64,7 +43,10 @@ function R6Character.spawn(player: Player): Model
 	for _, child in StarterPlayer.StarterCharacterScripts:GetChildren() do
 		child:Clone().Parent = model
 	end
-	model:PivotTo(spawnCFrame(player))
+	if R6Character.dress then
+		R6Character.dress(player, model)
+	end
+	model:PivotTo((R6Character.home and R6Character.home(player)) or spawnCFrame(player))
 	local old = player.Character
 	player.Character = model
 	model.Parent = Workspace
@@ -72,10 +54,6 @@ function R6Character.spawn(player: Player): Model
 		old:Destroy()
 	end
 	return model
-end
-
-function R6Character.forget(player: Player)
-	descriptions[player.UserId] = nil
 end
 
 return R6Character

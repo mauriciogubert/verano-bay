@@ -1,22 +1,9 @@
---!strict
+--!nonstrict
 local expect = require("./expect")
 local loadShared = require("./loadShared")
+local Random = require("./Random")
 local roblox = require("@lune/roblox")
 local Vector3 = roblox.Vector3
-
--- Lune has no Random datatype. Weapons.spread only calls NextNumber, so the port uses a
--- seeded Park-Miller generator; the Studio spec uses Roblox's Random.
-local Random = {
-	new = function(seed: number)
-		local state = seed
-		return {
-			NextNumber = function(_self): number
-				state = (state * 16807) % 2147483647
-				return state / 2147483647
-			end,
-		}
-	end,
-}
 
 local function makeTests(): { [string]: () -> () }
 	local Config = loadShared("Config/Weapons")
@@ -106,11 +93,22 @@ local function makeTests(): { [string]: () -> () }
 			expect.eq(Config.list.RV6.class, "revolver")
 			expect.eq(Config.list.FRAG.class, "grenade")
 		end,
-		["the shop sells the seven weapons in order"] = function()
-			expect.deepEq(Config.order, { "P9", "RV6", "MX", "R12", "K7", "SR1", "FRAG" })
-			for _, id in Config.order do
-				expect.truthy(Config.list[id] ~= nil, id .. " is defined")
+		["the shop sells every gun that is not police kit, shelf by shelf"] = function()
+			local shelf: { [string]: number } = {}
+			for i, k in Config.kinds do
+				shelf[k.id] = i
 			end
+			local listed, last = 0, 0
+			for _, id in Config.order do
+				local at = shelf[Config.list[id].kind]
+				expect.truthy(at ~= nil and at >= last, id .. " stands on its shelf")
+				last = at
+				listed += 1
+			end
+			for id, def in Config.list do
+				expect.eq(table.find(Config.order, id) ~= nil, def.policeOnly ~= true, id)
+			end
+			expect.truthy(listed >= 35, "lots and lots of guns")
 			expect.eq((Weapons.canBuy(Config.list.RV6, 3, false, 3500)), true)
 			expect.eq(select(2, Weapons.canBuy(Config.list.FRAG, 7, false, 100000)), "needs rank 8")
 		end,

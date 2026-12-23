@@ -1,6 +1,6 @@
 --!strict
 -- The showroom job's car (Config/Robberies Exotic). When a robber takes the prize car, the display model is hidden and
--- a real Corso Vento spawns in its place with the robber at the wheel. Driving it into the CarDelivery part pays by
+-- a real Lambardi Aventor spawns in its place with the robber at the wheel. Driving it into the CarDelivery part pays by
 -- the car's condition. A wrecked or lost car ends the job.
 
 local CollectionService = game:GetService("CollectionService")
@@ -70,7 +70,7 @@ local function tick(pad: BasePart?)
 		local health = (car:GetAttribute("Health") :: number?) or 0
 		if root == nil or car.Parent == nil or health <= 0 then
 			live[site] = nil
-			Notify.all("The Corso Vento is wrecked. The buyer walks.", "bad")
+			Notify.all("The Lambardi Aventor is wrecked. The buyer walks.", "bad")
 			if root then
 				VehicleService:MarkStolen(car)
 			end

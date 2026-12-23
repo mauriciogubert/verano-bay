@@ -24,7 +24,7 @@ local QteView = require(script.QteView)
 
 local PRIORITY = 3000 -- above movement, weapons, phone and menus
 local MOVE_GRACE = 0.5 -- seconds into a stage before a movement key means "let me go"
-local OUTRO_SECONDS = 0.35 -- the last flash stays this long
+local OUTRO_SECONDS = 0.7 -- the last scene plays out this long
 local STICK = 0.45
 
 -- Keys each stage kind listens to.
@@ -147,14 +147,14 @@ local function follow(e: Event)
 	while e.logged < #e.run.log do
 		e.logged += 1
 		local entry = e.run.log[e.logged]
-		QteView.event(entry)
+		QteView.event(entry, e.run)
 		if entry.what ~= "miss" then
 			CloseUp.reach()
 		end
 	end
 	if e.run.done then
 		Net.fireServer("QteResult", e.id, Qte.encode(e.inputs))
-		QteView.result(e.run.ok)
+		QteView.result(e.run)
 		QteView.close(OUTRO_SECONDS)
 		close()
 	elseif e.run.stage ~= e.stage then
@@ -233,7 +233,7 @@ local function begin(info: any)
 			release(key, false)
 		end,
 		cancel = cancel,
-	})
+	}, info.step, info.id)
 	QteView.stage(e.run)
 	CloseUp.open(info.part) -- nil when the part is not streamed in: the event still plays
 end
@@ -322,6 +322,7 @@ function QteController:Start()
 		if e then
 			QteView.draw(e.run, os.clock() - e.startedAt)
 		end
+		QteView.update()
 	end)
 end
 

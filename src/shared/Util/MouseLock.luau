@@ -10,9 +10,9 @@ local Modal = require(script.Parent.Modal)
 
 local MouseLock = {}
 
--- Click-driven panels that do not tell Modal: the mouse stays free while one is showing. The phone's message banner
--- only slides past, so it does not count.
-local PANEL_GUIS = { "ShopPanel", "Dealer", "Phone" }
+-- Click-driven panels that do not tell Modal: the mouse stays free while one is showing. (The phone does tell it, and its
+-- screen always holds the message banners.)
+local PANEL_GUIS = { "ShopPanel", "Dealer" }
 
 function MouseLock.panelOpen(): boolean
 	if Modal.wantsMouse() then
@@ -26,7 +26,7 @@ function MouseLock.panelOpen(): boolean
 		local screen = playerGui:FindFirstChild(name)
 		if screen then
 			for _, child in screen:GetChildren() do
-				if child:IsA("Frame") and child.Visible and child.Name ~= "Banner" then
+				if child:IsA("Frame") and child.Visible then
 					return true
 				end
 			end

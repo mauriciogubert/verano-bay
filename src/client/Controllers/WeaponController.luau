@@ -13,8 +13,7 @@
 --   Shoulder: Q pressed twice (or DPadRight) swaps the camera shoulder, in the always-on InputContext "Camera".
 --   On foot, armed or not, the camera sits over the shoulder (in camera space, see writeOffset) with the mouse
 --   locked, and the body turns on a spring to face the camera (aiming, firing, a grenade in hand, a sidestep,
---   standing still) or its travel (see Aim.facingYaw). A gun that is out but not aimed or fired rests in its carry
---   pose; the ring still shows where a shot would go, and the arms snap onto the barrel with the shot.
+--   standing still, a gun out) or its travel (see Aim.facingYaw).
 --   Touch: the target gets a 6 degree aim assist. Mouse and gamepad: no assist.
 -- Player attributes written here (client only): LocalAimPitch (barrel pitch, radians), Aiming and Scoped (booleans), ScopeStep (1-based index into def.scope while scoped),
 -- ShoulderSide (1 right shoulder, -1 left), LocalShotAt (os.clock of the last shot), LocalPumpAt (os.clock
@@ -24,6 +23,7 @@
 -- space and written as Humanoid.CameraOffset just before the camera module runs, so it does not turn with the body.
 
 local CollectionService = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -44,14 +44,12 @@ local Blood = require(ReplicatedStorage.Shared.Fx.Blood)
 local AimState = require(ReplicatedStorage.Shared.Util.AimState)
 local Limbs = require(ReplicatedStorage.Shared.Logic.Limbs)
 local AmbientCrowd = require(script.Parent.AmbientCrowdController)
-local MouseLock = require(ReplicatedStorage.Shared.Util.MouseLock)
 local Feedback = require(script.Parent.FeedbackController)
 
 local ASSIST_DEGREES = 6
 local AIM_SEND_INTERVAL = 0.1 -- seconds; at most 10 AimPitch messages a second
 local AIM_SEND_DELTA = 0.03 -- radians
 local SWAY_SPEED = 6
-local FIRE_FACE_SECONDS = 0.4 -- the body faces the camera this long after a shot
 local CLOSE = 5 -- studs from the muzzle: anything nearer than this is aimed at as if it were further off
 local REACH_TAU = 0.04 -- seconds: how fast the ring's depth follows what the barrel points at
 local DROP_TAU = 0.09 -- the muzzle going down for a reload and back
@@ -108,6 +106,7 @@ local camActive = false
 local gunActive = false -- the barrel, crosshair and aim attributes are live (a gun is out)
 local camHumanoid: Humanoid? = nil
 local prevAutoRotate = true
+local prevMouseIcon = true
 local spring: Aim.Spring? = nil
 local recoil = Aim.newRecoil()
 local bloom = 0 -- degrees shots stray from the barrel; the ring is drawn this wide
@@ -129,8 +128,6 @@ local lastYawSent = 0
 local reach = 100 -- studs from the muzzle to what the barrel points at, eased
 local drop = 0 -- degrees the muzzle is down for a reload
 local ringAt = Vector2.zero -- where the barrel points, viewport pixels
-local ringPoint: Vector3? = nil -- and in the world: what the ring lies on
-local lastRaised = 0 -- AimState.raised as the barrel spring last saw it
 local lastScoped = false
 local lastAimSent = 0
 local lastAimSentAt = -math.huge
@@ -188,6 +185,10 @@ end
 
 local function isTouch(): boolean
 	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
+end
+
+local function isMouse(): boolean
+	return UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
 end
 
 local function isGrenade(d: Config.WeaponDef?): boolean
@@ -280,13 +281,6 @@ local function muzzleOf(tool: Tool): Attachment?
 	return nil
 end
 
--- Where the barrel is aimed from: the muzzle once the arms are up. In a carry pose the muzzle swings with the stride
--- (or stands beside the head), which would shake the ring, so then it is a point at the chest.
-local function barrelOrigin(root: BasePart, muzzle: Attachment?): Vector3
-	local chest = root.Position + Vector3.new(0, 1.5, 0)
-	return if muzzle then chest:Lerp(muzzle.WorldPosition, AimState.raised) else chest
-end
-
 -- Where the camera ray through the screen centre lands, as a world point, and what it hit (touch: with assist).
 local function aimPoint(camera: Camera, d: Config.WeaponDef, params: RaycastParams): (Vector3, Instance?)
 	local size = camera.ViewportSize
@@ -368,7 +362,7 @@ local function layoutHud(viewport: Vector2)
 	layoutScope(viewport)
 	local hitSize = math.floor(HIT_REF * Aim.refScale(viewport.X) + 0.5)
 	hitMarker.Size = UDim2.fromOffset(hitSize, hitSize)
-	ringStroke.Thickness = math.max(2, math.floor(viewport.Y / 480 + 0.5))
+	ringStroke.Thickness = math.max(1, math.floor(viewport.Y / 1000 + 0.5))
 end
 
 -- The scope's BlurEffect in Lighting: made on first use, sized, or removed with nil.
@@ -411,9 +405,6 @@ local function releaseGun()
 	bloom, bloomShown = 0, 0
 	drop = 0
 	AimState.on = false
-	AimState.raised = 0
-	lastRaised = 0
-	ringPoint = nil
 	scopeAlpha = 0
 	setBlur(nil)
 	player:SetAttribute("LocalAimPitch", nil)
@@ -459,7 +450,34 @@ local function releaseCamera()
 	bodyYaw = nil
 	bodyYawVel = 0
 	setFaceYaw(nil)
-	MouseLock.release()
+	if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
+	UserInputService.MouseIconEnabled = prevMouseIcon
+end
+
+-- True while a click-driven panel (shop, dealer, phone) is showing: the mouse must stay free for it.
+local PANEL_GUIS = { "ShopPanel", "Dealer", "Phone" }
+
+local function panelOpen(): boolean
+	if Modal.wantsMouse() then
+		return true
+	end
+	local playerGui = player:FindFirstChildOfClass("PlayerGui")
+	if playerGui == nil then
+		return false
+	end
+	for _, name in PANEL_GUIS do
+		local screen = playerGui:FindFirstChild(name)
+		if screen then
+			for _, child in screen:GetChildren() do
+				if child:IsA("Frame") and child.Visible then
+					return true
+				end
+			end
+		end
+	end
+	return false
 end
 
 -- Once a frame on foot: the locked shoulder camera and body facing (always on), then, with a gun out, the
@@ -489,6 +507,7 @@ local function update(dt: number)
 		camActive = true
 		camHumanoid = humanoid
 		prevAutoRotate = humanoid.AutoRotate
+		prevMouseIcon = UserInputService.MouseIconEnabled
 	end
 	local armed = tool ~= nil and d ~= nil
 	if armed and not gunActive then
@@ -540,11 +559,19 @@ local function update(dt: number)
 	camX = CameraFeel.damp(camX, xTarget * side, dt, camXTau)
 	camY = CameraFeel.damp(camY, lowY or offset.y, dt, camYTau)
 	camZ = CameraFeel.damp(camZ, zTarget, dt, camYTau)
-	MouseLock.hold()
+	if isMouse() and UserInputService:GetFocusedTextBox() == nil and not GuiService.MenuIsOpen and not panelOpen() then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+		UserInputService.MouseIconEnabled = false
+	else
+		if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		end
+		UserInputService.MouseIconEnabled = prevMouseIcon
+	end
 
-	-- Body facing: the camera yaw while aiming, firing, holding a grenade or sidestepping, with a gun that has
-	-- no carry pose (right arm broken, crawling), and standing still; otherwise the travel direction (back-pedalling
-	-- faces the camera; an unarmed walking back-pedal turns a flank to it instead). The body's lag behind that target rides a critically damped spring (bodyYawSettle,
+	-- Body facing: the camera yaw while aiming, firing, holding a grenade or sidestepping, and standing still;
+	-- otherwise the travel direction (back-pedalling faces the camera; an unarmed walking back-pedal turns its right
+	-- flank to it instead). The body's lag behind that target rides a critically damped spring (bodyYawSettle,
 	-- bodyYawAimSettle facing the camera), so a 90 degree turn takes 0.2-0.3 s with no jump on its first frame.
 	-- LocalFaceYaw tells AnimController the target, so a body still turning does not flip the walk to a strafe.
 	-- MovementController's AlignOrientation owns the body in BODY_OWNED states.
@@ -553,16 +580,16 @@ local function update(dt: number)
 		local look = camera.CFrame.LookVector
 		local camYaw = math.atan2(-look.X, -look.Z)
 		local travelYaw: number? = if speed >= 1 then math.atan2(-velocity.X, -velocity.Z) else nil
-		local noCarry = rightHurt or Limbs.crawls(tostring(char:GetAttribute("Broken") or ""))
-		local busy = aiming or now - lastShot < FIRE_FACE_SECONDS or isGrenade(d) or noCarry
-		local faceCamera = move == "Sidestep" or (armed and busy)
+		local faceCamera = move == "Sidestep" or armed
 		local targetYaw = Aim.facingYaw(camYaw, travelYaw, faceCamera)
-		if not armed and move == "Walk" and not faceCamera and travelYaw ~= nil then
-			local off = math.deg(Aim.angleDiff(camYaw, travelYaw)) -- positive to the left
-			if math.abs(off) > 110 then -- Aim's BACKPEDAL_DEG
-				-- walking back-pedal: right flank to the camera (r5a_056 67.32-68.42), the left one going back-left
-				targetYaw = camYaw + math.rad(if off > 0 and off < 155 then 75 else -75)
-			end
+		if
+			not armed
+			and move == "Walk"
+			and not faceCamera
+			and travelYaw ~= nil
+			and math.abs(Aim.angleDiff(camYaw, travelYaw)) > math.rad(110) -- Aim's BACKPEDAL_DEG
+		then
+			targetYaw = camYaw - math.rad(75) -- walking back-pedal: right flank to the camera (r5a_056 67.32-68.42)
 		end
 		local forward = root.CFrame.LookVector
 		local rootYaw = math.atan2(-forward.X, -forward.Z)
@@ -590,10 +617,7 @@ local function update(dt: number)
 	local function tell(pitch: number)
 		if
 			now - lastAimSentAt >= AIM_SEND_INTERVAL
-			and (
-				math.abs(pitch - lastAimSent) > AIM_SEND_DELTA
-				or math.abs(Aim.angleDiff(lastYawSent, lookYaw)) > AIM_SEND_DELTA * 2
-			)
+			and (math.abs(pitch - lastAimSent) > AIM_SEND_DELTA or math.abs(Aim.angleDiff(lastYawSent, lookYaw)) > AIM_SEND_DELTA * 2)
 		then
 			sendAimPitch(pitch, lookYaw)
 		end
@@ -608,7 +632,7 @@ local function update(dt: number)
 	-- The barrel: a spring toward what the camera looks at, plus sway, recoil and the dip of a reload.
 	local params = paramsFor(char)
 	local muzzle = muzzleOf(tool)
-	local origin = barrelOrigin(root, muzzle)
+	local origin = if muzzle then muzzle.WorldPosition else root.Position + Vector3.new(0, 1.5, 0)
 	local scoped = isScoped()
 	local target = aimPoint(camera, d, params)
 	local toTarget = target - origin
@@ -620,16 +644,7 @@ local function update(dt: number)
 	if barrel == nil then
 		barrel = Aim.newSpring(targetYaw, targetPitch)
 		spring = barrel
-	elseif muzzle ~= nil and AimState.raised ~= lastRaised then
-		-- The origin slid between the chest and the muzzle: turn the barrel by what that did to the target's
-		-- angles, or the spring's lag would drag the ring off what it lies on.
-		local chest = root.Position + Vector3.new(0, 1.5, 0)
-		local old = origin + toTarget - chest:Lerp(muzzle.WorldPosition, lastRaised)
-		local oldYaw, oldPitch = Aim.dirToAngles(old.X, old.Y, old.Z)
-		barrel.yaw += Aim.angleDiff(oldYaw, targetYaw)
-		barrel.pitch += targetPitch - oldPitch
 	end
-	lastRaised = AimState.raised
 	local oneArm = Limbs.armsLeft(tostring(char:GetAttribute("Broken") or "")) < 2
 	local heft = (Config.heft[d.class] or Config.heft.rifle) * (if aiming then cfg.heftAiming else 1)
 	Aim.step(barrel, targetYaw, targetPitch, dt, heft * (if oneArm then cfg.heftHurt else 1))
@@ -667,16 +682,15 @@ local function update(dt: number)
 	if citizen then
 		away, flesh = citizen, true
 	end
-	ringPoint = origin + dir * away
 	reach = CameraFeel.damp(reach, away, dt, REACH_TAU)
 	local screen, onScreen = camera:WorldToViewportPoint(origin + dir * math.max(reach, 2))
 	ringAt = if scoped or not onScreen then viewport / 2 else Vector2.new(screen.X, screen.Y)
 	local showRing = hudShown and not scoped and scopeAlpha <= 0 and not reloading and onScreen and not Modal.any()
 	if showRing then
 		crosshair.Position = UDim2.fromOffset(ringAt.X, ringAt.Y)
-		-- As wide as the bloom covers on this screen, at this zoom, and then some (ringBloom).
+		-- As wide as the bloom covers on this screen, at this zoom.
 		local perDegree = viewport.Y / 2 * math.tan(math.rad(1)) / math.tan(math.rad(camera.FieldOfView) / 2)
-		local across = cfg.ring * Aim.refScale(viewport.X) + 2 * bloomShown * cfg.ringBloom * perDegree
+		local across = cfg.ring * Aim.refScale(viewport.X) + 2 * bloomShown * perDegree
 		crosshair.Size = UDim2.fromOffset(across, across)
 		ringStroke.Color = if flesh then RING_TARGET else RING_COLOR
 	end
@@ -795,28 +809,15 @@ local function shoot()
 			from = head.Position
 		end
 	end
-	-- Gun up: out of the barrel, wherever that points (from the head, where the camera looks). Still in its carry pose
-	-- or leaving it: to what the ring lies on, from the head when the muzzle has no clear line there.
+	-- Out of the barrel, wherever that points. Only a body blocking the muzzle itself sends it from the head instead.
 	local dir = AimState.dir
-	local at = ringPoint
-	if at ~= nil and AimState.raised < 0.99 then
-		local to = at - from
-		local hit = Workspace:Raycast(from, to, params)
-		local blocked = hit ~= nil and (hit.Position - at).Magnitude > 1
-		if from ~= head.Position and (blocked or to.Magnitude < 1 or to:Dot(dir) <= 0) then
-			from = head.Position
-			to = at - from
-		end
-		dir = if to.Magnitude > 0.05 then to.Unit else camera.CFrame.LookVector
-	elseif from == head.Position then
+	if from == head.Position then
 		dir = camera.CFrame.LookVector
 	end
 	if bloom > 0.01 and not isScoped() then
-		dir = (CFrame.lookAlong(Vector3.zero, dir) * CFrame.Angles(0, 0, rand() * math.pi * 2) * CFrame.Angles(
-			math.rad(bloom * math.sqrt(rand())),
-			0,
-			0
-		)).LookVector
+		dir = (CFrame.lookAlong(Vector3.zero, dir)
+			* CFrame.Angles(0, 0, rand() * math.pi * 2)
+			* CFrame.Angles(math.rad(bloom * math.sqrt(rand())), 0, 0)).LookVector
 	end
 	Net.fireServer("FireWeapon", d.id, from, dir)
 	player:SetAttribute("LocalShotAt", now)
@@ -830,15 +831,15 @@ local function shoot()
 	local dirs = if d.pellets > 1 then Logic.spread(dir, d.pellets, d.spreadDeg, rng) else { dir }
 	for _, pellet in dirs do
 		local result = Workspace:Raycast(from, pellet * d.range, params)
-		local flight = if result then (result.Position - from).Magnitude else d.range
-		local citizen, killed, inHead = nil :: Vector3?, false, false
+		local reach = if result then (result.Position - from).Magnitude else d.range
+		local citizen, killed, head = nil :: Vector3?, false, false
 		if not d.stun then
-			citizen, killed, inHead = AmbientCrowd:Shot(from, pellet, flight, d.damage, d.class)
+			citizen, killed, head = AmbientCrowd:Shot(from, pellet, reach, d.damage, d.class)
 		end
 		Tracer.draw(from, citizen or if result then result.Position else from + pellet * d.range)
 		if citizen then
 			Blood.burst(citizen, -pellet)
-			Feedback:Hit(citizen, if inHead then d.damage * 2 else d.damage, inHead, killed)
+			Feedback:Hit(citizen, if head then d.damage * 2 else d.damage, head, killed)
 		elseif result and isFlesh(result.Instance) then
 			noteTarget(result.Instance, now)
 			if d.stun ~= true then
@@ -993,6 +994,17 @@ local function watchTargets(now: number)
 			paintHit(now)
 		end
 	end
+end
+
+local function label(name: string, parent: Instance): TextLabel
+	local l = Instance.new("TextLabel")
+	l.Name = name
+	l.BackgroundTransparency = 1
+	l.Font = Enum.Font.GothamBold
+	l.TextColor3 = Color3.new(1, 1, 1)
+	l.TextStrokeTransparency = 0.4
+	l.Parent = parent
+	return l
 end
 
 local function touchButton(name: string, text: string, pos: UDim2, size: number): TextButton

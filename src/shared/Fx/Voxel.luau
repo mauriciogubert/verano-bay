@@ -1,18 +1,22 @@
 --!strict
--- Voxel: fire, smoke, sparks and explosions made of little cubes. Client only.
+-- Voxel: fire, smoke, sparks and explosions made of thousands of tiny cubes. Client only.
 --   Voxel.fire(at, size) / Voxel.smoke(at, size, dark)   keep burning at the CFrame `at()` returns until the returned
 --                                                       function is called (or at() returns nil)
 --   Voxel.puff(pos, size, count, dark)                    one puff
 --   Voxel.explosion(pos, radius)                          fireball, smoke, burning bits, a ring along the ground
--- Cubes come from two pools (glowing and matt), are moved together with BulkMoveTo and shrink away instead of fading,
--- so nothing here is see-through and the whole thing stays cheap.
+-- What moves is a cluster: one MeshPart that is a ball of 12 or 34 loose cubes (made by ServerStorage.Tools.BuildVoxels),
+-- so a few hundred parts show many thousands of voxels. Loose sparks are single cubes. Parts come from pools, are moved
+-- together with BulkMoveTo and shrink away instead of fading: nothing here is see-through and it stays cheap. When the
+-- frame rate drops, less is made.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
-local MAX_CUBES = 850
+local MAX_PARTS = 1500
 local FAR = 650 -- studs from the camera: beyond this nothing new is made
 local PARK = CFrame.new(0, 30000, 0)
+local BIG, HUGE = 3.2, 6.5 -- clusters that grow wider than this use a finer kind, so their cubes stay small
 
 local HOT = {
 	Color3.fromRGB(255, 246, 190),
@@ -21,24 +25,25 @@ local HOT = {
 	Color3.fromRGB(232, 76, 24),
 	Color3.fromRGB(120, 34, 20),
 }
-local GREY = { Color3.fromRGB(92, 92, 98), Color3.fromRGB(120, 121, 128), Color3.fromRGB(150, 152, 158) }
-local BLACK = { Color3.fromRGB(28, 27, 29), Color3.fromRGB(44, 42, 44), Color3.fromRGB(70, 68, 70) }
-local DUST = { Color3.fromRGB(214, 206, 190), Color3.fromRGB(180, 172, 158) }
+local GREY = { Color3.fromRGB(104, 104, 110), Color3.fromRGB(132, 133, 140), Color3.fromRGB(162, 164, 170) }
+local BLACK = { Color3.fromRGB(34, 33, 35), Color3.fromRGB(52, 50, 52), Color3.fromRGB(80, 78, 80) }
+local DUST = { Color3.fromRGB(224, 216, 200), Color3.fromRGB(190, 182, 168) }
 
-type Cube = {
-	part: Part,
-	hot: boolean,
+type Bit = {
+	part: BasePart,
+	pool: string,
+	shape: Vector3, -- the part's size for a width of one stud
 	pos: Vector3,
 	vel: Vector3,
 	turn: CFrame,
 	age: number,
 	life: number,
-	from: number, -- size at the start
+	from: number, -- width at the start
 	to: number, -- and once grown
 	drag: number,
 	lift: number, -- studs/s^2 upwards (negative falls)
 	floor: number?,
-	ramp: { Color3 }?, -- colours over the cube's life
+	ramp: { Color3 }?, -- colours over its life
 	step: number,
 	trail: boolean,
 }
@@ -46,14 +51,15 @@ type Source = { at: () -> CFrame?, size: number, kind: string, due: number }
 
 local Voxel = {}
 
-local cubes: { Cube } = {}
-local pools: { [boolean]: { Part } } = { [true] = {}, [false] = {} }
+local bits: { Bit } = {}
+local pools: { [string]: { BasePart } } = {}
 local sources: { [number]: Source } = {}
 local nextSource = 0
 local rng = Random.new()
 local folder: Folder? = nil
 local connection: RBXScriptConnection? = nil
 local frame = 0
+local pace = 1 / 60 -- smoothed frame time
 
 local function home(): Folder
 	if folder == nil or folder.Parent == nil then
@@ -65,21 +71,38 @@ local function home(): Folder
 	return folder :: Folder
 end
 
-local function take(hot: boolean): Part
-	local pool = pools[hot]
+local function template(name: string): BasePart?
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local set = assets and assets:FindFirstChild("Voxels")
+	return set and set:FindFirstChild(name) :: BasePart?
+end
+
+local function take(name: string): BasePart
+	local pool = pools[name]
+	if pool == nil then
+		pool = {}
+		pools[name] = pool
+	end
 	local part = table.remove(pool)
 	if part == nil or part.Parent == nil then
-		local p = Instance.new("Part")
+		local from = template(name)
+		local p: BasePart
+		if from then
+			p = from:Clone()
+		else
+			local cube = Instance.new("Part")
+			cube.TopSurface, cube.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+			cube.Material = if name:find("^Hot") then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			p = cube
+		end
 		p.Name = "Voxel"
 		p.Anchored = true
 		p.CanCollide, p.CanTouch, p.CanQuery, p.CastShadow = false, false, false, false
-		p.Material = if hot then Enum.Material.Neon else Enum.Material.SmoothPlastic
-		p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
 		p.CFrame = PARK
 		p.Parent = home()
 		part = p
 	end
-	return part :: Part
+	return part :: BasePart
 end
 
 local step: (dt: number) -> ()
@@ -90,8 +113,16 @@ local function run()
 	end
 end
 
+-- Less is made when the frame rate is low already.
+local function share(): number
+	return if pace > 1 / 24 then 0.35 elseif pace > 1 / 38 then 0.65 else 1
+end
+
+local RIGHT = math.pi / 2
+
+-- kind: "Hot" / "Smoke" (clusters), "HotCube" / "Cube" (a single one)
 local function add(
-	hot: boolean,
+	kind: string,
 	pos: Vector3,
 	vel: Vector3,
 	life: number,
@@ -101,19 +132,26 @@ local function add(
 	lift: number,
 	colors: { Color3 },
 	ramp: boolean
-): Cube?
-	if #cubes >= MAX_CUBES then
+): Bit?
+	if #bits >= MAX_PARTS then
 		return nil
 	end
-	local part = take(hot)
+	local single = kind == "HotCube" or kind == "Cube"
+	local name = if single then kind elseif math.max(from, to) > HUGE then kind .. "Fine" elseif math.max(from, to) > BIG then kind .. "Many" else kind .. rng:NextInteger(1, 3)
+	local part = take(name)
+	local from1 = template(name)
+	local shape = if from1 then from1.Size else Vector3.one
 	part.Color = if ramp then colors[1] else colors[rng:NextInteger(1, #colors)]
-	part.Size = Vector3.one * math.max(0.05, from)
-	local cube: Cube = {
+	part.Size = shape * math.max(0.05, from)
+	local bit: Bit = {
 		part = part,
-		hot = hot,
+		pool = name,
+		shape = shape,
 		pos = pos,
 		vel = vel,
-		turn = CFrame.Angles(0, rng:NextNumber() * math.pi, 0),
+		-- quarter turns keep the cubes level, like voxels; the small yaw keeps them from lining up
+		turn = CFrame.Angles(0, rng:NextNumber(-0.3, 0.3), 0)
+			* CFrame.Angles(rng:NextInteger(0, 3) * RIGHT, rng:NextInteger(0, 3) * RIGHT, 0),
 		age = 0,
 		life = life,
 		from = from,
@@ -125,9 +163,9 @@ local function add(
 		step = 1,
 		trail = false,
 	}
-	table.insert(cubes, cube)
+	table.insert(bits, bit)
 	run()
-	return cube
+	return bit
 end
 
 local function around(flat: number, up: number): Vector3
@@ -142,31 +180,49 @@ local function eyeDistance(pos: Vector3): number
 end
 
 local function flame(pos: Vector3, size: number)
-	local s = size * rng:NextNumber(0.16, 0.34)
+	local out = around(size * 0.46, size * 0.12)
+	local s = size * rng:NextNumber(0.26, 0.5)
+	local edge = out.Magnitude / math.max(0.1, size * 0.46) -- tongues are tall in the middle, short at the rim
 	add(
-		true,
-		pos + around(size * 0.42, size * 0.15),
-		Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(3, 6.5), rng:NextNumber(-1, 1)) * (0.6 + size * 0.14),
-		rng:NextNumber(0.35, 0.75),
+		"Hot",
+		pos + out,
+		Vector3.new(-out.X * 1.1 + rng:NextNumber(-0.6, 0.6), rng:NextNumber(4.5, 7.5) - edge * 2, -out.Z * 1.1 + rng:NextNumber(-0.6, 0.6))
+			* (0.6 + size * 0.13),
+		rng:NextNumber(0.4, 0.8) - edge * 0.12,
 		s,
-		s * 1.15,
-		1.2,
+		s * 0.8,
+		1.1,
 		4,
 		HOT,
 		true
 	)
+	if rng:NextNumber() < 0.45 then -- a spark
+		local b = rng:NextNumber(0.1, 0.2) + size * 0.012
+		add(
+			"HotCube",
+			pos + around(size * 0.4, size * 0.7),
+			Vector3.new(rng:NextNumber(-3, 3), rng:NextNumber(8, 15), rng:NextNumber(-3, 3)) * (0.7 + size * 0.07),
+			rng:NextNumber(0.6, 1.4),
+			b,
+			b * 0.6,
+			1,
+			-3,
+			HOT,
+			true
+		)
+	end
 end
 
 local function soot(pos: Vector3, size: number, dark: boolean)
-	local s = size * rng:NextNumber(0.14, 0.26)
+	local s = size * rng:NextNumber(0.24, 0.42)
 	add(
-		false,
-		pos + around(size * 0.3, size * 0.2),
-		Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(3.5, 6), rng:NextNumber(-1, 1)) * (0.7 + size * 0.1),
-		rng:NextNumber(1.3, 2.6),
+		"Smoke",
+		pos + around(size * 0.32, size * 0.25),
+		Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(4, 6.5), rng:NextNumber(-1, 1)) * (0.7 + size * 0.1),
+		rng:NextNumber(1.5, 3),
 		s,
-		s * rng:NextNumber(2, 3.2),
-		0.5,
+		s * rng:NextNumber(1.8, 2.8),
+		0.45,
 		1.2,
 		if dark then BLACK else GREY,
 		false
@@ -174,8 +230,10 @@ local function soot(pos: Vector3, size: number, dark: boolean)
 end
 
 step = function(dt: number)
+	pace += (dt - pace) * 0.05
 	dt = math.min(dt, 0.05)
 	frame += 1
+	local much = share()
 	for id, source in sources do
 		local at = source.at()
 		if at == nil then
@@ -186,9 +244,10 @@ step = function(dt: number)
 		if far > FAR then
 			continue
 		end
-		local rate = (if source.kind == "fire" then 16 else 7)
+		local rate = (if source.kind == "fire" then 46 else 21)
 			* (if far > 260 then 0.4 else 1)
-			* math.clamp(source.size / 3, 0.7, 2.2)
+			* math.clamp(source.size / 3, 0.7, 2)
+			* much
 		source.due += dt * rate
 		while source.due >= 1 do
 			source.due -= 1
@@ -199,16 +258,16 @@ step = function(dt: number)
 			end
 		end
 	end
-	local parts, frames = table.create(#cubes), table.create(#cubes)
-	for i = #cubes, 1, -1 do
-		local c = cubes[i]
+	local parts, frames = table.create(#bits), table.create(#bits)
+	for i = #bits, 1, -1 do
+		local c = bits[i]
 		c.age += dt
 		local k = c.age / c.life
 		if k >= 1 then
 			c.part.CFrame = PARK
-			table.insert(pools[c.hot], c.part)
-			cubes[i] = cubes[#cubes]
-			cubes[#cubes] = nil
+			table.insert(pools[c.pool], c.part)
+			bits[i] = bits[#bits]
+			bits[#bits] = nil
 			continue
 		end
 		local vel = c.vel * math.max(0, 1 - c.drag * dt) + Vector3.new(0, c.lift * dt, 0)
@@ -219,10 +278,10 @@ step = function(dt: number)
 			vel = Vector3.new(vel.X * 0.55, -vel.Y * 0.32, vel.Z * 0.55)
 		end
 		c.vel, c.pos = vel, pos
-		-- size and colour change in steps, a third of the cubes each frame: writing them is what costs
-		if (i + frame) % 3 == 0 then
+		-- size and colour change in steps, a quarter of the bits each frame: writing them is what costs
+		if (i + frame) % 4 == 0 then
 			local size = if k < 0.6 then c.from + (c.to - c.from) * (k / 0.6) else c.to * (1 - (k - 0.6) / 0.4)
-			c.part.Size = Vector3.one * math.max(0.05, size)
+			c.part.Size = c.shape * math.max(0.05, size)
 			local ramp = c.ramp
 			if ramp then
 				local n = math.min(#ramp, 1 + math.floor(k * #ramp))
@@ -232,7 +291,7 @@ step = function(dt: number)
 				end
 			end
 			if c.trail and k < 0.7 then
-				add(false, pos, Vector3.new(0, 1.5, 0), 0.9, 0.35, 0.8, 1, 1, BLACK, false)
+				add("Smoke", pos, Vector3.new(0, 1.5, 0), 1.1, 0.7, 1.5, 1, 1, BLACK, false)
 			end
 		end
 		table.insert(parts, c.part)
@@ -266,7 +325,7 @@ end
 
 function Voxel.puff(pos: Vector3, size: number, count: number, dark: boolean?)
 	if eyeDistance(pos) < FAR then
-		for _ = 1, count do
+		for _ = 1, count * 2 do
 			soot(pos, size, dark == true)
 		end
 	end
@@ -277,8 +336,8 @@ function Voxel.explosion(pos: Vector3, radius: number)
 	if far > 1600 then
 		return
 	end
-	local share = if far > 500 then 0.35 elseif far > 220 then 0.6 else 1
-	local k = radius / 12
+	local much = (if far > 500 then 0.35 elseif far > 220 then 0.6 else 1) * share()
+	local k = math.min(2.6, radius / 12)
 	local params = RaycastParams.new()
 	params.FilterDescendantsInstances = { home() }
 	local hit = Workspace:Raycast(pos + Vector3.new(0, 1, 0), Vector3.new(0, -radius * 1.5, 0), params)
@@ -299,67 +358,71 @@ function Voxel.explosion(pos: Vector3, radius: number)
 		glow:Destroy()
 	end)
 
-	for _ = 1, math.floor((26 + 22 * k) * share) do -- the fireball
+	for _ = 1, math.floor((60 + 55 * k) * much) do -- the fireball
 		local dir = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-0.25, 1.1), rng:NextNumber(-1, 1))
 		dir = if dir.Magnitude > 0.05 then dir.Unit else Vector3.yAxis
-		local s = radius * rng:NextNumber(0.13, 0.27)
+		local s = radius * rng:NextNumber(0.2, 0.36)
 		add(
-			true,
+			"Hot",
 			pos + dir * radius * 0.12,
-			dir * radius * rng:NextNumber(1.6, 3.6),
-			rng:NextNumber(0.45, 1),
+			dir * radius * rng:NextNumber(0.8, 3.7),
+			rng:NextNumber(0.45, 1.1),
 			s,
-			s * 1.35,
+			s * 1.3,
 			4.2,
 			radius * 0.5,
 			HOT,
 			true
 		)
 	end
-	for _ = 1, math.floor((18 + 18 * k) * share) do -- the cloud it leaves
-		local s = radius * rng:NextNumber(0.1, 0.18)
+	for i = 1, math.floor((50 + 60 * k) * much) do -- the cloud it leaves: a thick stem and a cap that rolls out
+		local cap = i % 3 ~= 0
+		local s = radius * rng:NextNumber(0.16, 0.28)
 		add(
-			false,
-			pos + around(radius * 0.4, radius * 0.45),
-			around(1, 1) * radius * 0.55 + Vector3.new(0, radius * rng:NextNumber(0.35, 0.95), 0),
-			rng:NextNumber(1.8, 4.2),
+			"Smoke",
+			pos + around(radius * (if cap then 0.45 else 0.2), radius * 0.45),
+			around(1, 0) * radius * (if cap then 0.8 else 0.2)
+				+ Vector3.new(0, radius * (if cap then rng:NextNumber(0.75, 1.25) else rng:NextNumber(0.15, 0.8)), 0),
+			rng:NextNumber(2.2, 5),
 			s,
-			s * rng:NextNumber(1.8, 2.8),
-			0.9,
+			s * rng:NextNumber(1.6, 2.4),
+			0.85,
 			1,
 			BLACK,
 			false
 		)
 	end
-	for i = 1, math.floor((8 + 12 * k) * share) do -- burning bits
-		local out = around(1, 0) * radius * rng:NextNumber(1.4, 3.4)
+	for i = 1, math.floor((26 + 42 * k) * much) do -- burning bits
+		local out = around(1, 0) * radius * rng:NextNumber(1.4, 3.6)
+		local hot = i % 3 ~= 0
+		local s = rng:NextNumber(0.2, 0.55)
 		local c = add(
-			i % 2 == 0,
+			if hot then "HotCube" else "Cube",
 			pos,
-			out + Vector3.new(0, radius * rng:NextNumber(1.6, 3.8), 0),
-			rng:NextNumber(1.1, 2.4),
-			rng:NextNumber(0.35, 0.9),
-			rng:NextNumber(0.4, 0.9),
+			out + Vector3.new(0, radius * rng:NextNumber(1.6, 4), 0),
+			rng:NextNumber(1.1, 2.6),
+			s,
+			s,
 			0.15,
 			-75,
-			if i % 2 == 0 then HOT else BLACK,
+			if hot then HOT else BLACK,
 			false
 		)
 		if c then
-			c.floor = floor + 0.25
-			c.trail = i % 4 == 0
+			c.floor = floor + 0.2
+			c.trail = i % 6 == 0
 		end
 	end
 	if hit then
-		local n = math.floor((16 + 10 * k) * share) -- dust rolling out along the ground
+		local n = math.floor((34 + 22 * k) * much) -- dust rolling out along the ground
 		for i = 1, n do
 			local a = i / n * math.pi * 2
-			local s = radius * 0.09
+			local s = radius * rng:NextNumber(0.1, 0.16)
 			add(
-				false,
+				"Smoke",
 				Vector3.new(pos.X, floor + s * 0.5, pos.Z),
-				Vector3.new(math.cos(a), 0.05, math.sin(a)) * radius * 5.5,
-				rng:NextNumber(0.5, 0.8),
+				Vector3.new(math.cos(a), 0.05, math.sin(a)) * radius * rng:NextNumber(4.6, 6),
+				rng:NextNumber(0.55, 1),
 				s,
 				s * 1.9,
 				4,
@@ -380,9 +443,13 @@ function Voxel.explosion(pos: Vector3, radius: number)
 	end
 end
 
--- Tests and tuning.
-function Voxel.count(): number
-	return #cubes
+-- Tests and tuning: moving parts, and the cubes they show.
+function Voxel.count(): (number, number)
+	local cubes = 0
+	for _, c in bits do
+		cubes += if c.pool:find("Fine$") then 84 elseif c.pool:find("Many$") then 34 elseif c.pool:find("%d$") then 12 else 1
+	end
+	return #bits, cubes
 end
 
 return Voxel

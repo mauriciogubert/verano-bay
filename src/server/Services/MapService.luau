@@ -101,8 +101,8 @@ function MapService:Start()
 		local name = zone:GetAttribute("Safehouse")
 		add("safehouse", if type(name) == "string" then `{name} safehouse` else "Safehouse", zone)
 	end
-	for _, counter in CollectionService:GetTagged("ShopCounter") do
-		add("gunshop", "Gun Shop", counter)
+	for _, front in CollectionService:GetTagged("StoreFront") do
+		add(front:GetAttribute("Kind") :: string, front:GetAttribute("Label") :: string, front)
 	end
 	for _, counter in CollectionService:GetTagged("DealerCounter") do
 		add("dealer", "Bayview Motors", counter)
@@ -114,6 +114,9 @@ function MapService:Start()
 		if bay:GetAttribute("Blip") == true then
 			add("mods", "Torque Bros garage", bay)
 		end
+	end
+	for _, machine in CollectionService:GetTagged("Atm") do
+		add("atm", "Cash machine", machine)
 	end
 	for _, pad in CollectionService:GetTagged("BikePad") do
 		add("bike", "Ramp bike", pad)

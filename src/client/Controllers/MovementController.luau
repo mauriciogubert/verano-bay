@@ -760,7 +760,7 @@ local function updateState(dt: number)
 	end
 end
 
-local MENU_GUIS = { "ShopPanel", "Dealer", "Phone" }
+local MENU_GUIS = { "ShopPanel", "Dealer" } -- the phone tells Modal
 
 local function isMenuOpen(): boolean
 	if GuiService.SelectedObject ~= nil or Modal.any("Wheel") then
@@ -1136,7 +1136,7 @@ local function setup()
 	local sprintAction = bindAction(context, "Sprint", { Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3 })
 	local crouchAction = bindAction(context, "Crouch", { Enum.KeyCode.C, Enum.KeyCode.LeftControl })
 	local padAction = bindAction(context, "CrouchPad", { Enum.KeyCode.ButtonB })
-	local diveAction = bindAction(context, "Dive", { Enum.KeyCode.F, Enum.KeyCode.ButtonR3 })
+	local diveAction = bindAction(context, "Dive", { Enum.KeyCode.Q, Enum.KeyCode.ButtonR3 })
 	local jumpAction = bindAction(context, "Jump", { Enum.KeyCode.Space, Enum.KeyCode.ButtonA })
 	local stepLeftAction = bindAction(context, "StepLeft", { Enum.KeyCode.A })
 	local stepRightAction = bindAction(context, "StepRight", { Enum.KeyCode.D })

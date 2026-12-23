@@ -11,7 +11,7 @@ HudText.BOLD = Font.new("rbxasset://fonts/families/Arial.json", Enum.FontWeight.
 HudText.NUMBERS = Font.new("rbxasset://fonts/families/Sarpanch.json", Enum.FontWeight.Heavy)
 
 type Entry = { size: number, stroke: UIStroke, least: number }
-local entries: { [TextLabel | TextButton]: Entry } = setmetatable({}, { __mode = "k" }) :: any
+local entries: { [TextLabel | TextButton]: Entry } = {}
 
 function HudText.scale(): number
 	local camera = Workspace.CurrentCamera
@@ -36,6 +36,11 @@ function HudText.dress(label: any, size: number, font: Font?, least: number?)
 	stroke.LineJoinMode = Enum.LineJoinMode.Round
 	stroke.Parent = label
 	local entry = { size = size, stroke = stroke, least = least or 12 }
+	if entries[label] == nil then
+		label.Destroying:Once(function()
+			entries[label] = nil
+		end)
+	end
 	entries[label] = entry
 	fit(label, entry)
 	return stroke

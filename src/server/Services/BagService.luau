@@ -106,6 +106,27 @@ function BagService:Peek(player: Player): number
 	return if b then b.cash else 0
 end
 
+-- Up to `most` of it goes to the account (cash machines). The XP stays in the bag until it is empty: a safehouse, or the
+-- last bills. Returns how much.
+function BagService:PayIn(player: Player, most: number): number
+	local b = bagOf(player)
+	local n = math.min(b.cash, most)
+	if n <= 0 or not EconomyService:Grant(player, n, "bank") then
+		return 0
+	end
+	b.cash -= n
+	if b.cash <= 0 and b.xp > 0 then
+		local data = DataService:GetData(player)
+		ProgressionService:AddXP(player, b.xp, "robbery")
+		if data then
+			data.stats.robberies += b.robberies
+		end
+		bags[player] = { cash = 0, xp = 0, robberies = 0 }
+	end
+	publish(player)
+	return n
+end
+
 -- Empties the bag (busted: confiscated). Returns the cash it held.
 function BagService:Take(player: Player): number
 	local b = bagOf(player)

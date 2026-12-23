@@ -837,7 +837,7 @@ function M.OT_40_2(K)
 	H.shop(K, 5, 0.4, 24, 9.6, 24, { n = 4, door = { [1] = true }, frame = "#6b3a24", kick = "#8a5030", leaf = "#a8683c", goods = { "#d99a4e", "#c97f35", "#e8c07a", "#f0d8a0" } })
 	H.awning(K, 5, 9.4, 27, 24, { c1 = RED, c2 = CREAM, n = 9, d = 4, h = 2.4 })
 	H.door(K, -13.4, 0.4, 5.4, 9.6, 24, { arch = true, leaf = GREEN, frame = STONE })
-	H.board(K, "PANIFICIO", 5, 14.6, 21, 2.8, 24, { board = "#6b3a24", rim = GOLD, ink = "#ffe9b8", glow = true, out = 0.6 })
+	H.board(K, "BAKERY", 5, 14.6, 21, 2.8, 24, { board = "#6b3a24", rim = GOLD, ink = "#ffe9b8", glow = true, out = 0.6 })
 	for _, u in { -9.6, 9.6 } do
 		win(K, u, 19.4, 5.4, 6, 24, GREEN)
 	end
@@ -911,7 +911,7 @@ function M.OT_48_2(K)
 		H.win(K, u, if i == 2 then 0.4 else 2.6, 9, if i == 2 then 10.4 else 8.2, 24, { arch = 3, n = 6, frame = STONE, t = 1, out = 0.8, mv = 2, bar = "#6b3a24", mh = 1 })
 	end
 	H.awning(K, 0, 9.6, 44, 24, { c1 = GREEN, c2 = CREAM, n = 11, d = 4.4, h = 3 })
-	H.board(K, "TRATTORIA", 0, 15.4, 20, 3.2, 24, { board = GREEN, rim = CREAM, ink = "#fff3d6", glow = true, out = 0.6 })
+	H.board(K, "PASTA HOUSE", 0, 15.4, 20, 3.2, 24, { board = GREEN, rim = CREAM, ink = "#fff3d6", glow = true, out = 0.6 })
 	for _, u in { -17.4, 17.4 } do
 		win(K, u, 16.8, 5.4, 6.6, 24, GREEN, { box = true })
 	end
@@ -1023,8 +1023,8 @@ function M.OT_56_2(K)
 	end
 	H.shop(K, -14, 0.4, 24, 9.4, 14, { n = 4, door = { [2] = true }, frame = "#274b3c", kick = "#2f7d5c", leaf = GOLD, goods = { "#b3412d", "#2f74ad", "#e0a93a", "#f4f0e8", "#2f7d5c" } })
 	H.shop(K, 14, 0.4, 24, 9.4, 14, { n = 4, door = { [3] = true }, frame = "#5a2f22", kick = "#8a4632", leaf = "#c96a3a" })
-	H.board(K, "LIBRERIA", -14, 13.2, 16, 2.6, 24, { board = "#274b3c", ink = "#ffe9b8", glow = true, out = 0.6 })
-	H.board(K, "CAFFE SOLE", 14, 13.2, 18, 2.6, 24, { board = "#8a4632", ink = "#ffe9b8", glow = true, out = 0.6 })
+	H.board(K, "BOOKSTORE", -14, 13.2, 16, 2.6, 24, { board = "#274b3c", ink = "#ffe9b8", glow = true, out = 0.6 })
+	H.board(K, "SUN CAFE", 14, 13.2, 18, 2.6, 24, { board = "#8a4632", ink = "#ffe9b8", glow = true, out = 0.6 })
 	for i = 0, 3 do
 		local u = -20.4 + i * 13.6
 		win(K, u, 18, 5.2, 5.8, 24, TEAL, { sill = CREAM })
@@ -1072,7 +1072,7 @@ function M.OT_56_3(K)
 	-- wing: wine bar with an awning
 	H.shop(K, 16, 0.4, 20, 9.4, 22, { n = 3, door = { [2] = true }, frame = "#5a2433", kick = "#7c3247", leaf = GOLD, goods = { "#5c2436", "#7c3247", "#d8b45a", "#3f6b48" } })
 	H.awning(K, 16, 9.6, 22.6, 22, { c1 = "#8c2f45", c2 = CREAM, n = 7, d = 4.4, h = 2.6 })
-	H.board(K, "ENOTECA", 16, 14.8, 14, 2.8, 22, { board = "#5a2433", rim = GOLD, ink = "#ffe9b8", glow = true, out = 0.6 })
+	H.board(K, "WINE BAR", 16, 14.8, 14, 2.8, 22, { board = "#5a2433", rim = GOLD, ink = "#ffe9b8", glow = true, out = 0.6 })
 	for _, u in { 10.4, 21.6 } do
 		win(K, u, 19, 4.4, 5, 22, BLUE)
 	end
@@ -1198,7 +1198,7 @@ function M.OT_64_3(K)
 	H.balcony(K, 0, 13.8, 62, 24, { d = 3, rail = CREAM, cap = "#e6d6b4", floor = CREAM, h = 2.4 })
 	flowers(K, -18, 15, 14, 25.6, { n = 5 })
 	flowers(K, 18, 15, 14, 25.6, { n = 5 })
-	H.blade(K, "P\nE\nN\nS\nI\nO\nN\nE", 6.2, 17.4, 2.6, 17, 24, { board = NAVY, rim = "#ffd76a", gap = 0.2, th = 1 })
+	H.blade(K, "H\nO\nT\nE\nL", 6.2, 17.4, 2.6, 17, 24, { board = NAVY, rim = "#ffd76a", gap = 0.2, th = 1 })
 	roofHip(K, -32, 32, -24, 26, 39, 11, { ribs = 6 })
 	chimney(K, -16, 44, 9, 7)
 	chimney(K, 18, 44, 9, 7)
@@ -1235,10 +1235,10 @@ function M.OT_72_2(K)
 	plinth(K, 10, 36, 25)
 	H.shop(K, -23, 0.4, 21, 9.4, 25, { n = 4, door = { [4] = true }, frame = NAVY, kick = "#3f86b8", leaf = "#3f86b8", goods = { "#c9d6dc", "#f0a27a", "#a8c4d0" } })
 	H.awning(K, -23, 9.4, 24, 25, { c1 = BLUE, c2 = CREAM, n = 8, d = 3.6, h = 2.6 })
-	H.board(K, "PESCHERIA", -23, 14.4, 18, 2.8, 25, { board = NAVY, rim = CREAM, ink = "#e8f4ff", glow = true, out = 0.6 })
+	H.board(K, "FISH SHOP", -23, 14.4, 18, 2.8, 25, { board = NAVY, rim = CREAM, ink = "#e8f4ff", glow = true, out = 0.6 })
 	H.shop(K, 23, 0.4, 21, 9.4, 25, { n = 4, door = { [1] = true }, frame = "#8c3a52", kick = "#e58aa0", leaf = "#e58aa0", goods = { "#f5b8c8", "#f6e7b0", "#b9dcc0", "#c98a5e" } })
 	H.awning(K, 23, 9.4, 24, 25, { c1 = "#e06a88", c2 = CREAM, n = 8, d = 3.6, h = 2.6 })
-	H.board(K, "GELATERIA", 23, 14.4, 18, 2.8, 25, { board = "#8c3a52", rim = CREAM, ink = "#fff0f4", glow = true, out = 0.6 })
+	H.board(K, "ICE CREAM", 23, 14.4, 18, 2.8, 25, { board = "#8c3a52", rim = CREAM, ink = "#fff0f4", glow = true, out = 0.6 })
 	for _, u in { -29, -17, 17, 29 } do
 		win(K, u, 19, 4.8, 5.4, 25, RED)
 	end
@@ -1302,7 +1302,7 @@ function M.OT_72_3(K)
 		end)
 	end
 	roofHip(K, -9, 9, -8, 10, 49, 4.4, { ox = 1.4, of = 1.4, ob = 1.4, ribs = 0 })
-	K:sign("MUSEO DEL MARE", 0, 27, -24.4, 10.4, 1.6, "f", { ink = "#8a4632" })
+	K:sign("SEA MUSEUM", 0, 27, -24.4, 10.4, 1.6, "f", { ink = "#8a4632" })
 	back(K, 72, 26, { 16.4, 29.4 }, GREEN, { n = 4 })
 end
 
@@ -1345,7 +1345,7 @@ function M.OT_56_4(K)
 	H.door(K, 2, 0.4, 6.4, 10.4, 21, { arch = true, double = true, leaf = TEAL, frame = STONE, t = 1.2, out = 1 })
 	H.shop(K, -15, 0.4, 21, 9.4, 21, { n = 4, door = { [3] = true }, frame = "#1f4f52", kick = TEAL, leaf = GOLD, goods = { "#e4572e", "#f2c14e", "#7fb685", "#f4f0e8" } })
 	H.awning(K, -15, 9.6, 23.4, 21, { c1 = TEAL, c2 = CREAM, n = 8, d = 4.4, h = 2.6 })
-	H.board(K, "BOTTEGA", -15, 13.6, 13, 2.4, 21, { board = "#1f4f52", ink = "#ffe9b8", glow = true, out = 0.9 })
+	H.board(K, "GIFT SHOP", -15, 13.6, 13, 2.4, 21, { board = "#1f4f52", ink = "#ffe9b8", glow = true, out = 0.9 })
 	for _, u in { -21.6, -9.6, 2.4 } do
 		win(K, u, if u < 0 then 18 else 16.6, 4.8, if u < 0 then 6 else 7, 21, TEAL)
 		win(K, u, 28.4, 4.8, 7, 21, TEAL, { sill = false })

@@ -4,20 +4,20 @@
 --   In a car: below 3 studs/s for 3 s with an AI police car within 12 studs.
 --   Downed by police while wanted: HealthService calls Bust directly.
 -- A bust confiscates the bag, clears Heat and sends the player to a cell in the
--- Verano County Lockup for 30 + 15 x Heat seconds. Release puts them outside the gate.
+-- Verano Bay Prison for 30 + 15 x Heat seconds. Release puts them outside the gate.
 --
 -- Player police (Phase 4): every wanted player carries an "Arrest" prompt (tag
 -- CuffPrompt; clients hide it unless they're police). A cop can cuff a suspect who is
 -- stunned, downed, or sitting in a car slower than 3 studs/s. A player arrest pays
 -- the cop the bounty (Logic/Police); a re-arrested jail escapee pays double.
 --
--- The escape (GAME_PROMPT 7.5): pry the vent in your cell (hold 6 s), crawl the duct to
--- the laundry room, cross the yard while the searchlight sweeps it (caught = back to
--- the cell, +20 s), climb the wall in the far corner (hold 3 s). Escaping gives at
--- least Heat 1 and marks the player Escaped, so a re-arrest pays the cop double.
+-- Breaking out is done on foot: PrisonService opens the ways (fuse box door, cracked wall, storm drain, rope, keycard)
+-- and an inmate who gets past the walls (Logic/Prison.outside) is out. That is at least Heat 1 and marks the player
+-- Escaped, so a re-arrest pays the cop double. A player cop inside the walls can send back an inmate who is breaking
+-- out or carries something forbidden.
 --
--- Player attributes: Jailed (bool), JailUntil (server time), Escaped (bool),
--- Escaping ("duct" | "yard" | nil).
+-- Player attributes: Jailed (bool), JailUntil (server time), Escaped (bool), Escaping (server time until which the
+-- officers are after them), Cutters, SheetRope, Keycard (Logic/Prison.ITEMS).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -33,16 +33,16 @@ local BagService = require(script.Parent.BagService)
 local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
 local ProgressionService = require(script.Parent.ProgressionService)
+local GarageService = require(script.Parent.GarageService)
 local HeatService = require(script.Parent.HeatService)
 local PoliceAIService = require(script.Parent.PoliceAIService)
 local Analytics = require(script.Parent.Parent.Util.Analytics)
 local Notify = require(script.Parent.Parent.Util.Notify)
-local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
-local Zones = require(script.Parent.Parent.Util.Zones)
+local Prison = require(ReplicatedStorage.Shared.Logic.Prison)
 
 local CAUGHT_PENALTY = 20
-local VENT_HOLD = 6
-local WALL_HOLD = 3
+local ESCAPING_SECONDS = 25
+local PLACED_GRACE = 2.5
 local BOUNTY_WINDOW = 600 -- seconds a cop:suspect pair is paid the full bounty only once
 
 local ArrestService = {}
@@ -50,6 +50,7 @@ local ArrestService = {}
 local footTimer: { [Player]: number } = {}
 local carTimer: { [Player]: number } = {}
 local jailedUntil: { [Player]: number } = {}
+local placedAt: { [Player]: number } = {} -- when they were last put in a cell
 local nextCell = 0
 local cuffPrompts: { [Player]: ProximityPrompt } = {}
 local lastBounty: { [string]: number } = {} -- "copUserId:suspectUserId" -> os.clock() of the last bounty
@@ -73,6 +74,7 @@ local function unseat(humanoid: Humanoid)
 end
 
 local function placeAt(player: Player, tag: string, index: number?)
+	placedAt[player] = os.clock()
 	local spots = CollectionService:GetTagged(tag)
 	if #spots == 0 then
 		warn(`[Arrest] no {tag} parts`)
@@ -86,9 +88,33 @@ local function placeAt(player: Player, tag: string, index: number?)
 		end
 	end
 	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if character then
+		if root then
+			root.Anchored = false
+		end
 		character:PivotTo(spot.CFrame + Vector3.new(0, 2, 0))
 	end
+end
+
+local function empty(player: Player)
+	player:SetAttribute("Escaping", nil)
+	for _, item in Prison.ITEMS do
+		player:SetAttribute(item, nil)
+	end
+end
+
+function ArrestService:Breaking(player: Player): boolean
+	return ((player:GetAttribute("Escaping") :: number?) or 0) > Workspace:GetServerTimeNow()
+end
+
+function ArrestService:Carries(player: Player): boolean
+	for _, item in Prison.ITEMS do
+		if player:GetAttribute(item) == true then
+			return true
+		end
+	end
+	return false
 end
 
 local function player_jailed(player: Player): boolean
@@ -107,6 +133,8 @@ function ArrestService:Jail(player: Player, seconds: number)
 	player:SetAttribute("Jailed", true)
 	player:SetAttribute("JailCell", cell)
 	player:SetAttribute("JailUntil", Workspace:GetServerTimeNow() + seconds)
+	empty(player)
+	placedAt[player] = os.clock()
 	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
 		unseat(humanoid)
@@ -163,12 +191,13 @@ function ArrestService:Bust(player: Player, how: string, cop: Player?)
 	end
 	HeatService:Clear(player)
 	PoliceAIService:Release(player)
+	GarageService:Impound(player)
 	footTimer[player] = nil
 	carTimer[player] = nil
 	local sentence = HeatLogic.sentence(heat)
 	ArrestService:Jail(player, sentence)
 	print(`[Arrest] {player.Name} busted ({how}) at Heat {heat}: {sentence} s, bag ${confiscated} confiscated`)
-	Notify.send(player, `Busted! {sentence} s in Verano County Lockup`, "bad")
+	Notify.send(player, `Busted! {sentence} s in Verano Bay Prison`, "bad")
 	if confiscated > 0 then
 		Notify.send(player, `Bag confiscated: ${confiscated}`, "bad")
 	end
@@ -176,8 +205,7 @@ end
 
 local function release(player: Player)
 	jailedUntil[player] = nil
-	player:SetAttribute("Escaping", nil)
-	player:SetAttribute("Cutters", nil)
+	empty(player)
 	player:SetAttribute("Jailed", false)
 	player:SetAttribute("JailUntil", 0)
 	placeAt(player, "JailExit", 1)
@@ -187,7 +215,10 @@ end
 
 -- A cop's cuffs: true if this suspect can be cuffed right now.
 local function cuffable(suspect: Player): boolean
-	if player_jailed(suspect) or HeatService:GetHeat(suspect) <= 0 then
+	if player_jailed(suspect) then
+		return ArrestService:Breaking(suspect) or ArrestService:Carries(suspect)
+	end
+	if HeatService:GetHeat(suspect) <= 0 then
 		return false
 	end
 	if suspect:GetAttribute("Downed") == true then
@@ -215,6 +246,19 @@ local function onCuff(suspect: Player, cop: Player)
 	if a == nil or b == nil or (a.Position - b.Position).Magnitude > CUFF_RANGE then
 		return
 	end
+	if player_jailed(suspect) then
+		if cuffable(suspect) then
+			ArrestService:Caught(suspect, `{cop.DisplayName} took you back.`)
+			local key = `back:{cop.UserId}`
+			local paid = os.clock() - (lastBounty[key] or -math.huge) > 60
+			if paid then
+				lastBounty[key] = os.clock()
+				EconomyService:Grant(cop, 250, "bounty")
+			end
+			Notify.send(cop, `{suspect.DisplayName} is back in the cell` .. (if paid then ": +$250" else ""), "good")
+		end
+		return
+	end
 	if not cuffable(suspect) then
 		Notify.send(cop, "Stun them or stop their car first", "info")
 		return
@@ -226,7 +270,12 @@ end
 local function syncCuffPrompts()
 	for _, player in Players:GetPlayers() do
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local want = root ~= nil and not player_jailed(player) and HeatService:GetHeat(player) > 0
+		local want = root ~= nil
+			and (
+				if player_jailed(player)
+					then ArrestService:Breaking(player) or ArrestService:Carries(player)
+					else HeatService:GetHeat(player) > 0
+			)
 		local prompt = cuffPrompts[player]
 		if want and (prompt == nil or prompt.Parent ~= root) then
 			if prompt then
@@ -331,6 +380,7 @@ function ArrestService:Init()
 		player:SetAttribute("JailUntil", 0)
 		player.CharacterAdded:Connect(function()
 			player:SetAttribute("Escaping", nil)
+			placedAt[player] = os.clock()
 			if jailedUntil[player] then
 				task.defer(placeAt, player, "JailCell", player:GetAttribute("JailCell") :: number?)
 			end
@@ -345,20 +395,11 @@ function ArrestService:Init()
 		footTimer[player] = nil
 		carTimer[player] = nil
 		cuffPrompts[player] = nil
+		placedAt[player] = nil
 	end)
 end
 
--- The escape route ---------------------------------------------------------------
-
-local function cellOf(player: Player): number
-	local n = #CollectionService:GetTagged("JailCell")
-	return ((((player:GetAttribute("JailCell") :: number?) or 1) - 1) % math.max(1, n)) + 1
-end
-
-local function near(player: Player, part: BasePart, range: number): boolean
-	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	return root ~= nil and (root.Position - part.Position).Magnitude <= range
-end
+-- Breaking out ------------------------------------------------------------------------------------------------------
 
 local function backToCell(player: Player, why: string)
 	if jailedUntil[player] == nil then
@@ -366,30 +407,27 @@ local function backToCell(player: Player, why: string)
 	end
 	jailedUntil[player] += CAUGHT_PENALTY
 	player:SetAttribute("JailUntil", ((player:GetAttribute("JailUntil") :: number?) or 0) + CAUGHT_PENALTY)
-	player:SetAttribute("Escaping", nil)
-	player:SetAttribute("Cutters", nil)
+	empty(player)
 	placeAt(player, "JailCell", player:GetAttribute("JailCell") :: number?)
 	Notify.send(player, `{why} +{CAUGHT_PENALTY} s`, "bad")
 	print(`[Arrest] {player.Name} caught escaping ({why})`)
 end
 
-local function escape(player: Player, outTag: string?)
+local function escape(player: Player)
 	jailedUntil[player] = nil
 	-- Escaped before Jailed: PrisonService tells an escape from a release by it when Jailed changes.
 	player:SetAttribute("Escaped", true)
 	player:SetAttribute("Jailed", false)
 	player:SetAttribute("JailUntil", 0)
-	player:SetAttribute("Escaping", nil)
-	player:SetAttribute("Cutters", nil)
-	placeAt(player, outTag or "JailWallOut", 1)
+	empty(player)
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	HeatService:Crime(player, "JailEscape", if root then root.Position else nil)
 	Notify.send(player, "You're out. Lose the cops!", "heat")
 	Analytics.count(player, "JailEscape", nil)
-	print(`[Arrest] {player.Name} escaped the Lockup`)
+	print(`[Arrest] {player.Name} escaped the prison`)
 end
 
--- For PrisonService: jobs, officers and the service gate.
+-- For PrisonService: jobs, officers and the ways out.
 function ArrestService:Reduce(player: Player, seconds: number)
 	local ends = jailedUntil[player]
 	if ends then
@@ -402,108 +440,42 @@ function ArrestService:Caught(player: Player, why: string)
 	backToCell(player, why)
 end
 
-function ArrestService:Escape(player: Player, outTag: string)
+-- Somebody saw or heard the start of a breakout: the officers come running for a while.
+function ArrestService:MarkBreaking(player: Player)
 	if jailedUntil[player] then
-		escape(player, outTag)
+		player:SetAttribute("Escaping", Workspace:GetServerTimeNow() + ESCAPING_SECONDS)
 	end
 end
 
-local function setupEscape()
-	for _, vent in CollectionService:GetTagged("JailVent") do
-		local prompt = Instance.new("ProximityPrompt")
-		prompt.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
-		prompt.ActionText = "Pry vent"
-		prompt.ObjectText = "Vent"
-		prompt.HoldDuration = VENT_HOLD
-		prompt.MaxActivationDistance = 9
-		prompt.RequiresLineOfSight = false
-		prompt.Parent = vent
-		prompt.Triggered:Connect(function(player: Player)
-			if jailedUntil[player] == nil or player:GetAttribute("Escaping") ~= nil then
-				return
-			end
-			if vent:GetAttribute("Cell") ~= cellOf(player) or not near(player, vent :: BasePart, 12) then
-				return
-			end
-			player:SetAttribute("Escaping", "duct")
-			placeAt(player, "DuctSpot", cellOf(player))
-			Notify.send(player, "Crawl west to the laundry room", "info")
-		end)
-	end
-	for _, wall in CollectionService:GetTagged("JailWall") do
-		local prompt = Instance.new("ProximityPrompt")
-		prompt.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
-		prompt.ActionText = "Climb wall"
-		prompt.ObjectText = "Lockup wall"
-		prompt.HoldDuration = WALL_HOLD
-		prompt.MaxActivationDistance = 9
-		prompt.RequiresLineOfSight = false
-		prompt.Parent = wall
-		prompt.Triggered:Connect(function(player: Player)
-			if jailedUntil[player] == nil or not near(player, wall :: BasePart, 12) then
-				return
-			end
-			if player:GetAttribute("Escaping") == "yard" then
-				escape(player)
-			else
-				Notify.send(player, "You need a sheet rope. Try your cell's vent.", "info")
-			end
-		end)
-	end
-end
-
--- 10 Hz: duct exit, the searchlight sweep and its catches.
-local function escapeTick()
-	local exit = CollectionService:GetTagged("DuctExit")[1] :: BasePart?
-	local light = CollectionService:GetTagged("Searchlight")[1] :: Model?
-	local beamDir: Vector3? = nil
-	local pivotPos: Vector3? = nil
-	if light and light.PrimaryPart then
-		local period = (light:GetAttribute("Period") :: number?) or 12
-		local angle = (Workspace:GetServerTimeNow() % period) / period * math.pi * 2
-		pivotPos = light.PrimaryPart.Position
-		light:PivotTo(CFrame.new(pivotPos :: Vector3) * CFrame.Angles(0, -angle, 0))
-		beamDir = (light.PrimaryPart :: BasePart).CFrame.RightVector
-	end
+-- 5 Hz: who has got past the walls, and who turned up somewhere else altogether.
+local function wallTick(yard: BasePart)
+	local now = os.clock()
 	for player in jailedUntil do
-		local state = player:GetAttribute("Escaping")
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if state == nil or root == nil then
+		if root == nil or now - (placedAt[player] or 0) < PLACED_GRACE then
 			continue
 		end
-		if state == "duct" and exit and Zones.contains(exit, root.Position) then
-			player:SetAttribute("Escaping", "yard")
-			placeAt(player, "LaundryDrop", 1)
-			Notify.send(player, "Rope! Climb the southwest wall, dodge the light", "info")
-		elseif state == "yard" and light and beamDir and pivotPos then
-			local range = (light:GetAttribute("Range") :: number?) or 150
-			local half = math.rad((light:GetAttribute("HalfAngle") :: number?) or 7)
-			local rel = flat(root.Position - pivotPos)
-			if
-				rel.Magnitude > 1
-				and rel.Magnitude <= range
-				and math.acos(math.clamp(rel.Unit:Dot(beamDir), -1, 1)) <= half
-			then
-				-- The light can't see through the laundry room or walls.
-				-- hasSight lifts its start by 5 and its end by 3: the offsets cancel so the
-				-- ray still runs from 18 studs above the pivot to the player's root.
-				local from = pivotPos + Vector3.new(0, 13, 0)
-				if PlayerPositions.hasSight(from, root.Position - Vector3.new(0, 3, 0)) then
-					backToCell(player, "Caught in the searchlight!")
-				end
-			end
+		local at = yard.CFrame:PointToObjectSpace(root.Position)
+		if Prison.outside(at) then
+			escape(player)
+		elseif math.abs(at.X) >= Prison.LOST or math.abs(at.Z) >= Prison.LOST or at.Y < -40 then
+			placeAt(player, "JailCell", player:GetAttribute("JailCell") :: number?)
 		end
 	end
 end
 
 function ArrestService:Start()
-	setupEscape()
-	task.spawn(function()
-		while true do
-			task.wait(0.1)
-			escapeTick()
-		end
-	end)
+	local map = Workspace:FindFirstChild("Map")
+	local lockup = map and map:FindFirstChild("Lockup")
+	local yard = lockup and lockup:FindFirstChild("Yard")
+	if yard and yard:IsA("BasePart") then
+		task.spawn(function()
+			while true do
+				task.wait(0.2)
+				wallTick(yard)
+			end
+		end)
+	end
 	local acc = 0
 	RunService.Heartbeat:Connect(function(dt)
 		acc += dt

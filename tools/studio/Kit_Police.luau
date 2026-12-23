@@ -122,7 +122,7 @@ function T.PD_Station(MK)
 	K:sign("V", -12.5, 25.2, -23.45, 3.6, 3.6, "f", { ink = "#ffffff" })
 	K:sign("POLICE", -12.5, 15.6, -22.75, 15, 3.4, "f", { ink = "#ffffff", glow = true })
 	K:sign("POLICE", 7.5, 27.7, -17.75, 20, 2.3, "f", { ink = "#ffffff", glow = true })
-	K:sign("MOTOR POOL", 32, 17.6, -9.95, 18, 1.7, "f", { ink = "#ffffff" })
+	K:sign("POLICE GARAGE", 32, 17.6, -9.95, 18, 1.7, "f", { ink = "#ffffff" })
 	K:sign("POLICE", 0, 21, 27.6, 24, 4, "k", { ink = "#2c66d8" })
 	-- helipad on the roof
 	K:layer("paint"):color("#59606c"):cyl(-20, 27.3, 8, 15, 1.4, 8, { top = "#6a717d" })

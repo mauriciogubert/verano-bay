@@ -73,7 +73,11 @@ Heat.faceRange = 24 -- closer than this a witness can describe the face
 Heat.alarmRange = 130 -- an alarm: whoever works or stands this close calls, seen or not
 Heat.alarmSeconds = 24 -- the alarm company gets through by itself after this
 Heat.dispatchSeconds = 14 -- extra search time after a call, for the first car to get there
-Heat.otherCarFactor = 1.6 -- out of sight and out of the car they are looking for: lost this much faster
+-- What the police know is a car, clothes and a face; the marks under the stars show which of them still give the player away.
+-- Out of sight, each one they got rid of (another car, other clothes, a mask) makes them this much harder to find, and
+-- with nothing left to go by, an officer has to look for recogniseSeconds before the chase is on again.
+Heat.changedFactor = 1.6
+Heat.recogniseSeconds = 6
 
 -- Losing Heat: out of every police unit's sight for evadeBase + evadePerLevel * level s.
 Heat.evadeBase = 8

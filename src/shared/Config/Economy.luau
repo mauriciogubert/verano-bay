@@ -44,6 +44,13 @@ return {
 		repair = "Shop",
 		tracker = "Shop",
 		register = "Shop",
+		ride = "Shop",
+		tow = "Shop",
+		property = "Shop",
+		savings = "Gameplay",
+		bill = "Gameplay",
+		hustle = "Gameplay",
+		scan = "Gameplay",
 		debug = "Gameplay",
 	},
 }

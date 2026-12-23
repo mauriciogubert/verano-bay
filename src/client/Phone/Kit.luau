@@ -86,6 +86,19 @@ function Kit.icon(parent: Instance, icon: Art.Icon?, at: UDim2, px: number, colo
 	return l
 end
 
+-- A player's picture.
+function Kit.portrait(parent: Instance, userId: number, at: UDim2, px: number): ImageLabel
+	local l = Instance.new("ImageLabel")
+	l.BackgroundColor3 = Kit.LINE
+	l.BorderSizePixel = 0
+	l.Position = at
+	l.Size = UDim2.fromOffset(px, px)
+	l.Image = `rbxthumb://type=AvatarHeadShot&id={userId}&w=150&h=150`
+	Kit.round(l, math.floor(px / 2))
+	l.Parent = parent
+	return l
+end
+
 function Kit.button(
 	parent: Instance,
 	text: string,
@@ -159,6 +172,7 @@ end
 export type RowOptions = {
 	icon: Art.Icon?,
 	iconColor: Color3?,
+	userId: number?, -- that player's picture instead of an icon
 	title: string,
 	sub: string?,
 	subColor: Color3?,
@@ -176,6 +190,9 @@ function Kit.row(list: Instance, o: RowOptions): Row
 	if o.icon then
 		Kit.icon(f, o.icon, UDim2.new(0, 10, 0.5, -17), 34, o.iconColor)
 		x = 54
+	elseif o.userId then
+		Kit.portrait(f, o.userId, UDim2.new(0, 10, 0.5, -18), 36)
+		x = 56
 	end
 	local right = 10
 	for _, def in o.buttons or {} do

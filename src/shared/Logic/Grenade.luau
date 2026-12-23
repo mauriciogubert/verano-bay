@@ -157,4 +157,11 @@ function Grenade.damageAt(damage: number, distance: number, radius: number): num
 	return math.round(damage * Grenade.falloff(distance, radius))
 end
 
+-- How a blast throws a car whose nearest part is `distance` away: speed upwards, speed outwards, spin. Heavy cars go less far.
+function Grenade.carThrow(distance: number, radius: number, mass: number): (number, number, number)
+	local near = if radius > 0 then math.clamp(1 - distance / radius, 0, 1) else 0
+	local light = math.clamp(math.sqrt(420 / math.max(200, mass)), 0.45, 1.15)
+	return 96 * near ^ 1.15 * light, 34 * near * light, 5 * near * light
+end
+
 return Grenade

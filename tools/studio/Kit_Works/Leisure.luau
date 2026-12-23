@@ -179,7 +179,7 @@ def("LS_Tennis", 70, 130, 14, function(K)
 	win(K, "f", -9, 4, 11, 4, -60.5, { layer = "trim", col = C.glass, cols = 3, frame = C.cream })
 	win(K, "k", -14, 4, 16, 4, -47.5, { layer = "trim", col = C.glass, cols = 4, frame = C.cream })
 	win(K, "r", -54, 4, 6, 4, 1, { layer = "trim", col = C.glass, cols = 2, frame = C.cream })
-	K:sign("PALM COURT TENNIS", -14, 9.4, -61, 24, 1.7, "f", { ink = "#2f6b4f" })
+	K:sign("TENNIS COURTS", -14, 9.4, -61, 24, 1.7, "f", { ink = "#2f6b4f" })
 	for i, x in { 12, 24 } do
 		K:color(C.white):cyl(x, 0.4, -54, 1.6, 2.6, 7)
 		K:cyl(x, 3, -54, 0.15, 5, 4, { noTop = true })
@@ -342,7 +342,7 @@ def("LS_Ferris", 110, 40, 130, function(K)
 	for _, x in { -20, 20 } do
 		K:box(x, 0.4, -16.4, 1.6, 13, 1.6)
 	end
-	K:sign("SKYLINE WHEEL", 0, 16.5, -17.4, 42, 6, "f", { ink = "#ffe08a", glow = true })
+	K:sign("FERRIS WHEEL", 0, 16.5, -17.4, 42, 6, "f", { ink = "#ffe08a", glow = true })
 end)
 
 def("LS_Carousel", 50, 50, 26, function(K)
@@ -474,7 +474,7 @@ def("LS_Pool", 120, 90, 20, function(K)
 	for _, x in { -38, -6 } do
 		win(K, "f", x, 5.6, 12, 3.4, -42, { layer = "trim", col = C.glass, cols = 3, frame = C.teal })
 	end
-	K:sign("CITY LIDO", -22, 15, -43.4, 26, 4, "f", { ink = "#ffffff", board = "#2e9f98" })
+	K:sign("CITY POOL", -22, 15, -43.4, 26, 4, "f", { ink = "#ffffff", board = "#2e9f98" })
 	-- loungers and parasols
 	for i = 0, 6 do
 		local x = -46 + i * 10.4
@@ -753,7 +753,7 @@ def("LS_Amphi", 160, 120, 24, function(K)
 	for i = 0, 8 do
 		K:color(if i % 2 == 0 then "#ddd0b6" else "#cdbfa4"):box(0, 0.4, -57.4 + i * 1.3, 16, 1.86 * (i + 1), 1.3)
 	end
-	K:sign("SUNSET BOWL", 0, 14.6, -58.6, 30, 5, "f", { ink = "#ffe08a", board = "#24395e", glow = true })
+	K:sign("OUTDOOR STAGE", 0, 14.6, -58.6, 30, 5, "f", { ink = "#ffe08a", board = "#24395e", glow = true })
 	K:color("#24395e"):box(0, 12.1, -57.9, 30, 5, 0.8, { bottom = true })
 end, { "#f3f1ea", "#2e9f98", "#ee8833", "#2f73bd" })
 
@@ -857,7 +857,7 @@ def("LS_Skate", 90, 70, 12, function(K)
 	fence(K, V(-44.4, 0.4, -34), V(-4, 0.4, -34), 5, 13.4, C.dark, 2, 0.6)
 	K:color(C.dark):box(-3.6, 0.4, -34, 1, 13, 1)
 	K:box(9.6, 0.4, -34, 1, 13, 1)
-	K:sign("CONCRETE WAVE", 3, 11.4, -34.6, 15, 2.6, "f", { ink = "#ffffff", board = "#d5453a" })
+	K:sign("SKATE PARK", 3, 11.4, -34.6, 15, 2.6, "f", { ink = "#ffffff", board = "#d5453a" })
 end)
 
 -- Flat star-shaped patch from an outline of { x, z } listed clockwise seen from above (x right, z towards the viewer), fanned from its centre.
@@ -1057,7 +1057,7 @@ def("LS_Cemetery", 160, 120, 34, function(K)
 	K:color(C.dark)
 	beam(K, V(-7.6, 11, -58), V(0, 13.6, -58), 0.5, 0.6)
 	beam(K, V(7.6, 11, -58), V(0, 13.6, -58), 0.5, 0.6)
-	K:sign("QUIET HILL", 0, 10.4, -58.4, 14, 2, "f", { ink = "#f5f0e4", board = "#33383d" })
+	K:sign("CEMETERY", 0, 10.4, -58.4, 14, 2, "f", { ink = "#f5f0e4", board = "#33383d" })
 	-- chapel
 	local w = "#d9cfba"
 	K:layer("paint"):color("#ffffff"):box(0, 0.4, 44, 22, 12, 24)
@@ -1285,7 +1285,7 @@ def("LS_Observatory", 90, 90, 60, function(K)
 		K:color(C.white):cyl(s * 8.4, 2.2, -32, 0.9, 9.4, 8, { noTop = true })
 	end
 	door(K, "f", 0, 2.2, -29.6, C.glass, C.white, 8, 8)
-	K:sign("STARLIGHT OBSERVATORY", 0, 12.8, -33.6, 19, 1.9, "f", { ink = "#ffe08a", glow = true })
+	K:sign("OBSERVATORY", 0, 12.8, -33.6, 19, 1.9, "f", { ink = "#ffe08a", glow = true })
 	-- grounds
 	for i, t in { { 37, -34, 18, 6 }, { -37, -34, 20, 6.5 }, { 38, 38, 21, 7 }, { -38, 38, 19, 6.5 } } do
 		tree(K, t[1], 0.4, t[2], t[3], t[4], i + 50)
@@ -1636,7 +1636,7 @@ def("LS_Camp", 90, 90, 24, function(K)
 	end
 	K:color(C.trunk):box(0, 13.6, -41, 21, 1.4, 1.6, { bottom = true })
 	K:color(C.woodL):box(0, 9.2, -41.2, 15.4, 3.8, 0.8, { bottom = true })
-	K:sign("PINE HOLLOW CAMP", 0, 11.1, -41.8, 14.6, 3, "f", { ink = "#4a2f1c" })
+	K:sign("CAMPGROUND", 0, 11.1, -41.8, 14.6, 3, "f", { ink = "#4a2f1c" })
 	fence(K, V(-43, 0.4, -41), V(-9.4, 0.4, -41), 3.4, 11, C.trunk, 2, 0.8)
 	fence(K, V(9.4, 0.4, -41), V(43, 0.4, -41), 3.4, 11, C.trunk, 2, 0.8)
 	K:color(C.woodD):box(9, 0.4, -14, 0.8, 9, 0.8)

@@ -30,6 +30,12 @@ local ORBIT_LOW, ORBIT_HIGH = -0.35, 1.1 -- radians from the resting pitch: a lo
 local BASE_PITCH = math.rad(12)
 local SHAKE_PER_DAMAGE = 1 / 40
 local CAMERA_RENDER = "VeranoVehicleCamera"
+local MOUSE_TURN = 0.005 -- radians per pixel the mouse moves
+local MOUSE_MOST = 250 -- pixels in one frame: more is the mouse being caught, or a hitch
+
+-- What the mouse moved since the last frame. (The CameraDrag action keeps the last movement as its state while the mouse
+-- is locked, which turned the view again every frame: it is only read for touch.)
+local mouseMoved = Vector2.zero
 
 local player = Players.LocalPlayer
 local inputs = ReplicatedStorage:WaitForChild("Inputs")
@@ -410,7 +416,11 @@ local function updateCamera(a: Active, dt: number)
 	-- Player orbit: thumbstick rate, mouse moves, touch drags; swings back behind the car after a while.
 	local stick = actions.orbit:GetState() :: Vector2
 	-- With a panel open the mouse is for the panel, not for the view.
-	local drag = if MouseLock.panelOpen() then Vector2.zero else actions.drag:GetState() :: Vector2
+	local drag = if MouseLock.panelOpen()
+		then Vector2.zero
+		elseif UserInputService.PreferredInput == Enum.PreferredInput.Touch then actions.drag:GetState() :: Vector2
+		else mouseMoved * MOUSE_TURN
+	mouseMoved = Vector2.zero
 	local dYaw = -stick.X * ORBIT_RATE * dt - drag.X
 	local dPitch = stick.Y * ORBIT_RATE * dt * 0.5 + drag.Y
 	if math.abs(dYaw) + math.abs(dPitch) > 1e-4 then
@@ -512,6 +522,7 @@ enter = function(model: Model)
 		dial = 0,
 	}
 	active = a
+	mouseMoved = Vector2.zero
 	onFoot.Enabled = false
 	driving.Enabled = true
 
@@ -593,6 +604,16 @@ function VehicleController:Init()
 			binding.PrimaryModifier = Enum.KeyCode.None
 		end
 	end
+	UserInputService.InputChanged:Connect(function(input: InputObject)
+		if
+			active
+			and input.UserInputType == Enum.UserInputType.MouseMovement
+			and UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+		then
+			local moved = mouseMoved + Vector2.new(input.Delta.X, input.Delta.Y)
+			mouseMoved = if moved.Magnitude > MOUSE_MOST then moved.Unit * MOUSE_MOST else moved
+		end
+	end)
 	driving.Enabled = false
 	onFoot.Enabled = true
 	actions.exit.Pressed:Connect(function()

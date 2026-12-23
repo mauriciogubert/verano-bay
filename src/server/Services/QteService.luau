@@ -1,6 +1,6 @@
 --!strict
 -- Quick-time events, server side. Another service starts one for a player and gets the verdict in a callback:
---   QteService:Begin(player, stages, { part, title, subtitle, difficulty }, function(result) ... end) -> started
+--   QteService:Begin(player, stages, { part, title, subtitle, difficulty, step }, function(result) ... end) -> started
 -- The client builds the same plan from the seed (Logic/Qte), plays it and sends back its timed inputs. This service
 -- replays them: the client's own idea of how it went is never asked for. A result that claims more time than has
 -- passed since the start is refused. One event at a time per player; it ends early when the player is hurt, downed,
@@ -13,6 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config.Qte)
+local Armor = require(ReplicatedStorage.Shared.Logic.Armor)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Qte = require(ReplicatedStorage.Shared.Logic.Qte)
 
@@ -21,7 +22,7 @@ local CLOCK_SLACK = 0.1 -- seconds a client clock may run ahead
 
 -- reason: "done" | "failed" | "late" | "refused" | "cancelled" (dropped out, hurt, moved away ...)
 export type Result = { ok: boolean, misses: number, perfect: boolean, reason: string }
-export type Options = { part: BasePart, title: string, subtitle: string, difficulty: number }
+export type Options = { part: BasePart, title: string, subtitle: string, difficulty: number, jail: boolean?, step: string? }
 type Active = {
 	id: number,
 	player: Player,
@@ -33,6 +34,7 @@ type Active = {
 	startedAt: number,
 	health: number,
 	armor: number,
+	jail: boolean?, -- an inmate may play this one
 	callback: (Result) -> (),
 }
 
@@ -50,13 +52,13 @@ local function body(player: Player): (Humanoid?, BasePart?)
 	return humanoid, root
 end
 
-local function fit(player: Player, humanoid: Humanoid?, root: BasePart?): boolean
+local function fit(player: Player, humanoid: Humanoid?, root: BasePart?, jail: boolean?): boolean
 	return humanoid ~= nil
 		and root ~= nil
 		and humanoid.Health > 0
 		and humanoid.SeatPart == nil
 		and player:GetAttribute("Downed") ~= true
-		and player:GetAttribute("Jailed") ~= true
+		and (jail == true or player:GetAttribute("Jailed") ~= true)
 		and player:GetAttribute("Police") ~= true
 		and player:GetAttribute("Extracting") ~= true
 end
@@ -85,7 +87,7 @@ function QteService:Begin(
 	callback: (Result) -> ()
 ): boolean
 	local humanoid, root = body(player)
-	if active[player] or os.clock() < (readyAt[player] or 0) or not fit(player, humanoid, root) then
+	if active[player] or os.clock() < (readyAt[player] or 0) or not fit(player, humanoid, root, opts.jail) then
 		return false
 	end
 	lastId += 1
@@ -102,7 +104,8 @@ function QteService:Begin(
 		plan = Qte.build(stages, seed, windowMul, opts.difficulty),
 		startedAt = os.clock(),
 		health = (humanoid :: Humanoid).Health,
-		armor = (player:GetAttribute("Armor") :: number?) or 0,
+		armor = Armor.total(player),
+		jail = opts.jail,
 		callback = callback,
 	}
 	Net.fireClient("QteStart", player, {
@@ -111,6 +114,7 @@ function QteService:Begin(
 		stages = stages,
 		windowMul = windowMul,
 		difficulty = opts.difficulty,
+		step = opts.step or opts.part:GetAttribute("Step"), -- how it looks (Config/QteArt)
 		title = opts.title,
 		subtitle = opts.subtitle,
 		part = opts.part,
@@ -171,13 +175,13 @@ local function watch()
 		if
 			humanoid ~= event.humanoid
 			or root ~= event.root
-			or not fit(player, humanoid, root)
+			or not fit(player, humanoid, root, event.jail)
 			or event.part.Parent == nil
 		then
 			stop(event, cancelled(0), true)
 			continue
 		end
-		local armor = (player:GetAttribute("Armor") :: number?) or 0
+		local armor = Armor.total(player)
 		if event.humanoid.Health < event.health - 0.01 or armor < event.armor then
 			stop(event, cancelled(0), true)
 			continue

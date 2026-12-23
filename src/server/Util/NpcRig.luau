@@ -43,8 +43,15 @@ local NpcRig = {}
 
 local template: Model? = nil
 local templateState = "idle" -- "idle" | "building" | "ready" | "failed"
-local stock: { [Model]: { [string]: CFrame } } = setmetatable({}, { __mode = "k" }) :: any
-local saved: { [Model]: Flags } = setmetatable({}, { __mode = "k" }) :: any
+-- Strong keys, cleared when the rig is destroyed: weak ones are collected while only the data model holds the rig.
+local stock: { [Model]: { [string]: CFrame } } = {}
+local saved: { [Model]: Flags } = {}
+local function forgetWith(rig: Model)
+	rig.Destroying:Once(function()
+		stock[rig] = nil
+		saved[rig] = nil
+	end)
+end
 
 -- Template ----------------------------------------------------------------------------------
 
@@ -115,6 +122,7 @@ local function ensureStock(rig: Model): { [string]: CFrame }
 		end
 	end
 	stock[rig] = made
+	forgetWith(rig)
 	return made
 end
 

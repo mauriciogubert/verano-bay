@@ -15,11 +15,12 @@ Cars.List = {
 	"BoxVan", "SWATVan", "VeranoTransitBus", "KaitoRush", "WheelSport", "WheelTruck", "WheelBike",
 	"CorsoCuneo", "VarroStrada", "VarroQuaranta", "AldaneVelo", "ValmontSouverain", "ReinhardtNeun", "HaldenManta", "KaitoRyujin",
 	"KaitoTora", "KaitoHachi", "BrandtFalke", "HaldenStallion", "BrandtRegent", "AshcombeMonarch", "KaitoSora", "VoltraArc", "TaxiCab",
-	"HaldenRidge", "HaldenBaron", "VoltraSlab", "Ambulance", "HaldenBulwark", "Juggernaut", "WheelY", "WheelTen", "WheelStar", "WheelSteel", "WheelDisc",
+	"HaldenRidge", "HaldenBaron", "VoltraSlab", "Ambulance", "HaldenBulwark", "Juggernaut", "WheelY", "WheelTen", "WheelStar", "WheelSteel", "WheelDisc", "WheelMesh",
 }
 -- Cars that also exist as a parked, three-mesh copy with its wheels on (ServerStorage.Kit.PC_<name>).
 Cars.Parked = {
 	"KaitoSora", "BrandtArlo", "KaitoMino", "VoltraArc", "KaitoHachi", "BrandtFalke", "BrandtRegent", "HaldenBrawler", "HaldenStallion",
+	"AldaneVelo", "VarroQuaranta", "CorsoCuneo", "ValmontSouverain", "AshcombeMonarch", "KaitoTora", "VoltraSlab",
 	"HaldenBaron", "HaldenRidge", "HaldenHauler", "BrandtKestrel", "KaitoRyujin", "HaldenManta", "ReinhardtNeun", "VarroStrada", "CorsoVento",
 }
 local make = {}
@@ -114,6 +115,7 @@ end
 
 -- A round lamp or pipe along Z: its face looks to -Z (dir -1) or +Z (dir 1); z = the face, depth = how far it goes back.
 local function lamp(K, x, y, z, r, n, dir, depth, faceCol, sideCol)
+	n = if DT then DT.lamp else n
 	local function p(i, zz)
 		local a = (i - 0.5) / n * math.pi * 2
 		return V(x + math.sin(a) * r, y + math.cos(a) * r, zz)
@@ -148,7 +150,418 @@ end
 --   centre line (last x = 0). The last but one point is the foot of the windows in the cabin.
 -- o.arches: { { z = , y = , r = } }, o.open = { zFrom, zTo }: no top strip there (the cabin), o.cols: colour per strip.
 
+-- Detail: nil = the plain low-poly body. Otherwise the same tables make a curved one: sections are joined by smooth
+-- curves, the creases between strips are rounded, nose, glass and roof are domed.
+--   step = longest edge, q = pieces per half crease, arch = pieces of a wheel arch, wn = wheel sides, lamp = lamp sides
+local DT = nil
+local LEVELS = {
+	{ step = 1.7, q = 1, arch = 7, wn = 18, lamp = 10 },
+	{ step = 0.8, q = 2, arch = 12, wn = 28, lamp = 16 },
+	{ step = 0.6, q = 3, arch = 18, wn = 40, lamp = 24 },
+}
+local ARCH_N = 5
+function Cars.setDetail(level) -- 1 parked and far away, 2 the cars people drive, 3 finer than needed, 0 the old flat look
+	DT = if level and level > 0 then LEVELS[level] else nil
+	ARCH_N = if DT then DT.arch else 5
+end
+local ROUND = 0.3 -- how much of each strip, at both ends, goes into rounding the crease
+
+-- Monotone cubic through (xs, ys): no overshoot, so nothing bulges that the table does not say.
+local function monotone(xs, ys)
+	local n = #xs
+	local d, m = {}, {}
+	for i = 1, n - 1 do
+		d[i] = (ys[i + 1] - ys[i]) / math.max(1e-6, xs[i + 1] - xs[i])
+	end
+	m[1], m[n] = d[1], d[n - 1]
+	for i = 2, n - 1 do
+		if d[i - 1] * d[i] <= 0 then
+			m[i] = 0
+		else
+			local h0, h1 = xs[i] - xs[i - 1], xs[i + 1] - xs[i]
+			local w1, w2 = 2 * h1 + h0, h1 + 2 * h0
+			m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i])
+		end
+	end
+	return function(x)
+		local i = 1
+		while i < n - 1 and x > xs[i + 1] do
+			i += 1
+		end
+		local h = math.max(1e-6, xs[i + 1] - xs[i])
+		local t = math.clamp((x - xs[i]) / h, 0, 1)
+		local a, b = t * t, t * t * t
+		return ys[i] * (2 * b - 3 * a + 1) + m[i] * h * (b - 2 * a + t) + ys[i + 1] * (3 * a - 2 * b) + m[i + 1] * h * (b - a)
+	end
+end
+
+local function smoothSection(o, z)
+	if o.curves == nil then
+		o.curves = {}
+		local zs = {}
+		for i, sec in o.secs do
+			zs[i] = sec[1]
+		end
+		for j = 2, #o.secs[1] do
+			local set = {}
+			for c = 1, 3 do
+				local vals = {}
+				for i, sec in o.secs do
+					vals[i] = sec[j][c] or 0
+				end
+				set[c] = monotone(zs, vals)
+			end
+			o.curves[j - 1] = set
+		end
+	end
+	local out = {}
+	for j, set in o.curves do
+		out[j] = V(set[1](z), set[2](z), z + set[3](z))
+	end
+	return out
+end
+
+-- Cuts triangles until no edge is longer than step. Each edge decides for itself, so neighbours always fit together.
+local function split(out, a, b, c, step, col, depth)
+	local x, y, z = (a - b).Magnitude > step, (b - c).Magnitude > step, (c - a).Magnitude > step
+	local p, q, r = (a + b) / 2, (b + c) / 2, (c + a) / 2
+	if depth <= 0 or not (x or y or z) then
+		out(a, b, c, col)
+		return
+	end
+	depth -= 1
+	if x and y and z then
+		split(out, a, p, r, step, col, depth)
+		split(out, p, b, q, step, col, depth)
+		split(out, r, q, c, step, col, depth)
+		split(out, p, q, r, step, col, depth)
+	elseif x and y then
+		split(out, p, b, q, step, col, depth)
+		split(out, a, p, q, step, col, depth)
+		split(out, a, q, c, step, col, depth)
+	elseif y and z then
+		split(out, q, c, r, step, col, depth)
+		split(out, b, q, r, step, col, depth)
+		split(out, b, r, a, step, col, depth)
+	elseif z and x then
+		split(out, r, a, p, step, col, depth)
+		split(out, c, r, p, step, col, depth)
+		split(out, c, p, b, step, col, depth)
+	elseif x then
+		split(out, a, p, c, step, col, depth)
+		split(out, p, b, c, step, col, depth)
+	elseif y then
+		split(out, b, q, a, step, col, depth)
+		split(out, q, c, a, step, col, depth)
+	else
+		split(out, c, r, b, step, col, depth)
+		split(out, r, a, b, step, col, depth)
+	end
+end
+
+-- From here on everything K draws is cut fine and moved by bend(p). Returns a function that ends it.
+local function bending(K, bend)
+	local before = K.tri
+	K.raw, K.bend = before, bend
+	K.tri = function(self, a, b, c, col)
+		split(function(p, q, r, colour)
+			before(self, bend(p), bend(q), bend(r), colour)
+		end, a, b, c, DT.step, col, 6)
+		return self
+	end
+	return function()
+		K.tri = before
+		K.raw, K.bend = nil, nil
+	end
+end
+
+-- Panels with real openings --------------------------------------------------------------------------------------------
+-- A grid G covers a surface with cells. G.count = { i, k }; G.cell(i, k) -> four corners (a0b0, a1b0, a1b1, a0b1) or nil;
+-- G.poly(i, k) -> the same corners in the plane the openings are drawn in; G.style(i, k) -> colour, layer;
+-- G.flip = true when (a, b) runs clockwise seen from outside; G.mirror = also draw the other side of the car.
+-- An opening: { poly = convex { {a, b}, ... }, depth, lip, wall, floor, floorLayer, taper, dir, open = { [edge] = true } }.
+
+local function turn(a, b, p)
+	return (b[1] - a[1]) * (p[2] - a[2]) - (b[2] - a[2]) * (p[1] - a[1])
+end
+
+local function halve(poly, a, b, sign)
+	local out = {}
+	for i, p in poly do
+		local q = poly[i % #poly + 1]
+		local dp, dq = turn(a, b, p) * sign, turn(a, b, q) * sign
+		if dp >= 0 then
+			table.insert(out, p)
+		end
+		if (dp > 1e-9 and dq < -1e-9) or (dp < -1e-9 and dq > 1e-9) then
+			local t = dp / (dp - dq)
+			table.insert(out, { p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t })
+		end
+	end
+	return out
+end
+
+local function area(poly)
+	local sum = 0
+	for i, p in poly do
+		local q = poly[i % #poly + 1]
+		sum += p[1] * q[2] - q[1] * p[2]
+	end
+	return sum / 2
+end
+
+local function ccw(poly)
+	if area(poly) >= 0 then
+		return poly
+	end
+	local out = {}
+	for i = #poly, 1, -1 do
+		table.insert(out, poly[i])
+	end
+	return out
+end
+
+local function apart(p, q)
+	local function range(poly, axis)
+		local lo, hi = math.huge, -math.huge
+		for _, v in poly do
+			lo, hi = math.min(lo, v[axis]), math.max(hi, v[axis])
+		end
+		return lo, hi
+	end
+	for axis = 1, 2 do
+		local a, b = range(p, axis)
+		local c, d = range(q, axis)
+		if b <= c + 1e-6 or d <= a + 1e-6 then
+			return true
+		end
+	end
+	return false
+end
+
+-- cell minus the openings, as convex pieces.
+local function carve(cell, holes)
+	local pieces = { cell }
+	for _, h in holes do
+		local nxt = {}
+		for _, piece in pieces do
+			if apart(piece, h.poly) then
+				table.insert(nxt, piece)
+				continue
+			end
+			local rest = piece
+			local kept = {}
+			for i, a in h.poly do
+				local b = h.poly[i % #h.poly + 1]
+				local out = halve(rest, a, b, -1)
+				if #out >= 3 and math.abs(area(out)) > 1e-6 then
+					table.insert(kept, out)
+				end
+				rest = halve(rest, a, b, 1)
+				if #rest < 3 or math.abs(area(rest)) < 1e-7 then
+					break
+				end
+			end
+			for _, k in kept do
+				table.insert(nxt, k)
+			end
+		end
+		pieces = nxt
+	end
+	return pieces
+end
+
+-- Where point p of cell (i, k) lies in space: bilinear between the corners, so neighbours always meet.
+local function spot(quadPts, corners, p)
+	local A, B, C, D = quadPts[1], quadPts[2], quadPts[3], quadPts[4]
+	local fb = math.clamp((p[2] - A[2]) / math.max(1e-6, D[2] - A[2]), 0, 1)
+	local x0, x1 = A[1] + (D[1] - A[1]) * fb, B[1] + (C[1] - B[1]) * fb
+	local fa = if math.abs(x1 - x0) < 1e-6 then 0 else math.clamp((p[1] - x0) / (x1 - x0), 0, 1)
+	return corners[1]:Lerp(corners[4], fb):Lerp(corners[2]:Lerp(corners[3], fb), fa)
+end
+
+local function rawTri(K, a, b, c, col, mirror)
+	if (b - a):Cross(c - a).Magnitude > 2e-5 then
+		local pen = K.raw or K.tri
+		pen(K, a, b, c, col)
+		if mirror then
+			pen(K, mir(a), mir(c), mir(b), col)
+		end
+	end
+end
+
+local function rawPoly(K, pts, col, flip, mirror)
+	for i = 2, #pts - 1 do
+		if flip then
+			rawTri(K, pts[1], pts[i + 1], pts[i], col, mirror)
+		else
+			rawTri(K, pts[1], pts[i], pts[i + 1], col, mirror)
+		end
+	end
+end
+
+local function drawGrid(K, G, holes)
+	for i = 1, G.count[1] do
+		for k = 1, G.count[2] do
+			local corners = G.cell(i, k)
+			if corners == nil then
+				continue
+			end
+			local col, layer = G.style(i, k)
+			K:layer(layer or "paint")
+			local cell = G.poly(i, k)
+			local near = {}
+			if cell[4][2] - cell[1][2] > 1e-4 then
+				for _, h in holes do
+					if not apart(cell, h.poly) then
+						table.insert(near, h)
+					end
+				end
+			end
+			if #near == 0 then
+				local a, b, c, d = corners[1], corners[2], corners[3], corners[4]
+				local n = (c - a):Cross(d - b)
+				if ((a + c) / 2 - (b + d) / 2):Dot(n) * (if G.flip then -1 else 1) >= 0 then
+					rawPoly(K, { a, b, c, d }, col, G.flip, G.mirror)
+				else
+					rawPoly(K, { b, c, d, a }, col, G.flip, G.mirror)
+				end
+			else
+				for _, piece in carve(cell, near) do
+					local pts = {}
+					for j, p in piece do
+						pts[j] = spot(cell, corners, p)
+					end
+					rawPoly(K, pts, col, G.flip, G.mirror)
+				end
+			end
+		end
+	end
+end
+
+-- The walls and the back of an opening.
+local function drawHole(K, G, h)
+	local bits, sum, count, nrm = {}, Vector3.zero, 0, Vector3.zero
+	for i = 1, G.count[1] do
+		for k = 1, G.count[2] do
+			local cell = G.poly(i, k)
+			if cell[4][2] - cell[1][2] <= 1e-4 or apart(cell, h.poly) then
+				continue
+			end
+			local corners = G.cell(i, k)
+			if corners == nil then
+				continue
+			end
+			local inside = h.poly
+			for e, a in cell do
+				inside = halve(inside, a, cell[e % 4 + 1], if area(cell) > 0 then 1 else -1)
+				if #inside < 3 then
+					break
+				end
+			end
+			if #inside < 3 or math.abs(area(inside)) < 1e-7 then
+				continue
+			end
+			local pts = {}
+			for j, p in inside do
+				pts[j] = spot(cell, corners, p)
+				sum += pts[j]
+				count += 1
+			end
+			nrm += (corners[3] - corners[1]):Cross(corners[4] - corners[2]) * (if G.flip then -1 else 1)
+			table.insert(bits, { inside, pts })
+		end
+	end
+	if count == 0 then
+		return
+	end
+	local centre = sum / count
+	local depth, taper = h.depth or 0.3, h.taper or 0.06
+	local dir = h.dir or -nrm.Unit
+	local lip = math.min(h.lip or 0.06, depth)
+	local function sink(p, d)
+		local q = p + dir * d
+		return q:Lerp(centre + dir * d, taper * d / depth)
+	end
+	local wall = h.wall or DARK
+	for e, a in h.poly do
+		if h.open and h.open[e] then
+			continue
+		end
+		local b = h.poly[e % #h.poly + 1]
+		local len = math.sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+		for _, bit in bits do
+			local on = {}
+			for j, p in bit[1] do
+				local d = turn(a, b, p) / math.max(1e-6, len)
+				local t = ((p[1] - a[1]) * (b[1] - a[1]) + (p[2] - a[2]) * (b[2] - a[2])) / math.max(1e-9, len * len)
+				if math.abs(d) < 1e-5 and t > -1e-4 and t < 1.0001 then
+					table.insert(on, { t, bit[2][j] })
+				end
+			end
+			if #on >= 2 then
+				table.sort(on, function(x, y)
+					return x[1] < y[1]
+				end)
+				local p, q = on[1][2], on[#on][2]
+				local function band(d0, d1, col, layer)
+					local A, B, C, D = sink(p, d0), sink(q, d0), sink(q, d1), sink(p, d1)
+					local n = (C - A):Cross(D - B)
+					K:layer(layer)
+					rawPoly(K, { A, B, C, D }, col, n:Dot(centre + dir * depth / 2 - (A + C) / 2) < 0, G.mirror)
+				end
+				if lip > 0 then
+					band(0, lip, h.lipCol or g(0.8), h.lipLayer or "paint")
+				end
+				if depth > lip then
+					band(lip, depth, wall, "trim")
+				end
+			end
+		end
+	end
+	if h.floor ~= false then
+		K:layer(h.floorLayer or "trim")
+		for _, bit in bits do
+			local pts = {}
+			for j, p in bit[2] do
+				pts[j] = sink(p, depth)
+			end
+			local n = (pts[2] - pts[1]):Cross(pts[3] - pts[1])
+			rawPoly(K, pts, h.floor or BLACK, n:Dot(dir) > 0, G.mirror)
+		end
+	end
+end
+
+-- Rounds the corners of a convex outline: r = share of each edge given to the curve (up to 0.5).
+local function soft(poly, r, n)
+	if not DT then
+		return poly
+	end
+	r, n = r or 0.25, n or DT.q + 1
+	local out = {}
+	for i, p in poly do
+		local a, b = poly[(i - 2) % #poly + 1], poly[i % #poly + 1]
+		local p0 = { p[1] + (a[1] - p[1]) * r, p[2] + (a[2] - p[2]) * r }
+		local p1 = { p[1] + (b[1] - p[1]) * r, p[2] + (b[2] - p[2]) * r }
+		for k = 0, n do
+			local t = k / n
+			local u = 1 - t
+			table.insert(out, { u * u * p0[1] + 2 * u * t * p[1] + t * t * p1[1], u * u * p0[2] + 2 * u * t * p[2] + t * t * p1[2] })
+		end
+	end
+	return out
+end
+
+-- Openings are asked for while a car is drawn, after its shell. So a car is drawn twice: once to collect them.
+local CUTS = nil
+local function cutsOf(where)
+	return if CUTS and not CUTS.collecting then CUTS[where] else {}
+end
+
 local function sectionAt(o, z)
+	if DT then
+		return smoothSection(o, z)
+	end
 	local secs = o.secs
 	local i = 1
 	while i < #secs - 1 and z > secs[i + 1][1] do
@@ -164,7 +577,6 @@ local function sectionAt(o, z)
 	return out
 end
 
-local ARCH_N = 5
 local function archPath(a)
 	local pts = {}
 	for i = 0, ARCH_N do
@@ -199,9 +611,96 @@ local function clip(pts, y)
 	return pts
 end
 
+-- Point u (0 .. #pts - 1) of a section whose creases are rounded.
+local function curveAt(pts, u)
+	local last = #pts - 1
+	local function flat(v)
+		local j = math.clamp(math.floor(v), 0, last - 1)
+		return pts[j + 1]:Lerp(pts[j + 2], v - j)
+	end
+	local k = math.floor(u + 0.5)
+	local d = u - k
+	if k >= 1 and k <= last and math.abs(d) < ROUND then
+		local a = flat(k - ROUND)
+		local c = if k == last then mir(a) else flat(k + ROUND)
+		local t = (d + ROUND) / (2 * ROUND)
+		return a:Lerp(pts[k + 1], t):Lerp(pts[k + 1]:Lerp(c, t), t)
+	end
+	return flat(u)
+end
+
+-- Where the fine mesh has its lines across the section, and the strip each piece belongs to.
+local function gridU(count)
+	local us, strip = {}, {}
+	for j = 0, count - 2 do
+		local list = {}
+		if j > 0 then
+			for i = 0, DT.q do
+				table.insert(list, j + ROUND * i / DT.q)
+			end
+		else
+			list = { 0 }
+		end
+		for i = 0, DT.q - 1 do
+			table.insert(list, j + 1 - ROUND + ROUND * i / DT.q)
+		end
+		for _, u in list do
+			table.insert(us, u)
+			table.insert(strip, j + 1)
+		end
+	end
+	table.insert(us, count - 1)
+	return us, strip
+end
+
+local function gridZ(o)
+	if o.gridZ then
+		return o.gridZ
+	end
+	local must = {}
+	for _, sec in o.secs do
+		table.insert(must, sec[1])
+	end
+	for _, a in o.arches do
+		for _, p in archPath(a) do
+			table.insert(must, p[1])
+		end
+	end
+	for _, z in o.open or {} do
+		table.insert(must, z)
+	end
+	for _, z in o.cuts or {} do
+		table.insert(must, z)
+	end
+	table.sort(must)
+	local zs = { must[1] }
+	for _, z in must do
+		local from = zs[#zs]
+		if z - from > 0.02 then
+			local n = math.max(1, math.ceil((z - from) / DT.step - 0.1))
+			for i = 1, n do
+				table.insert(zs, from + (z - from) * i / n)
+			end
+		end
+	end
+	zs[#zs] = must[#must]
+	o.gridZ = zs
+	return zs
+end
+
+local function profile(o, z)
+	local pts = sectionAt(o, z)
+	local us, strip = gridU(#pts)
+	local out = {}
+	for i, u in us do
+		out[i] = curveAt(pts, u)
+	end
+	return out, strip
+end
+
 -- Half-width of the shell at height y.
 local function shellX(o, z, y)
-	local pts = sectionAt(o, z)
+	local pts = if DT then profile(o, z) else sectionAt(o, z)
 	if y <= pts[1].Y then
 		return pts[1].X
 	end
@@ -214,7 +713,131 @@ local function shellX(o, z, y)
 	return pts[#pts - 1].X
 end
 
+local FINE = { g(0.86), g(0.94), g(1), g(1), g(1) }
+
+local function shellGrid(K, o)
+	if o.grid then
+		return o.grid
+	end
+	local cols = o.cols or FINE
+	local zs = gridZ(o)
+	local us, strip = gridU(6)
+	local rows = {}
+	local function row(i)
+		if rows[i] == nil then
+			local za, zb = zs[i], zs[i + 1]
+			local mid = (za + zb) / 2
+			local A, B = profile(o, za), profile(o, zb)
+			for _, a in o.arches do
+				if math.abs(mid - a.z) < a.r then
+					clip(A, archY(a, za))
+					clip(B, archY(a, zb))
+				end
+			end
+			if K.bend then
+				for k = 1, #A do
+					A[k], B[k] = K.bend(A[k]), K.bend(B[k])
+				end
+			end
+			rows[i] = { A, B, mid }
+		end
+		return rows[i]
+	end
+	o.grid = {
+		count = { #zs - 1, #us - 1 },
+		cell = function(i, k)
+			local r = row(i)
+			if o.open and strip[k] == 5 and r[3] > o.open[1] and r[3] < o.open[2] then
+				return nil
+			end
+			return { r[1][k], r[2][k], r[2][k + 1], r[1][k + 1] }
+		end,
+		poly = function(i, k)
+			return { { zs[i], us[k] }, { zs[i + 1], us[k] }, { zs[i + 1], us[k + 1] }, { zs[i], us[k + 1] } }
+		end,
+		style = function(i, k)
+			if o.special then
+				local c, l = o.special(strip[k], row(i)[3])
+				if c then
+					return c, l or "trim"
+				end
+			end
+			return cols[strip[k]], "paint"
+		end,
+		flip = true,
+		mirror = true,
+	}
+	return o.grid
+end
+
+local function capGrid(K, o, dir, cols, skip)
+	local field = if dir < 0 then "noseGrid" else "tailGrid"
+	if o[field] then
+		return o[field]
+	end
+	cols = cols or FINE
+	local fine, strip = profile(o, if dir < 0 then o.secs[1][1] else o.secs[#o.secs][1])
+	local wide = 0
+	for _, p in fine do
+		wide = math.max(wide, p.X)
+	end
+	local n = math.ceil(wide / (DT.step * 0.7)) * 2
+	local function at(i, k)
+		local p = fine[k]
+		return V(p.X * (2 * (i - 1) / n - 1), p.Y, p.Z)
+	end
+	o[field] = {
+		count = { n, #fine - 1 },
+		cell = function(i, k)
+			if skip and skip[strip[k]] then
+				return nil
+			end
+			local c = { at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1) }
+			if K.bend then
+				for j, p in c do
+					c[j] = K.bend(p)
+				end
+			end
+			return c
+		end,
+		poly = function(i, k)
+			local a, b, c, d = at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1)
+			return { { a.X, a.Y }, { b.X, b.Y }, { c.X, c.Y }, { d.X, d.Y } }
+		end,
+		style = function(_, k)
+			return cols[strip[k]], "paint"
+		end,
+		flip = dir < 0,
+	}
+	return o[field]
+end
+
+local function fineShell(K, o)
+	drawGrid(K, shellGrid(K, o), cutsOf("shell"))
+	if o.under == false then
+		return
+	end
+	local zs = gridZ(o)
+	K:layer("trim")
+	for i = 1, #zs - 1 do
+		local za, zb = zs[i], zs[i + 1]
+		local inWell = false
+		for _, a in o.arches do
+			inWell = inWell or math.abs((za + zb) / 2 - a.z) < a.r
+		end
+		local a, b = sectionAt(o, za)[1], sectionAt(o, zb)[1]
+		local ra, rb = V(if inWell then o.wellX else a.X, a.Y, a.Z), V(if inWell then o.wellX else b.X, b.Y, b.Z)
+		if K.bend then
+			ra, rb = K.bend(ra), K.bend(rb)
+		end
+		rawPoly(K, { ra, rb, mir(rb), mir(ra) }, BLACK, false, false)
+	end
+end
+
 local function shell(K, o)
+	if DT then
+		return fineShell(K, o)
+	end
 	local cols = o.cols or { LOW, SIDE, SHOULDER, TOP, TOP }
 	local zs, seen = {}, {}
 	local function add(z)
@@ -313,6 +936,10 @@ local function cap(K, o, dir, skip, cols)
 	K:layer("paint")
 	local secs = o.secs
 	local pts = sectionAt(o, if dir < 0 then secs[1][1] else secs[#secs][1])
+	if DT then
+		drawGrid(K, capGrid(K, o, dir, cols, skip), cutsOf(if dir < 0 then "nose" else "tail"))
+		return pts
+	end
 	cols = cols or { LOW, SIDE, SHOULDER, SHOULDER, SHOULDER }
 	for j = 1, #pts - 1 do
 		if skip and skip[j] then
@@ -507,7 +1134,238 @@ end
 -- The cabin above the belt. o.base = z of each window post at the foot (points are taken from the shell), o.top = the same
 -- posts at the roof { x, y, z }. o.posts[i] = { front, back } frame widths of side window i.
 -- o.front / o.back = { bottom, side, top } frame widths of the windscreen and rear window (back = false: none).
+-- The greenhouse with detail: smooth surfaces with the windows cut out of them.
+--   base[i], top[i]: foot and roof end of pillar i, front to back (like cabin). t = 0 .. #base - 1 runs along the pillars.
+--   side: list of window outlines { {t, v}, ... }, v = 0 foot .. 1 roof. front, rear: outlines { {x, v}, ... }, x = -1 .. 1.
+--   bow, bowTop: how far the middle of the windscreen stands forward at its foot and at the roof; rearBow, rearTop.
+--   crown: height of the roof's middle; bulge: how much the sides belly out; sideStyle, roofStyle, frontStyle, rearStyle:
+--   function(a, b) -> colour, layer; trimWidth: rubber around the glass.
+local glasshouse
+local function greenhouse(K, s, o)
+	local n = #o.base
+	local bx, by, bz, tx, ty, tz, ts = {}, {}, {}, {}, {}, {}, {}
+	local base, top = {}, {}
+	for i, z in o.base do
+		if type(z) == "table" then
+			base[i] = V(z[1], z[2], z[3])
+		else
+			local pts = sectionAt(s, z)
+			base[i] = pts[#pts - 1] + V(0.03, -0.06, 0)
+		end
+		top[i] = V(o.top[i][1], o.top[i][2], o.top[i][3])
+		ts[i] = i - 1
+		bx[i], by[i], bz[i] = base[i].X, base[i].Y, base[i].Z
+		tx[i], ty[i], tz[i] = top[i].X, top[i].Y, top[i].Z
+	end
+	local BX, BY, BZ, TX, TY, TZ = monotone(ts, bx), monotone(ts, by), monotone(ts, bz), monotone(ts, tx), monotone(ts, ty), monotone(ts, tz)
+	local crown, bulge = o.crown or 0.24, o.bulge or 0.1
+	local bow, bowTop, rearBow, rearTop = o.bow or 0.55, o.bowTop or 0.35, o.rearBow or 0.35, o.rearTop or 0.25
+	local last = n - 1
+	local function lerp(a, b, t)
+		return a + (b - a) * t
+	end
+	local function dome(x)
+		return crown * (1 - math.abs(x) ^ 2.6)
+	end
+	-- The foot of the side follows the shell closely, wherever the shell is.
+	local function side(t, v)
+		local fx, fy, fz = BX(t), BY(t), BZ(t)
+		return V(lerp(fx, TX(t), v) + bulge * 4 * v * (1 - v), lerp(fy, TY(t), v), lerp(fz, TZ(t), v))
+	end
+	local function pane(t, dir, b0, b1)
+		return function(x, v)
+			local w = lerp(BX(t), TX(t), v) + bulge * 4 * v * (1 - v)
+			local k = 1 - x * x
+			return V(x * w, lerp(BY(t), TY(t), v) + dome(x) * v ^ 1.5, lerp(BZ(t), TZ(t), v) + dir * lerp(b0, b1, v) * k + dir * 0.1 * 4 * v * (1 - v) * k)
+		end
+	end
+	local front, rear = pane(0, -1, bow, bowTop), pane(last, 1, rearBow, rearTop)
+	local function roof(t, x)
+		local a, b = 1 - t / last, t / last
+		return V(x * TX(t), TY(t) + dome(x), TZ(t) + (1 - x * x) * (rearTop * b * b - bowTop * a * a))
+	end
+	local step = DT.step
+	local function lines(a, b, len)
+		local c = math.max(2, math.ceil(len / step))
+		local out = {}
+		for i = 0, c do
+			out[i + 1] = a + (b - a) * i / c
+		end
+		return out
+	end
+	local along = {}
+	for i = 1, n - 1 do
+		local part = lines(i - 1, i, math.max((base[i + 1] - base[i]).Magnitude, (top[i + 1] - top[i]).Magnitude))
+		for j, t in part do
+			if j > 1 or i == 1 then
+				table.insert(along, t)
+			end
+		end
+	end
+	local tall = 0
+	for i = 1, n do
+		tall = math.max(tall, (top[i] - base[i]).Magnitude)
+	end
+	local across = lines(-1, 1, base[1].X * 2)
+	local up = lines(0, 1, tall)
+	local function grid(P, as, bs, style, flip, mirrored, inner)
+		local cache = {}
+		local function at(i, k)
+			local key = i * 1000 + k
+			if cache[key] == nil then
+				local p = P(as[i], bs[k])
+				if inner then
+					local a0, a1 = as[math.max(1, i - 1)], as[math.min(#as, i + 1)]
+					local b0, b1 = bs[math.max(1, k - 1)], bs[math.min(#bs, k + 1)]
+					local nn = (P(a1, bs[k]) - P(a0, bs[k])):Cross(P(as[i], b1) - P(as[i], b0))
+					if nn.Magnitude > 1e-6 then
+						p -= nn.Unit * (if flip then -0.07 else 0.07)
+					end
+				end
+				cache[key] = if K.bend then K.bend(p) else p
+			end
+			return cache[key]
+		end
+		return {
+			count = { #as - 1, #bs - 1 },
+			cell = function(i, k)
+				return { at(i, k), at(i + 1, k), at(i + 1, k + 1), at(i, k + 1) }
+			end,
+			poly = function(i, k)
+				return { { as[i], bs[k] }, { as[i + 1], bs[k] }, { as[i + 1], bs[k + 1] }, { as[i], bs[k + 1] } }
+			end,
+			style = function(i, k)
+				if inner then
+					return CABIN2, "trim"
+				end
+				if style then
+					local c, l = style((as[i] + as[i + 1]) / 2, (bs[k] + bs[k + 1]) / 2)
+					if c then
+						return c, l or "trim"
+					end
+				end
+				return o.col or g(1), "paint"
+			end,
+			flip = if inner then not flip else flip,
+			mirror = mirrored,
+		}
+	end
+	local function glazed(P, as, bs, polys, style, flip, mirrored)
+		local G = grid(P, as, bs, style, flip, mirrored, false)
+		local holes = {}
+		for _, poly in polys or {} do
+			local h = { depth = o.set or 0.05, lip = 0, taper = 0, wall = BLACK, floor = K.pane or NAVY, floorLayer = "glass" }
+			for key, val in poly do
+				if type(key) == "string" then
+					h[key] = val
+				end
+			end
+			local pts = {}
+			for i, p in ipairs(poly) do
+				pts[i] = p
+			end
+			h.poly = ccw(pts)
+			table.insert(holes, h)
+		end
+		drawGrid(K, G, holes)
+		for _, h in holes do
+			drawHole(K, G, h)
+		end
+		if not o.opaque then
+			drawGrid(K, grid(P, as, bs, style, flip, mirrored, true), holes)
+		end
+		return G
+	end
+	local out = { side = side, front = front, rear = rear, roof = roof, sidePolys = o.side }
+	out.sideGrid = glazed(side, along, up, o.side, o.sideStyle, true, true)
+	out.frontGrid = glazed(front, across, up, { o.front or soft({ { -0.93, 0.03 }, { 0.93, 0.03 }, { 0.9, 0.94 }, { -0.9, 0.94 } }, 0.08) }, o.frontStyle, true, false)
+	if o.rear ~= false then
+		out.rearGrid = glazed(rear, across, up, if o.rear and #o.rear == 0 then {} else { o.rear or soft({ { -0.88, 0.08 }, { 0.88, 0.08 }, { 0.86, 0.92 }, { -0.86, 0.92 } }, 0.1) }, o.rearStyle, false, false)
+	end
+	out.roofGrid = glazed(roof, along, across, o.roofGlass, o.roofStyle, false, false)
+	-- Tub.
+	K.floorY = o.floor
+	if o.floor and not o.opaque then
+		K:layer("trim")
+		local fy, fx = o.floor, o.floorX
+		local z0, z1 = base[1].Z + (o.toe or 0.4), o.tubEnd or base[n].Z - (o.heel or 0.4)
+		local low = {}
+		for i, p in base do
+			low[i] = V(fx, fy, math.clamp(p.Z, z0, z1))
+		end
+		for i = 1, n - 1 do
+			q2(K, base[i + 1], base[i], low[i], low[i + 1], CABIN)
+		end
+		q1(K, base[1], mir(base[1]), mir(low[1]), low[1], CABIN)
+		q1(K, mir(base[n]), base[n], low[n], mir(low[n]), CABIN)
+		q1(K, low[n], low[1], mir(low[1]), mir(low[n]), CABIN2)
+	end
+	glasshouse = out
+	return base, top
+end
+
+local cabinFlat
 local function cabin(K, s, o)
+	if DT and o.side then
+		return greenhouse(K, s, o)
+	end
+	if not DT then
+		return cabinFlat(K, s, o)
+	end
+	local base, top = {}, {}
+	for i, z in o.base do
+		if type(z) == "table" then
+			base[i] = V(z[1], z[2], z[3])
+		else
+			local pts = sectionAt(s, z)
+			base[i] = pts[#pts - 1]
+		end
+		top[i] = V(o.top[i][1], o.top[i][2], o.top[i][3])
+	end
+	local n = #top
+	local zs, ys, xs = {}, {}, {}
+	for i, p in top do
+		zs[i], ys[i], xs[i] = p.Z, p.Y, p.X
+	end
+	local arc = monotone(zs, ys)
+	local function flatY(z)
+		for i = 1, n - 1 do
+			if z <= zs[i + 1] then
+				return ys[i] + (ys[i + 1] - ys[i]) * math.clamp((z - zs[i]) / math.max(1e-4, zs[i + 1] - zs[i]), 0, 1)
+			end
+		end
+		return ys[n]
+	end
+	local front, back, rise = o.bow or 0.38, o.bowBack or 0.22, o.dome or 0.16
+	local done = bending(K, function(p)
+		local z, y = p.Z, p.Y
+		local yt = flatY(z)
+		local low = base[1].Y + (base[n].Y - base[1].Y) * math.clamp((z - base[1].Z) / (base[n].Z - base[1].Z), 0, 1)
+		local v = math.clamp((y - low) / math.max(0.1, yt - low), 0, 1.25)
+		local u = math.min(v, 1)
+		-- Sides bow out a little; the roof line runs in one curve; the roof is domed.
+		local x = p.X * (1 + 0.045 * 4 * u * (1 - u))
+		local half = top[1].X
+		y += u * (arc(z) - yt)
+		if y > yt - 0.3 and v > 0.9 then
+			y += rise * math.max(0, 1 - (p.X / half) ^ 2) * math.clamp((v - 0.9) / 0.1, 0, 1)
+		end
+		if p.Y > low - 0.4 then
+			local fz, fx = base[1].Z + (top[1].Z - base[1].Z) * u, base[1].X + (top[1].X - base[1].X) * u
+			local bz, bx = base[n].Z + (top[n].Z - base[n].Z) * u, base[n].X + (top[n].X - base[n].X) * u
+			local kf = math.clamp(1 - (z - fz) / 1.4, 0, 1)
+			local kb = math.clamp(1 - (bz - z) / 1.4, 0, 1)
+			z -= front * kf * kf * math.max(0, 1 - (p.X / fx) ^ 2)
+			z += back * kb * kb * math.max(0, 1 - (p.X / bx) ^ 2)
+		end
+		return V(x, y, z)
+	end)
+	local a, b = cabinFlat(K, s, o)
+	done()
+	return a, b
+end
+
+function cabinFlat(K, s, o)
 	local base, top = {}, {}
 	for i, z in o.base do
 		if type(z) == "table" then
@@ -630,7 +1488,7 @@ local function chin(K, xb, xf, zf, zb, y0, y1, lean, col, top)
 	end
 	local a, b = ring(y0, zf, -0.12)
 	local A, B = ring(y1, zf + dir * (lean or 0.12), 0)
-	col, top = col or DARK, top or GREY
+	col, top = col or DARK, top or (if DT then DARK else GREY)
 	if dir < 0 then
 		q2(K, a, b, B, A, col)
 		q1(K, b, mir(b), mir(B), B, col)
@@ -657,78 +1515,44 @@ local function words(K, o, text, j, z, w, h, opts)
 	end)
 end
 
-local function mirror(K, x, y, z, layer, col)
+-- A rounded shell with a flat face: tip at -Z, face at +Z (dir 1) or the other way round. Drawn on both sides of the car.
+local function pod(K, x, y, z, rx, ry, len, layer, col, faceLayer, faceCol, dir)
+	dir = dir or 1
+	local n, m = math.max(8, math.floor(DT.lamp * 0.8)), DT.q + 2
+	local function at(i, j)
+		local t = i / m
+		local r = math.max(0.04, math.sqrt(1 - (1 - t) ^ 2.4))
+		local a = j / n * math.pi * 2
+		return V(x + math.cos(a) * rx * r, y + math.sin(a) * ry * r, z + dir * (t - 1) * len)
+	end
 	K:layer(layer or "paint")
-	hexa(K, { x - 0.1, x + 0.42, z - 0.12, z + 0.12, y }, { x - 0.1, x + 0.48, z - 0.05, z + 0.14, y + 0.36 }, col or SIDE, { both = true, top = if layer then nil else TOP })
+	for i = 0, m - 1 do
+		for j = 0, n - 1 do
+			local a, b, c, d = at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)
+			if dir < 0 then
+				a, b, c, d = a, d, c, b
+			end
+			q2(K, a, b, c, d, col or g(1))
+		end
+	end
+	K:layer(faceLayer or "trim")
+	local mid = V(x, y, z - dir * 0.03)
+	for j = 0, n - 1 do
+		local a, b = at(m, j), at(m, j + 1)
+		if dir < 0 then
+			a, b = b, a
+		end
+		t2(K, mid, b, a, faceCol or "#9fb0bf")
+	end
 end
 
--- Muscle car: long hood with a scoop, round lamps in a dark grille, fastback, ducktail.
-function make.HaldenBrawler(K)
-	K.wheelbase = 10
-	K:size(6.8, 17, 4.8)
-	K.tints = { "#c22a22", "#e2761b", "#1f4f9c", "#f0c020", "#2c3038", "#e8e8e4", "#2f7a45" }
-	K.wheels = { x = 2.85, r = 1.25, kind = "WheelSport" }
-	local s = {
-		wellX = 1.75,
-		arches = { { z = -5, y = 1.25, r = 1.46 }, { z = 5, y = 1.25, r = 1.46 } },
-		open = { -2.75, 4.25 },
-		secs = {
-			{ -8.15, { 2.6, 0.95, 0.1 }, { 2.85, 1.45, -0.15 }, { 3.0, 2.1, -0.15 }, { 2.82, 2.95, 0 }, { 2.4, 3.08, 0 }, { 0, 3.14, 0 } },
-			{ -7.4, { 2.92, 0.72 }, { 3.1, 1.4 }, { 3.28, 2.2 }, { 3.0, 3.02 }, { 2.5, 3.16 }, { 0, 3.24 } },
-			{ -5, { 2.9, 0.68 }, { 3.1, 1.4 }, { 3.32, 2.25 }, { 3.0, 3.12 }, { 2.55, 3.26 }, { 0, 3.36 } },
-			{ -2.9, { 2.86, 0.68 }, { 3.02, 1.4 }, { 3.24, 2.3 }, { 2.94, 3.12 }, { 2.6, 3.26 }, { 0, 3.42 } },
-			{ 0.8, { 2.82, 0.68 }, { 2.92, 1.4 }, { 3.14, 2.35 }, { 2.88, 3.12 }, { 2.58, 3.24 }, { 0, 3.3 } },
-			{ 3.2, { 2.88, 0.7 }, { 3.05, 1.4 }, { 3.3, 2.45 }, { 3.0, 3.34 }, { 2.55, 3.45 }, { 0, 3.5 } },
-			{ 5, { 2.92, 0.72 }, { 3.12, 1.45 }, { 3.37, 2.5 }, { 3.04, 3.46 }, { 2.5, 3.54 }, { 0, 3.58 } },
-			{ 7.6, { 2.9, 0.95 }, { 3.08, 1.55 }, { 3.24, 2.4 }, { 2.98, 3.4 }, { 2.45, 3.5 }, { 0, 3.55 } },
-			{ 8.3, { 2.6, 1.1, 0 }, { 2.85, 1.6, 0.12 }, { 3.02, 2.4, 0.12 }, { 2.84, 3.33, -0.1 }, { 2.4, 3.42, -0.1 }, { 0, 3.45, -0.1 } },
-		},
-	}
-	shell(K, s)
-	local nose = cap(K, s, -1, { [3] = true })
-	recess(K, nose[3], nose[4], -1, 0.4)
-	local tail = cap(K, s, 1, { [3] = true })
-	recess(K, tail[3], tail[4], 1, 0.3)
-	flares(K, s, { out = 3.42, band = 0.42, lip = 0.18 })
-	plate(K, s, 3, 2.3, 3.35, { 0.12, 0.8, 0.12, 0.62 }, BLACK)
-	-- Hood scoop and ducktail.
-	K:layer("paint")
-	hexa(K, { -1.25, 1.25, -6.7, -3.1, 3.1 }, { -0.95, 0.95, -6.35, -3.3, 3.5 }, SHOULDER, { skip = "bf", top = TOP })
-	hexa(K, { -2.95, 2.95, 7.1, 8.2, 3.4 }, { -2.8, 2.8, 7.95, 8.45, 3.88 }, SHOULDER, { skip = "b", back = SIDE, top = TOP })
-	K:layer("trim")
-	hexa(K, { -1.25, 1.25, -6.7, -6.6, 3.1 }, { -0.95, 0.95, -6.35, -6.2, 3.5 }, BLACK, { skip = "btkrl" })
-	-- Lamps.
-	K:layer("neon")
-	both(function(k)
-		lamp(K, k * 2.32, 2.52, -8.12, 0.34, 8, -1, 0.3, LAMP, LAMP)
-		lamp(K, k * 1.5, 2.52, -8.12, 0.34, 8, -1, 0.3, LAMP, LAMP)
-		hexa(K, { k * 2.05 - 0.5, k * 2.05 + 0.5, 8.0, 8.32, 2.66 }, { k * 2.05 - 0.5, k * 2.05 + 0.5, 8.0, 8.26, 3.14 }, TAIL, { skip = "fb" })
-		hexa(K, { k * 0.95 - 0.4, k * 0.95 + 0.4, 8.0, 8.32, 2.66 }, { k * 0.95 - 0.4, k * 0.95 + 0.4, 8.0, 8.26, 3.14 }, TAIL, { skip = "fb" })
-	end)
-	K:layer("trim")
-	hexa(K, { -1.05, 1.05, -8.12, -7.8, 2.47 }, { -1.05, 1.05, -8.12, -7.8, 2.57 }, SILVER, { skip = "k" })
-	-- Loose bumpers.
-	K:layer("trim_FrontBumper")
-	chin(K, 3.18, 2.72, -8.12, -7.2, 0.55, 1.12, 0.16)
-	K:layer("trim_RearBumper")
-	chin(K, 3.15, 2.75, 8.3, 7.4, 0.75, 1.25, 0.14)
-	both(function(k)
-		lamp(K, k * 1.75, 0.95, 8.62, 0.22, 6, 1, 0.4, BLACK, SILVER)
-	end)
-	-- Cabin.
-	cabin(K, s, {
-		base = { -2.9, 0.9, 4.4 },
-		top = { { 2.08, 4.5, -1.3 }, { 2.12, 4.6, 0.75 }, { 1.95, 4.5, 1.95 } },
-		posts = { { 0.2, 0.14 }, { 0.14, 0.95 } },
-		back = { 0.2, 0.3, 0.2 },
-		crown = 0.2, bevel = 0.4, floor = 0.75, floorX = 1.72,
-	})
-	dash(K, 2.3, 1.6, 2.95, -2.7, -1.75, -1.36, 2.62)
-	seat(K, -1.36, 1.05, 0.0, 1.5, "#b9bec7")
-	seat(K, 1.36, 1.05, 0.0, 1.5, "#b9bec7")
-	hexa(K, { -2.0, 2.0, 1.8, 3.2, 0.8 }, { -2.0, 2.0, 1.8, 3.2, 1.3 }, "#b9bec7", { skip = "bk" })
-	hexa(K, { -2.0, 2.0, 2.9, 3.3, 1.2 }, { -2.0, 2.0, 3.3, 3.6, 3.1 }, "#b9bec7", { skip = "bk" })
-	mirror(K, 2.75, 3.3, -2.0)
+local function mirror(K, x, y, z, layer, col)
+	if DT then
+		pod(K, x + 0.17, y + 0.18, z + 0.1, 0.36, 0.2, 0.36, layer, if layer then col else nil)
+		return
+	end
+	K:layer(layer or "paint")
+	hexa(K, { x - 0.1, x + 0.42, z - 0.12, z + 0.12, y }, { x - 0.1, x + 0.48, z - 0.05, z + 0.14, y + 0.36 }, col or SIDE, { both = true, top = if layer then nil else TOP })
 end
 
 -- Wheels lie along X; both faces are alike, so one mesh serves every corner.
@@ -743,6 +1567,16 @@ end
 
 -- prof: { {x, r, colour}, ... } from the tread to the hub on the +X face; the colour is that of the strip that starts there.
 local function wheelBody(K, n, prof)
+	if DT then
+		n = DT.wn
+		local x, r = prof[1][1], prof[1][2]
+		local X, R = prof[2][1], prof[2][2]
+		local fine = { tread = prof.tread, { x - 0.06, r, prof[1][3] }, { x + 0.03, r - 0.03, prof[1][3] }, { X - 0.01, r - 0.1, prof[1][3] }, { X + 0.01, R + 0.05, prof[1][3] }, { X + 0.01, R + 0.01, prof[2][3] }, { X - 0.03, R - 0.03, prof[2][3] } }
+		for i = 3, #prof do
+			table.insert(fine, prof[i])
+		end
+		prof = fine
+	end
 	K:layer("trim")
 	local r1 = wheelRing(prof[1][2], n, prof[1][1])
 	for i = 1, n do
@@ -764,6 +1598,20 @@ local function wheelBody(K, n, prof)
 end
 
 -- Flat spokes on the outer face: from radius r0 (half-width w0) to r1 (half-width w1), x at hub and rim.
+-- One spoke: a flat blade, or with detail a raised bar with walls going into the wheel.
+local function spokeBar(K, a, b, c, d, col)
+	if not DT then
+		q2(K, a, b, c, d, col)
+		return
+	end
+	local up, down = V(0.03, 0, 0), V(-0.16, 0, 0)
+	local m, n = (a + d) / 2 + up, (b + c) / 2 + up
+	q2(K, a, b, n, m, col)
+	q2(K, m, n, c, d, col)
+	q2(K, a + down, b + down, b, a, col)
+	q2(K, d, c, c + down, d + down, col)
+end
+
 local function spokes(K, count, x0, r0, w0, x1, r1, w1, col, twist)
 	for i = 1, count do
 		local a = i / count * math.pi * 2
@@ -771,11 +1619,132 @@ local function spokes(K, count, x0, r0, w0, x1, r1, w1, col, twist)
 			local aa = a + (da or 0)
 			return V(x, math.cos(aa) * r - math.sin(aa) * w, math.sin(aa) * r + math.cos(aa) * w)
 		end
-		q2(K, p(x0, r0, -w0), p(x1, r1, -w1, twist), p(x1, r1, w1, twist), p(x0, r0, w0), col)
+		spokeBar(K, p(x0, r0, -w0), p(x1, r1, -w1, twist), p(x1, r1, w1, twist), p(x0, r0, w0), col)
 	end
 end
 
-function make.WheelSport(K)
+-- A detailed wheel, alike on both faces. d.spokes = { count, paths = { { {r, angle, half-width}, ... }, ... } }; radii are shares
+-- of the wheel; hub/rim x = how far out the spokes stand there; d.col, d.lipCol, d.back = colours; d.lip = width of the polished lip.
+local function fineWheel(K, d)
+	local R, half = d.radius or 1.25, 0.45
+	K.radius, K.width = R, 0.9
+	K:size(0.9, 2 * R, 2 * R)
+	K:layer("trim")
+	local n, rim = DT.wn, d.rim or 0.79
+	local col, back = d.col or "#b9bdc4", d.back or "#17181b"
+	local lipCol = d.lipCol or col
+	local tyre, wall = "#17181b", "#212327"
+	local lip, deep = d.lip or 0.035, d.deep or 0.17
+	local prof = {
+		{ half - 0.2, 1, tyre }, { half - 0.08, 0.985, tyre }, { half - 0.01, 0.935, wall }, { half + 0.015, (1 + rim) / 2, wall }, { half - 0.01, rim + 0.012, lipCol },
+		{ half - 0.02, rim, lipCol }, { half - 0.05, rim - lip, d.barrel or "#3a3c42" }, { deep, rim - lip - 0.05, back },
+	}
+	local rings = {}
+	for k, p in prof do
+		rings[k] = wheelRing(p[2] * R, n, p[1])
+	end
+	for i = 1, n do
+		local j = i % n + 1
+		q1(K, mir(rings[1][i]), mir(rings[1][j]), rings[1][j], rings[1][i], "#131417")
+		for k = 1, #prof - 1 do
+			q2(K, rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i], prof[k][3])
+		end
+	end
+	-- Brake disc in front of a dark back plate.
+	local function plate(r, x, c, r0)
+		local a = wheelRing(r * R, n, x)
+		if r0 then
+			local b = wheelRing(r0 * R, n, x)
+			for i = 1, n do
+				local j = i % n + 1
+				q2(K, a[i], a[j], b[j], b[i], c)
+			end
+		else
+			for i = 2, n - 1 do
+				t2(K, a[1], a[i], a[i + 1], c)
+			end
+		end
+	end
+	plate(rim - lip - 0.05, deep, back)
+	if d.disc ~= false then
+		plate(0.56, deep + 0.03, "#7d8187", 0.26)
+	end
+	if d.tread then -- blocks around an off-road tyre
+		K:color("#1d1e22")
+		for i = 1, d.tread do
+			local a = i / d.tread * math.pi * 2
+			K:at(CFrame.Angles(a, 0, 0) * CFrame.new(0, R, 0), function()
+				for sx = -1, 1, 2 do
+					K:box(sx * 0.28, -0.02, 0, 0.34, 0.07, R * math.pi / d.tread, { bottom = true })
+				end
+			end)
+		end
+	end
+	-- Spokes.
+	local hubX, rimX = d.hubX or 0.3, d.rimX or half - 0.03
+	local thick = d.thick or 0.13
+	local sp = d.spokes
+	for i = 1, sp[1] do
+		local a0 = i / sp[1] * math.pi * 2
+		for _, path in sp.paths do
+			local prev
+			for _, p in path do
+				local r, ang, w = p[1] * R, a0 + p[2], p[3] * R
+				local x = hubX + (rimX - hubX) * math.clamp((p[1] - 0.15) / (rim - 0.15), 0, 1) ^ (d.curve or 1.4)
+				local c, sn = math.cos(ang), math.sin(ang)
+				local function at(off, xx)
+					return V(xx, c * r - sn * off, sn * r + c * off)
+				end
+				local cur = { at(-w, x - thick), at(-w, x - 0.035), at(-w * 0.72, x), at(w * 0.72, x), at(w, x - 0.035), at(w, x - thick) }
+				if prev then
+					for k = 1, 5 do
+						q2(K, prev[k], cur[k], cur[k + 1], prev[k + 1], if k == 3 then col else (d.edge or d.col2 or "#8a8e96"))
+					end
+				end
+				prev = cur
+			end
+		end
+	end
+	-- Hub with a cap and bolts.
+	local hr, hx = d.hub or 0.17, hubX + 0.02
+	local a, b, c = wheelRing(hr * R, 14, hx - thick), wheelRing(hr * R, 14, hx - 0.02), wheelRing(hr * R * 0.88, 14, hx)
+	for i = 1, 14 do
+		local j = i % 14 + 1
+		q2(K, a[i], a[j], b[j], b[i], col)
+		q2(K, b[i], b[j], c[j], c[i], col)
+	end
+	for i = 2, 13 do
+		t2(K, c[1], c[i], c[i + 1], col)
+	end
+	local cap = wheelRing(hr * R * 0.42, 10, hx + 0.02)
+	for i = 2, 9 do
+		t2(K, cap[1], cap[i], cap[i + 1], d.cap or "#2a2c31")
+	end
+	for i = 1, d.bolts or 5 do
+		local an = (i + 0.5) / (d.bolts or 5) * math.pi * 2
+		local y, z, k = math.cos(an) * hr * R * 0.68, math.sin(an) * hr * R * 0.68, 0.022
+		q2(K, V(hx + 0.012, y - k, z - k), V(hx + 0.012, y + k, z - k), V(hx + 0.012, y + k, z + k), V(hx + 0.012, y - k, z + k), "#3a3c42")
+	end
+end
+local FINE_WHEELS = {
+	WheelSport = { col = "#a9adb5", spokes = { 5, paths = { { { 0.14, -0.1, 0.035 }, { 0.45, -0.17, 0.032 }, { 0.775, -0.2, 0.045 } }, { { 0.14, 0.1, 0.035 }, { 0.45, 0.17, 0.032 }, { 0.775, 0.2, 0.045 } } } } },
+	WheelY = { col = "#5b5f67", edge = "#3a3d43", lipCol = "#6d7179", hubX = 0.22, spokes = { 5, paths = { { { 0.12, 0, 0.07 }, { 0.38, 0, 0.055 }, { 0.42, -0.02, 0.05 }, { 0.6, -0.14, 0.03 }, { 0.785, -0.24, 0.035 } }, { { 0.4, 0.02, 0.05 }, { 0.6, 0.14, 0.03 }, { 0.785, 0.24, 0.035 } } } } },
+	WheelTen = { col = "#4a4e55", edge = "#303338", lipCol = "#5b5f67", hubX = 0.27, spokes = { 10, paths = { { { 0.12, 0, 0.032 }, { 0.45, 0, 0.026 }, { 0.785, 0, 0.034 } } } } },
+	WheelStar = { col = "#8f949c", lipCol = "#d9dce1", lip = 0.09, hubX = 0.24, rimX = 0.27, curve = 1, hub = 0.2, spokes = { 5, paths = { { { 0.14, 0, 0.11 }, { 0.42, 0, 0.085 }, { 0.71, 0, 0.12 } } } } },
+	WheelMesh = { col = "#c9b06a", lipCol = "#dadde2", lip = 0.08, hubX = 0.2, rimX = 0.29, spokes = { 10, paths = { { { 0.14, 0, 0.02 }, { 0.45, 0.16, 0.017 }, { 0.72, 0.31, 0.02 } }, { { 0.14, 0, 0.02 }, { 0.45, -0.16, 0.017 }, { 0.72, -0.31, 0.02 } } } } },
+	WheelDisc = { col = "#a7abb2", hubX = 0.36, spokes = { 5, paths = { { { 0.12, 0, 0.1 }, { 0.45, 0.06, 0.2 }, { 0.785, 0.16, 0.27 } } } } },
+	WheelTruck = { radius = 1.45, col = "#8d9198", hubX = 0.3, hub = 0.22, rim = 0.64, tread = 26, spokes = { 6, paths = { { { 0.15, 0, 0.075 }, { 0.4, 0, 0.065 }, { 0.63, 0, 0.09 } } } }, bolts = 6 },
+}
+local function plainWheel(name, fn)
+	make[name] = function(K)
+		if DT then
+			fineWheel(K, FINE_WHEELS[name])
+		else
+			fn(K)
+		end
+	end
+end
+plainWheel("WheelSport", function(K)
 	K.radius, K.width = 1.25, 0.9
 	K:size(0.9, 2.5, 2.5)
 	wheelBody(K, 12, { { 0.36, 1.25, "#23262c" }, { 0.45, 0.93, SILVER }, { 0.28, 0.86, "#14161b" }, tread = "#1a1c21" })
@@ -784,136 +1753,7 @@ function make.WheelSport(K)
 	for i = 2, 4 do
 		t2(K, hub[1], hub[i], hub[i + 1], "#8e959f")
 	end
-end
-
--- Supercar: needle nose, cab forward, side intakes, louvred engine cover, big wing.
-function make.CorsoCuneo(K)
-	K.wheelbase = 9.6
-	K:size(7, 15.6, 4.42)
-	K.tints = { "#e85c20", "#f2c014", "#d4262a", "#2a63c8", "#e9e7e2", "#3fae49", "#26282d" }
-	K.wheels = { x = 2.95, r = 1.2, kind = "WheelSport" }
-	K.speckY = 1.0
-	local s = {
-		wellX = 1.85,
-		arches = { { z = -4.8, y = 1.2, r = 1.38 }, { z = 4.8, y = 1.2, r = 1.38 } },
-		open = { -3.25, 5.4 },
-		secs = {
-			{ -7.45, { 2.5, 0.5, 0.1 }, { 2.85, 0.62, -0.1 }, { 2.85, 1.2, -0.15 }, { 2.65, 1.5, 0 }, { 1.9, 1.56, -0.1 }, { 0, 1.6, -0.35 } },
-			{ -6.3, { 2.95, 0.45 }, { 3.2, 0.7 }, { 3.3, 1.4 }, { 3.05, 2.24 }, { 2.25, 2.22 }, { 0, 2.2 } },
-			{ -4.8, { 3.0, 0.45 }, { 3.2, 0.9 }, { 3.38, 1.95 }, { 3.08, 2.96 }, { 2.35, 2.72 }, { 0, 2.7 } },
-			{ -3.4, { 2.9, 0.45 }, { 3.05, 0.9 }, { 3.22, 1.85 }, { 2.98, 2.86 }, { 2.52, 2.8 }, { 0, 2.86 } },
-			{ 1.2, { 2.8, 0.45 }, { 2.82, 0.9 }, { 2.98, 1.75 }, { 2.9, 2.8 }, { 2.48, 2.94 }, { 0, 2.94 } },
-			{ 2.7, { 2.95, 0.45 }, { 3.2, 0.9 }, { 3.44, 1.9 }, { 3.18, 3.04 }, { 2.3, 3.14 }, { 0, 3.14 } },
-			{ 4.8, { 3.0, 0.5 }, { 3.25, 1.0 }, { 3.47, 2.1 }, { 3.18, 3.18 }, { 2.2, 3.28 }, { 0, 3.28 } },
-			{ 6.9, { 2.95, 0.8 }, { 3.15, 1.2 }, { 3.32, 2.1 }, { 3.02, 2.95 }, { 2.1, 3.12 }, { 0, 3.14 } },
-			{ 7.5, { 2.65, 1.0, -0.1 }, { 2.9, 1.4, 0.1 }, { 3.08, 2.1, 0.15 }, { 2.82, 2.82, 0 }, { 2.0, 2.98, -0.05 }, { 0, 3.0, -0.05 } },
-		},
-	}
-	shell(K, s)
-	local nose = cap(K, s, -1, { [2] = true })
-	recess(K, nose[2], nose[3], -1, 0.5)
-	local tail = cap(K, s, 1, { [3] = true })
-	recess(K, tail[3], tail[4], 1, 0.3)
-	flares(K, s, { out = 3.5, band = 0.4, lip = 0.16 })
-	K:layer("paint")
-	hexa(K, { -0.5, 0.5, -7.62, -7.1, 0.6 }, { -0.3, 0.3, -7.62, -7.1, 1.25 }, SHOULDER, { skip = "kbt" })
-	-- Intakes behind the doors, slim lamps on the nose.
-	plate(K, s, 3, { 1.55, 2.0 }, 2.62, { 0, 0.8, 0, 0.8 }, BLACK)
-	plate(K, s, 2, { 1.28, 1.55 }, 2.62, { 0.2, 1, 0.45, 1 }, BLACK)
-	plate(K, s, 4, -7.3, -6.2, { 0.02, 0.98, 0.3, 0.98 }, BLACK, "trim", 0.03)
-	plate(K, s, 4, -7.18, -6.35, { 0.2, 0.72, 0.5, 0.8 }, LAMP, "neon", 0.09)
-	-- Tail: one long light, pipes, wing.
-	K:layer("neon")
-	hexa(K, { -2.75, 2.75, 7.3, 7.6, 2.42 }, { -2.7, 2.7, 7.3, 7.56, 2.6 }, TAIL, { skip = "fb" })
-	K:layer("trim_RearBumper")
-	chin(K, 3.05, 2.6, 7.55, 6.7, 0.55, 1.12, 0.12)
-	both(function(k)
-		lamp(K, k * 0.5, 1.5, 7.9, 0.3, 6, 1, 0.4, BLACK, SILVER)
-	end)
-	K:layer("trim_FrontBumper")
-	chin(K, 3.15, 2.7, -7.6, -6.5, 0.3, 0.52, 0.1)
-	K:layer("trim")
-	both(function(k)
-		hexa(K, { k * 1.9 - 0.12, k * 1.9 + 0.12, 6.3, 7.1, 3.0 }, { k * 1.9 - 0.12, k * 1.9 + 0.12, 6.7, 7.4, 4.0 }, DARK, { skip = "tb" })
-		hexa(K, { k * 3.2 - 0.09, k * 3.2 + 0.09, 6.25, 7.75, 3.62 }, { k * 3.2 - 0.09, k * 3.2 + 0.09, 6.4, 7.85, 4.35 }, DARK)
-	end)
-	K:layer("paint")
-	hexa(K, { -3.12, 3.12, 6.35, 7.6, 3.92, 4.05 }, { -3.12, 3.12, 6.4, 7.7, 4.06, 4.26 }, SIDE, { top = TOP, under = LOW, skip = "lr" })
-	-- Cabin.
-	cabin(K, s, {
-		base = { -3.4, 1.15, 5.6 },
-		top = { { 1.82, 4.2, -1.25 }, { 1.86, 4.23, 0.45 }, { 1.55, 4.04, 1.5 } }, -- just clears the driver's head
-		posts = { { 0.18, 0.2 }, { solid = true } },
-		back = { 0.35, 0.3, 0.12 },
-		crown = 0.19, bevel = 0.35, floor = 0.5, floorX = 1.72, tubEnd = 1.3,
-	})
-	K:layer("trim")
-	for i = 0, 3 do
-		local t = 0.16 + i * 0.2
-		local z, y, w = 5.6 - 4.1 * t, 3.21 + 0.83 * t, 1.75 - 0.55 * t
-		hexa(K, { -w, w, z - 0.24, z + 0.24, y + 0.05, y - 0.03 }, { -w, w, z - 0.24, z + 0.24, y + 0.2, y + 0.1 }, DARK, { skip = "b", top = GREY })
-	end
-	dash(K, 2.2, 1.4, 2.62, -3.1, -1.85, -1.4, 2.35)
-	seat(K, -1.4, 0.75, 0.0, 1.4, "#d8d4cb", 2.0)
-	seat(K, 1.4, 0.75, 0.0, 1.4, "#d8d4cb", 2.0)
-	mirror(K, 2.75, 3.0, -2.3)
-end
-
--- Small sporty coupe: short nose with round eyes, tall glasshouse, roof spoiler.
-function make.KaitoMino(K)
-	K.wheelbase = 9
-	K:size(6.2, 14, 5.3)
-	K.tints = { "#3f8ccc", "#f2c230", "#e4512f", "#e9e7e2", "#6fbf73", "#d9709a", "#3a3d44" }
-	K.wheels = { x = 2.55, r = 1.1, kind = "WheelSport" }
-	local s = {
-		wellX = 1.5,
-		arches = { { z = -4.5, y = 1.1, r = 1.3 }, { z = 4.5, y = 1.1, r = 1.3 } },
-		open = { -2.75, 5.5 },
-		secs = {
-			{ -6.7, { 2.2, 0.72, 0.15 }, { 2.5, 1.25, -0.15 }, { 2.6, 1.8, -0.1 }, { 2.4, 2.45, 0.15 }, { 2.0, 2.62, 0.3 }, { 0, 2.72, 0.3 } },
-			{ -5.9, { 2.6, 0.6 }, { 2.78, 1.25 }, { 2.95, 1.9 }, { 2.7, 2.7 }, { 2.25, 2.88 }, { 0, 3.0 } },
-			{ -4.5, { 2.62, 0.58 }, { 2.8, 1.25 }, { 3.0, 2.0 }, { 2.74, 2.9 }, { 2.3, 3.04 }, { 0, 3.18 } },
-			{ -2.9, { 2.58, 0.58 }, { 2.7, 1.25 }, { 2.94, 2.1 }, { 2.7, 3.02 }, { 2.38, 3.16 }, { 0, 3.32 } },
-			{ 0.8, { 2.56, 0.58 }, { 2.66, 1.25 }, { 2.88, 2.15 }, { 2.68, 3.1 }, { 2.38, 3.24 }, { 0, 3.3 } },
-			{ 3, { 2.6, 0.6 }, { 2.76, 1.25 }, { 2.98, 2.15 }, { 2.76, 3.24 }, { 2.36, 3.38 }, { 0, 3.4 } },
-			{ 4.5, { 2.62, 0.62 }, { 2.82, 1.25 }, { 3.04, 2.15 }, { 2.78, 3.3 }, { 2.32, 3.44 }, { 0, 3.45 } },
-			{ 6.1, { 2.58, 0.72 }, { 2.78, 1.3 }, { 2.92, 2.15 }, { 2.66, 3.22 }, { 2.2, 3.42 }, { 0, 3.46 } },
-			{ 6.75, { 2.2, 0.9, 0 }, { 2.5, 1.35, 0.1 }, { 2.62, 2.15, 0.12 }, { 2.42, 3.0, -0.02 }, { 2.05, 3.25, -0.12 }, { 0, 3.3, -0.12 } },
-		},
-	}
-	shell(K, s)
-	local nose = cap(K, s, -1, { [1] = true })
-	recess(K, nose[1], nose[2], -1, 0.35)
-	cap(K, s, 1)
-	flares(K, s, { out = 3.12, band = 0.42, lip = 0.18 })
-	both(function(k)
-		roundLamp(K, k * 1.9, 2.06, -6.98, 0.44, -1, LAMP)
-		roundLamp(K, k * 2.0, 2.5, 7.0, 0.36, 1, TAIL)
-	end)
-	K:layer("trim")
-	hexa(K, { -1.3, 1.3, -6.92, -6.6, 1.95 }, { -1.3, 1.3, -6.86, -6.6, 2.2 }, BLACK, { skip = "kb" })
-	hexa(K, { -1.2, 1.2, 6.6, 6.98, 2.2 }, { -1.2, 1.2, 6.6, 6.92, 2.75 }, BLACK, { skip = "fb" })
-	K:layer("trim_FrontBumper")
-	chin(K, 2.7, 2.2, -6.72, -5.85, 0.45, 0.74, 0.1)
-	K:layer("trim_RearBumper")
-	chin(K, 2.65, 2.2, 6.8, 6.0, 0.6, 1.1, 0.12)
-	lamp(K, 1.5, 0.85, 7.15, 0.26, 6, 1, 0.4, BLACK, SILVER)
-	cabin(K, s, {
-		base = { -2.9, 1.0, 5.7 },
-		top = { { 1.92, 4.9, -1.4 }, { 1.98, 5.02, 1.0 }, { 1.8, 4.88, 3.6 } },
-		posts = { { 0.18, 0.14 }, { 0.14, 0.85 } },
-		back = { 0.2, 0.25, 0.2 },
-		crown = 0.22, bevel = 0.42, floor = 0.7, floorX = 1.48,
-	})
-	K:layer("paint")
-	hexa(K, { -1.85, 1.85, 3.3, 4.2, 4.86, 4.8 }, { -1.75, 1.75, 3.0, 4.35, 5.08, 5.0 }, SHOULDER, { top = TOP, under = LOW })
-	dash(K, 2.1, 1.6, 2.95, -2.7, -1.7, -1.24, 2.65)
-	seat(K, -1.24, 1.2, 0.05, 1.45, "#d9b58a")
-	seat(K, 1.24, 1.2, 0.05, 1.45, "#d9b58a")
-	K:layer("trim")
-	hexa(K, { -1.8, 1.8, 2.6, 3.0, 1.2 }, { -1.8, 1.8, 3.1, 3.5, 3.1 }, "#d9b58a", { skip = "bk" })
-	mirror(K, 2.5, 3.2, -2.0)
-end
+end)
 
 -- Family hatchback: long roof, five doors, upright tail with tall lamps.
 function make.BrandtArlo(K)
@@ -1191,7 +2031,7 @@ function make.HaldenHauler(K)
 	mirror(K, 2.98, 4.05, -3.1, "trim", DARK)
 end
 
-function make.WheelTruck(K)
+plainWheel("WheelTruck", function(K)
 	K.radius, K.width = 1.45, 0.9
 	K:size(0.9, 2.9, 2.9)
 	wheelBody(K, 12, { { 0.4, 1.45, "#23262c" }, { 0.45, 0.9, "#9b9da3" }, { 0.22, 0.8, "#101216" }, tread = "#1a1c21" })
@@ -1205,7 +2045,7 @@ function make.WheelTruck(K)
 		local j = i % 6 + 1
 		q2(K, rim[i], rim[j], hub[j], hub[i], "#8b8d92")
 	end
-end
+end)
 
 -- Box truck: short nose, painted cab and wind deflector, framed white box with a slanted colour block.
 function make.BoxVan(K)
@@ -1540,6 +2380,9 @@ end
 
 local function surf(o, z, u)
 	local pts = sectionAt(o, z)
+	if DT then
+		return curveAt(pts, u)
+	end
 	local j = math.clamp(math.floor(u), 0, #pts - 2)
 	return pts[j + 1]:Lerp(pts[j + 2], u - j)
 end
@@ -1582,15 +2425,60 @@ local function emit(K, pts, normal, col, both)
 	end
 end
 
-local function decal(K, o, poly, col, layer, off, oneSide)
+local function lay(K, G, poly, col, layer, off, normal)
 	K:layer(layer or "trim")
-	for i = 1, #o.secs - 1 do
-		local strip = cut(cut(poly, 1, o.secs[i][1], 1), 1, o.secs[i + 1][1], -1)
+	poly = ccw(poly)
+	for i = 1, G.count[1] do
+		for k = 1, G.count[2] do
+			local cell = G.poly(i, k)
+			if cell[4][2] - cell[1][2] <= 1e-4 or apart(cell, poly) then
+				continue
+			end
+			local corners = G.cell(i, k)
+			if corners == nil then
+				continue
+			end
+			local inside = poly
+			local sign = if area(cell) > 0 then 1 else -1
+			for e, a in cell do
+				inside = halve(inside, a, cell[e % 4 + 1], sign)
+				if #inside < 3 then
+					break
+				end
+			end
+			if #inside >= 3 then
+				local n = ((corners[3] - corners[1]):Cross(corners[4] - corners[2])) * (if G.flip then -1 else 1)
+				n = normal or (if n.Magnitude > 1e-6 then n.Unit else Vector3.yAxis)
+				local pts = {}
+				for j, p in inside do
+					pts[j] = spot(cell, corners, p) + n * (off or 0.05)
+				end
+				rawPoly(K, pts, col, G.flip, G.mirror)
+			end
+		end
+	end
+end
+
+local function decal(K, o, poly, col, layer, off, oneSide)
+	if DT and not oneSide then
+		return lay(K, shellGrid(K, o), poly, col, layer, off)
+	end
+	K:layer(layer or "trim")
+	local zs, us = {}, { 0, 1, 2, 3, 4, 5 }
+	if DT then
+		zs, us = gridZ(o), gridU(6)
+	else
+		for i, sec in o.secs do
+			zs[i] = sec[1]
+		end
+	end
+	for i = 1, #zs - 1 do
+		local strip = cut(cut(poly, 1, zs[i], 1), 1, zs[i + 1], -1)
 		if #strip < 3 then
 			continue
 		end
-		for j = 0, 4 do
-			local cell = cut(cut(strip, 2, j, 1), 2, j + 1, -1)
+		for j = 1, #us - 1 do
+			local cell = cut(cut(strip, 2, us[j], 1), 2, us[j + 1], -1)
 			if #cell < 3 then
 				continue
 			end
@@ -1620,8 +2508,21 @@ end
 
 -- The same on the flat nose (dir -1) or tail (dir 1): { {x, y}, ... }. both = mirrored too.
 local function face(K, o, dir, poly, col, layer, off, both)
+	if DT then
+		local G = capGrid(K, o, dir)
+		lay(K, G, poly, col, layer, off, V(0, 0, dir))
+		if both then
+			local other = {}
+			for i, p in poly do
+				other[i] = { -p[1], p[2] }
+			end
+			lay(K, G, other, col, layer, off, V(0, 0, dir))
+		end
+		return
+	end
 	K:layer(layer or "trim")
-	local pts = sectionAt(o, if dir < 0 then o.secs[1][1] else o.secs[#o.secs][1])
+	local ez = if dir < 0 then o.secs[1][1] else o.secs[#o.secs][1]
+	local pts = if DT then profile(o, ez) else sectionAt(o, ez)
 	local top = pts[1].Y
 	for j = 1, #pts - 1 do
 		local a, b = pts[j], pts[j + 1]
@@ -1639,6 +2540,66 @@ local function face(K, o, dir, poly, col, layer, off, both)
 			out[k] = V(p[1], p[2], a.Z + (b.Z - a.Z) * math.clamp((p[2] - a.Y) / math.max(1e-4, b.Y - a.Y), 0, 1) + dir * (off or 0.05))
 		end
 		emit(K, out, V(0, 0, dir), col, both)
+	end
+end
+
+-- Openings. hole: in the bodywork, { {z, u}, ... } like decal. faceHole: in the nose (dir -1) or tail (dir 1), { {x, y}, ... },
+-- both = mirrored too. o: depth, lip (body-colour edge), wall, floor (colour, or false for none), floorLayer, taper, dir.
+-- Without detail they are plain dark patches.
+local function hole(K, s, poly, h)
+	h = h or {}
+	if not DT then
+		return decal(K, s, poly, h.floor or BLACK, h.floorLayer or "trim", 0.04)
+	end
+	h = table.clone(h)
+	h.poly = ccw(poly)
+	if CUTS.collecting then
+		table.insert(CUTS.shell, h)
+	else
+		drawHole(K, shellGrid(K, s), h)
+	end
+end
+
+local function faceHole(K, s, dir, poly, h, both)
+	h = h or {}
+	if not DT then
+		return face(K, s, dir, poly, h.floor or BLACK, h.floorLayer or "trim", 0.04, both)
+	end
+	local list = { poly }
+	if both then
+		local other = {}
+		for i, p in poly do
+			other[i] = { -p[1], p[2] }
+		end
+		table.insert(list, other)
+	end
+	for _, p in list do
+		local one = table.clone(h)
+		one.poly, one.dir = ccw(p), h.dir or V(0, 0, -dir)
+		if CUTS.collecting then
+			table.insert(CUTS[if dir < 0 then "nose" else "tail"], one)
+		else
+			drawHole(K, capGrid(K, s, dir), one)
+		end
+	end
+end
+
+-- A round lamp let into the nose or tail: dark ring, lit face.
+local function eye(K, s, dir, x, y, r, col, ring, depth)
+	local function circle(rr)
+		local out = {}
+		local n = if DT then DT.lamp else 10
+		for i = 1, n do
+			local a = (i - 0.5) / n * math.pi * 2
+			out[i] = { x + math.sin(a) * rr, y + math.cos(a) * rr }
+		end
+		return out
+	end
+	depth = depth or 0.12
+	faceHole(K, s, dir, circle(r), { depth = depth, lip = 0.02, wall = ring or "#2a2b30", floor = ring or "#2a2b30" }, true)
+	face(K, s, dir, circle(r * 0.82), col, "neon", if DT then -depth + 0.04 else 0.08, true)
+	if DT then
+		face(K, s, dir, circle(r * 0.4), ring or "#2a2b30", "trim", -depth + 0.055, true)
 	end
 end
 
@@ -1666,7 +2627,22 @@ local function disc(x, y, r, n, sy)
 end
 
 -- A round patch of radius r on the bodywork.
+local function around(o, z, u, r, squash)
+	local su = math.max(0.15, (surf(o, z, math.min(5, u + 0.05)) - surf(o, z, math.max(0, u - 0.05))).Magnitude / 0.1)
+	local sz = math.max(0.3, (surf(o, z + 0.05, u) - surf(o, z - 0.05, u)).Magnitude / 0.1)
+	local out, n = {}, if DT then DT.lamp + 2 else 12
+	for i = 1, n do
+		local a = (i - 0.5) / n * math.pi * 2
+		out[i] = { z + math.sin(a) * r / sz, u + math.cos(a) * r * (squash or 1) / su }
+	end
+	return out
+end
+
 local function orb(K, o, z, u, r, col, layer, off, squash)
+	if DT then
+		decal(K, o, around(o, z, u, r, squash), col, layer, off)
+		return
+	end
 	local su = math.max(0.15, (surf(o, z, math.min(5, u + 0.05)) - surf(o, z, math.max(0, u - 0.05))).Magnitude / 0.1)
 	local sz = math.max(0.3, (surf(o, z + 0.05, u) - surf(o, z - 0.05, u)).Magnitude / 0.1)
 	local out = {}
@@ -1693,6 +2669,33 @@ local function wing(K, w, y, z, c, o)
 end
 
 local function pipes(K, list, y, z, r, col)
+	if DT then
+		K:layer("trim")
+		local n = DT.lamp
+		local shade = col or "#aeb2b9"
+		for _, x in list do
+			local function ring(rr, zz)
+				local out = {}
+				for i = 1, n do
+					local a = i / n * math.pi * 2
+					out[i] = V(x + math.cos(a) * rr, y + math.sin(a) * rr, zz)
+				end
+				return out
+			end
+			local rows = { { ring(r, z - 0.6), shade }, { ring(r, z - 0.03), shade }, { ring(r * 0.94, z), shade }, { ring(r * 0.82, z - 0.02), "#2b2c30" }, { ring(r * 0.78, z - 0.4), "#0b0b0c" } }
+			local fn = if x > 0 then q2 else q1
+			for k = 1, #rows - 1 do
+				for i = 1, n do
+					local j = i % n + 1
+					fn(K, rows[k][1][i], rows[k][1][j], rows[k + 1][1][j], rows[k + 1][1][i], rows[k][2])
+				end
+			end
+			for i = 2, n - 1 do
+				(if x > 0 then t2 else t1)(K, rows[5][1][1], rows[5][1][i], rows[5][1][i + 1], "#060607")
+			end
+		end
+		return
+	end
 	K:layer("trim")
 	for _, x in list do
 		both(function(k)
@@ -1715,6 +2718,10 @@ end
 local function car(K, d)
 	local W, r, wb = d.W, d.r, d.wb
 	K.wheelbase = wb
+	if DT then
+		ROUND = d.round or 0.3
+		K.smooth = d.smooth or 38
+	end
 	K:size(W, d.L, d.H)
 	K.tints = d.tints
 	K.wheels = { x = W / 2 - 0.55, r = r, kind = d.wheel }
@@ -1736,10 +2743,20 @@ local function car(K, d)
 			{ 0, yc, dz[6] },
 		}
 	end
+	if DT then
+		local z0, z1, reach = s.secs[1][1], s.secs[#s.secs][1], d.bowReach or 2.2
+		local bf, bb = d.bowFront or 0.7, d.bowRear or 0.4
+		bending(K, function(p)
+			local kf = math.clamp((z0 + reach - p.Z) / reach, 0, 1)
+			local kb = math.clamp((p.Z - z1 + reach) / reach, 0, 1)
+			local x = 1 - math.min(1, math.abs(p.X) / (W / 2)) ^ 2
+			return V(p.X, p.Y, p.Z - bf * kf * kf * (x - 0.6) + bb * kb * kb * (x - 0.6))
+		end)
+	end
 	shell(K, s)
 	cap(K, s, -1)
 	cap(K, s, 1)
-	flares(K, s, d.flare or { out = W / 2, band = 0.34, lip = 0.13 })
+	flares(K, s, d.flare or (if DT then { out = W / 2 - 0.01, band = 0.2, lip = 0.08 } else { out = W / 2, band = 0.34, lip = 0.13 }))
 	-- Shut lines, handles, sills.
 	for _, door in d.doors or {} do
 		local z0, z1, u0 = door[1], door[2], door[3] or 0.55
@@ -1782,11 +2799,11 @@ local function car(K, d)
 	local n, t = d.chin, d.tail
 	if n then
 		K:layer("trim_FrontBumper")
-		chin(K, n[1], n[2], n[3], n[4], n[5], n[6], n.lean or 0.08, n.col or DARK, n.top or GREY)
+		chin(K, n[1], n[2], n[3], n[4], n[5], n[6], n.lean or 0.08, n.col or DARK, n.top or (if DT then DARK else GREY))
 	end
 	if t then
 		K:layer("trim_RearBumper")
-		chin(K, t[1], t[2], t[3], t[4], t[5], t[6], t.lean or 0.1, t.col or DARK, t.top or GREY)
+		chin(K, t[1], t[2], t[3], t[4], t[5], t[6], t.lean or 0.1, t.col or DARK, t.top or (if DT then DARK else GREY))
 	end
 	local P = d.plate or {}
 	local PLATE = "#e9e6da"
@@ -1796,7 +2813,7 @@ local function car(K, d)
 	if P.rear then
 		face(K, s, 1, rect(-0.75, 0.75, P.rear, P.rear + 0.38), PLATE, "trim", 0.1)
 	end
-	return s, base, top
+	return s, base, top, glasshouse
 end
 
 -- More wheels ---------------------------------------------------------------------------------------------------------
@@ -1815,7 +2832,7 @@ local function hub(K, r, x, col)
 end
 
 -- Five twin spokes: supercars.
-function make.WheelY(K)
+plainWheel("WheelY", function(K)
 	wheel(K, 16, "#8d929a")
 	for i = 1, 5 do
 		local a = i / 5 * math.pi * 2
@@ -1823,25 +2840,25 @@ function make.WheelY(K)
 			local function p(x, r, w, t)
 				return V(x, math.cos(t) * r - math.sin(t) * w, math.sin(t) * r + math.cos(t) * w)
 			end
-			q2(K, p(0.4, 0.12, -0.08, a), p(0.44, 0.96, -0.07, a + da), p(0.44, 0.96, 0.07, a + da), p(0.4, 0.12, 0.08, a), "#c3c7ce")
+			spokeBar(K, p(0.4, 0.12, -0.08, a), p(0.44, 0.96, -0.07, a + da), p(0.44, 0.96, 0.07, a + da), p(0.4, 0.12, 0.08, a), "#c3c7ce")
 		end
 	end
 	hub(K, 0.2, 0.46, "#33353b")
-end
+end)
 
 -- Ten thin spokes: sports cars and saloons.
-function make.WheelTen(K)
+plainWheel("WheelTen", function(K)
 	wheel(K, 16, SILVER)
 	spokes(K, 10, 0.4, 0.12, 0.07, 0.44, 0.96, 0.07, "#c9ccd2")
 	hub(K, 0.22, 0.45, "#a4a9b1")
-end
+end)
 
 -- Deep-dish five star: classics and muscle.
-function make.WheelStar(K)
+plainWheel("WheelStar", function(K)
 	wheel(K, 16, "#d7dade", "#1b1d21", 0.16)
 	spokes(K, 5, 0.32, 0.1, 0.24, 0.26, 0.95, 0.17, "#a9aeb6")
 	hub(K, 0.26, 0.38, "#d7dade")
-end
+end)
 
 -- Steel wheel with a cap: taxis, vans, police.
 function make.WheelSteel(K)
@@ -1857,10 +2874,39 @@ function make.WheelSteel(K)
 end
 
 -- Smooth covers: electric cars and limousines.
-function make.WheelDisc(K)
+plainWheel("WheelDisc", function(K)
 	wheel(K, 16, "#b9bdc4", "#6c717a", 0.36)
 	spokes(K, 5, 0.41, 0.1, 0.3, 0.43, 0.96, 0.4, "#c9ccd2", 0.25)
 	hub(K, 0.2, 0.45, "#8e939b")
+end)
+
+make.WheelMesh = function(K)
+	if DT then
+		fineWheel(K, FINE_WHEELS.WheelMesh)
+	else
+		make.WheelTen(K)
+	end
+end
+
+-- Slats across a pane of the greenhouse (P = glasshouse.rear or .front) at the heights in vs; w = half-width share.
+local function louvers(K, P, vs, w, len, up, col, layer)
+	K:layer(layer or "trim")
+	local n = 6
+	for _, v in vs do
+		local a, b = {}, {}
+		for i = 0, n do
+			local x = (i / n * 2 - 1) * w
+			a[i], b[i] = P(x, math.min(1, v + len)), P(x, v) + V(0, up, 0)
+		end
+		for i = 0, n - 1 do
+			local n1 = (a[i + 1] - a[i]):Cross(b[i] - a[i])
+			local top = if n1.Y > 0 then { a[i], a[i + 1], b[i + 1], b[i] } else { a[i + 1], a[i], b[i], b[i + 1] }
+			q1(K, top[1], top[2], top[3], top[4], col or DARK)
+			local d = V(0, -up, 0)
+			q1(K, b[i], b[i + 1], b[i + 1] + d, b[i] + d, BLACK)
+			q1(K, b[i + 1], b[i], b[i] + d, b[i + 1] + d, BLACK)
+		end
+	end
 end
 
 -- Shared with the car modules (Tools.Kit_Cars_*): each adds its cars to make.
@@ -1868,7 +2914,9 @@ Cars.make = make
 local H = {
 	V = V, car = car, decal = decal, stroke = stroke, face = face, faceLine = faceLine, rect = rect, disc = disc, wing = wing, pipes = pipes, fins = fins,
 	hexa = hexa, both = both, lamp = lamp, roundLamp = roundLamp, surf = surf, quad = quad, q1 = q1, q2 = q2, t1 = t1, t2 = t2, chin = chin, mir = mir,
-	orb = orb, sectionAt = sectionAt, words = words, wallPlate = wallPlate, seat = seat, mirror = mirror,
+	g = g, around = around, eye = eye, fine = function()
+		return DT ~= nil
+	end, louvers = louvers, pod = pod, hole = hole, faceHole = faceHole, soft = soft, lay = lay, orb = orb, sectionAt = sectionAt, words = words, wallPlate = wallPlate, seat = seat, mirror = mirror,
 	TOP = TOP, SHOULDER = SHOULDER, SIDE = SIDE, LOW = LOW, LIP = LIP, DARK = DARK, BLACK = BLACK, GREY = GREY, SILVER = SILVER, TAIL = "#d01510", AMBER = AMBER,
 	WHITE = "#f3f7ff", WARM = "#ffe9b8", CARBON = "#1f2024",
 }
@@ -1885,6 +2933,9 @@ local PARTS = { paint = "Paint", trim = "Trim", glass = "Glass", neon = "Lights"
 -- Turns MeshKit's model into a skin the game code understands.
 local function dress(model, K)
 	model:SetAttribute("Wheelbase", K.wheelbase)
+	if K.rig then
+		model:SetAttribute("Rig", V(K.foot[1] / 2, K.tall, K.foot[2] / 2))
+	end
 	for _, p in model:GetChildren() do
 		if not p:IsA("BasePart") then
 			continue
@@ -1917,13 +2968,47 @@ local function dress(model, K)
 	return model
 end
 
+-- Draws car name into K. With detail: once into a waste pen to learn where the openings are, then for real.
+local function run(K, name, MK)
+	if not DT then
+		return make[name](K)
+	end
+	ROUND = 0.3
+	CUTS = { collecting = true, shell = {}, nose = {}, tail = {} }
+	local dry = MK.new(name)
+	dry.tri = function(self)
+		return self
+	end
+	make[name](dry)
+	CUTS.collecting = false
+	local tri = rawget(K, "tri")
+	K.smooth = 38
+	make[name](K)
+	K.tri, K.raw, K.bend = tri, nil, nil
+	CUTS = nil
+end
+
+-- Hangs the car in the bone grid it is crumpled with (Shared.Vehicles.Crumple).
+local function rig(K)
+	local L = require(game:GetService("ReplicatedStorage").Shared.Vehicles.Crumple:Clone()).LATTICE
+	local w, h, l = K.foot[1] / 2, K.tall, K.foot[2] / 2
+	local function spread(list, by)
+		local out = {}
+		for i, share in list do
+			out[i] = share * by
+		end
+		return out
+	end
+	K.rig = { x = spread(L.x, w), y = spread(L.y, h), z = spread(L.z, l) }
+end
+
 function Cars.build(name, MK)
 	local K = MK.new(name)
 	K.collide = {}
 	for _, l in { "paint", "trim", "trim_FrontBumper", "trim_RearBumper" } do
 		K.collide[l] = "none"
 	end
-	make[name](K)
+	run(K, name, MK)
 	if K.wheelbase and K.layers.glass then
 		-- Two specks hidden in the nose and tail make the glass as long as the body, so a crash squashes both alike.
 		K:layer("glass")
@@ -1931,6 +3016,9 @@ function Cars.build(name, MK)
 		for _, z in { -l, l } do
 			K:tri(V(0, K.speckY or 1.7, z), V(0.02, K.speckY or 1.7, z), V(0, (K.speckY or 1.7) + 0.02, z), NAVY)
 		end
+	end
+	if K.wheelbase and K.wheels.x ~= 0 then
+		rig(K)
 	end
 	return K
 end
@@ -1961,6 +3049,7 @@ function Cars.show(name, MK, folder, cf, paint, bare)
 		if not bare then
 			local w = K.wheels
 			local kind = MK.new(w.kind)
+			kind.smooth = if DT then 38 else nil
 			make[w.kind](kind)
 			local src = kind:preview(CFrame.new())
 			for _, sx in (if w.x == 0 then { 1 } else { -1, 1 }) do
@@ -1982,6 +3071,9 @@ end
 
 function Cars.publish(name, MK)
 	local K = Cars.build(name, MK)
+	if DT and K.wheelbase then -- the hull of the car collides, not its skin
+		K.collide = { paint = "none", trim = "none", glass = "none", neon = "none" }
+	end
 	local m = K:finish()
 	if K.wheelbase then
 		dress(m, K)
@@ -2009,7 +3101,7 @@ function Cars.parked(name, MK)
 	K.layer = function(self, n)
 		return layer(self, if n == "paint" or n == "glass" then n else "trim")
 	end
-	make[name](K)
+	run(K, name, MK)
 	local foot, tall, w, wb = K.foot, K.tall, K.wheels, K.wheelbase
 	K.signs = {}
 	local sx, sr = 0.95 * math.max(1, w.r / 1.2) / 0.9, w.r / 1.25

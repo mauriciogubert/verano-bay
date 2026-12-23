@@ -199,6 +199,37 @@ local function publish(run: Run)
 	run.model:SetAttribute("Alarm", run.alarm)
 end
 
+-- What stands for a step part or a door (the part itself is often only an invisible handle): ObjectValues in it,
+-- Subject = shown until it is done, After = shown from then on.
+local function show(thing: Instance, on: boolean)
+	local list = thing:GetDescendants()
+	table.insert(list, thing)
+	for _, d in list do
+		if d:IsA("BasePart") then
+			local clear = d:GetAttribute("Clear")
+			if clear == nil then
+				clear = d.Transparency
+				d:SetAttribute("Clear", clear)
+				d:SetAttribute("Solid", d.CanCollide)
+			end
+			d.Transparency = if on then clear else 1
+			d.CanCollide = on and d:GetAttribute("Solid") == true
+		elseif d:IsA("Light") or d:IsA("SurfaceGui") then
+			d.Enabled = on
+		end
+	end
+end
+local function looks(part: BasePart, done: boolean, vanish: boolean)
+	local before, after = part:FindFirstChild("Subject"), part:FindFirstChild("After")
+	local gone = done and (vanish or after ~= nil)
+	if before and before:IsA("ObjectValue") and before.Value then
+		show(before.Value, not gone)
+	end
+	if after and after:IsA("ObjectValue") and after.Value then
+		show(after.Value, gone)
+	end
+end
+
 local function refreshPrompts(run: Run)
 	local left = 0
 	for _, s in run.steps do
@@ -209,19 +240,22 @@ local function refreshPrompts(run: Run)
 		local vanish = run.def.steps[s.kind].vanish and s.done
 		s.part.Transparency = if vanish then 1 else s.transparency
 		s.part.CanCollide = if vanish then false else s.collide
+		looks(s.part, s.done, vanish == true)
 		if not settled(run, s) and s.kind ~= "keypad" and s.kind ~= "drill" then
 			left += 1
 		end
 	end
 	run.model:SetAttribute("StepsLeft", left)
 	if run.vault then
-		run.vault.Transparency = if run.flags.vault then 0.85 else 0
+		run.vault.Transparency = if run.flags.vault then (if run.vault:FindFirstChild("Subject") then 1 else 0.85) else run.vault:GetAttribute("Clear") or 0
 		run.vault.CanCollide = not run.flags.vault
+		looks(run.vault, run.flags.vault == true, true)
 	end
 	for _, door in run.doors do
 		local open = run.flags[door.flag] == true
 		door.part.Transparency = if open then 1 else door.transparency
 		door.part.CanCollide = not open
+		looks(door.part, open, true)
 	end
 	publish(run)
 end
@@ -293,7 +327,6 @@ local function finish(run: Run, why: string)
 		reset(run)
 		run.model:SetAttribute("ReopensAt", 0)
 		setState(run, "OPEN")
-		Notify.all(`{run.label} is open`, "info")
 	end)
 end
 
@@ -376,7 +409,7 @@ local function startRun(run: Run, player: Player)
 	run.total = rng:NextInteger(run.def.payout[1], run.def.payout[2])
 	run.model:SetAttribute("EndsAt", now() + run.def.timeLimit)
 	setState(run, "IN_PROGRESS")
-	Notify.all(`{run.label} is being robbed!`, "heat")
+	-- Everyone else hears of it on the phone (Client.Phone.Apps.Messages).
 	print(`[Robbery] {run.label} started by {player.Name}`)
 end
 
@@ -503,6 +536,7 @@ local function onPrompt(run: Run, step: StepRec, player: Player)
 		part = step.part,
 		title = step.prompt.ActionText,
 		subtitle = step.prompt.ObjectText,
+		step = if freeing then "jam" else step.kind,
 		difficulty = run.def.difficulty,
 	}, function(result: QteService.Result)
 		if player.Parent ~= Players then
@@ -686,7 +720,7 @@ local function tick()
 				run.model:SetAttribute("ClosesAt", run.closesAt)
 				run.model:SetAttribute("OpensAt", run.opensAt)
 				setState(run, "OPEN")
-				Notify.all(`{run.label} is open for {def.openFor // 60} min`, "info")
+				-- Players hear of it on the phone, from nobody in particular (Client.Phone.Apps.Messages).
 				print(`[Robbery] {run.label} opened`)
 			elseif run.state == "OPEN" and t >= run.closesAt then
 				run.model:SetAttribute("ClosesAt", 0)
@@ -857,6 +891,23 @@ function RobberyService:DebugPress(id: string, kind: string, player: Player): bo
 		for _, s in run.steps do
 			if s.kind == kind and workable(run, s) then
 				onPrompt(run, s, player)
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Debug: a player finishes the first step on offer of this kind without its quick-time event.
+function RobberyService:DebugTake(id: string, kind: string, player: Player): boolean
+	for _, run in runs do
+		if run.model.Name ~= id then
+			continue
+		end
+		for _, s in run.steps do
+			local root = if s.kind == kind then mayWork(run, s, player) else nil
+			if root then
+				complete(run, s, player, root, false)
 				return true
 			end
 		end

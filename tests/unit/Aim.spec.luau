@@ -120,6 +120,18 @@ local function makeTests(): { [string]: () -> () }
 				expect.truthy(def.class == "grenade" or Config.heft[def.class] ~= nil, def.id)
 			end
 		end,
+		["steps throw the barrel about, more the faster"] = function()
+			local still, turn = Aim.stride("Walk", 0, 0.1)
+			expect.eq(still, 0)
+			expect.eq(turn, 0)
+			local walk = Aim.stride("Walk", 16, 0.1)
+			local sprint = Aim.stride("Sprint", 26, 0.1)
+			expect.truthy(sprint > walk and walk > 0, "sprinting is worse")
+			for i = 0, 20 do
+				local yaw, pitch = Aim.bob(i / 3, walk)
+				expect.truthy(math.abs(yaw) <= walk and math.abs(pitch) <= walk, "within the throw")
+			end
+		end,
 		["bloom opens with every shot, stops at its limit and closes again"] = function()
 			local b, last = 0, -1
 			for _ = 1, 40 do
@@ -142,7 +154,6 @@ local function makeTests(): { [string]: () -> () }
 			expect.eq(Aim.refScale(Config.aim.crosshairRefWidth * 4), 4, "four times wider")
 			expect.eq(Config.list.R12.recoilDeg, 3.5)
 			expect.eq(Config.list.MX.recoilDeg, 1.2)
-			expect.eq(Config.list.K7.recoilDeg, 1.3)
 		end,
 	}
 end

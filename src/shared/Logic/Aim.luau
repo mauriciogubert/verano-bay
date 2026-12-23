@@ -83,6 +83,21 @@ function Aim.sway(t: number, amplitude: number): (number, number)
 	return amplitude * math.sin(t * 1.9), amplitude * math.sin(t * 3.1 + 1.3)
 end
 
+-- What walking does to the barrel: how far a step throws it (degrees) and how far the stride turns in `dt` (radians).
+function Aim.stride(moveState: string, speed: number, dt: number): (number, number)
+	local a = Config.aim
+	if speed < a.swayMinSpeed then
+		return 0, 0
+	end
+	local full = if moveState == "Sprint" then a.stepSprint elseif moveState == "Prone" then a.stepProne else a.stepWalk
+	return full * math.min(1, speed / a.stepFull), 2 * math.pi * speed / a.stepLength * dt
+end
+
+-- The barrel's (yaw, pitch) in degrees at a point of the stride: side to side once, down with both steps.
+function Aim.bob(phase: number, amplitude: number): (number, number)
+	return amplitude * math.sin(phase), amplitude * 0.7 * math.sin(2 * phase + 0.6)
+end
+
 function Aim.newRecoil(): Recoil
 	return { yaw = 0, pitch = 0 }
 end

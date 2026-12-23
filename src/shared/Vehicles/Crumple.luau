@@ -1,14 +1,39 @@
 --!strict
--- Car crumple maths (pure: no Instances, no services). The server turns a hit into a small state
--- (one level 0..1 per body zone) stored as the car Model's "Crumple" attribute; every client reads it
--- and bends the car body with the warps below. Car space: front = -Z, right = +X, up = +Y.
+-- Car crumple maths (pure: no Instances, no services). The server turns a hard enough hit into a small state: a level
+-- 0..1 per body zone, and for the four sides where along that side the hit was. It is the car Model's "Crumple"
+-- attribute. Every car mesh hangs in the same grid of bones (LATTICE, baked by Tools.Kit_Cars), and `move` says where a
+-- point of the body goes: clients move the bones with it, the wheels follow it, and the server fits the car's hull
+-- to it (`box`), so what you see is what you bump into.
+-- Car space: front = -Z, right = +X, up = +Y, the ground at y = 0.
 
-export type State = { Front: number, Rear: number, Left: number, Right: number, Top: number }
+export type State = {
+	Front: number,
+	Rear: number,
+	Left: number,
+	Right: number,
+	Top: number,
+	FrontAt: number, -- -1 (left corner) .. 1 (right corner)
+	RearAt: number,
+	LeftAt: number, -- -1 (nose) .. 1 (tail)
+	RightAt: number,
+}
 export type Dir = { X: number, Y: number, Z: number }
 
 local Crumple = {}
 
 Crumple.ZONES = { "Front", "Rear", "Left", "Right", "Top" }
+Crumple.SPOTS = { "FrontAt", "RearAt", "LeftAt", "RightAt" }
+
+-- Below this change of speed (studs/s) a car only bumps: no dent at all. FULL is a total wreck in one go.
+Crumple.THRESHOLD = 42
+Crumple.FULL = 135
+
+-- The bones: shares of half the width, of the height, of half the length.
+Crumple.LATTICE = {
+	x = { -1, -0.5, 0, 0.5, 1 },
+	y = { 0.12, 0.5, 1 },
+	z = { -1, -0.88, -0.74, -0.58, -0.42, -0.24, 0.08, 0.4, 0.6, 0.8, 1 },
+}
 
 -- Section names on future sectioned bodies (parts with a "Section" attribute) -> zone.
 Crumple.SECTION_ZONE = {
@@ -52,7 +77,7 @@ local function setLevel(state: State, zone: string, value: number)
 end
 
 function Crumple.new(): State
-	return { Front = 0, Rear = 0, Left = 0, Right = 0, Top = 0 }
+	return { Front = 0, Rear = 0, Left = 0, Right = 0, Top = 0, FrontAt = 0, RearAt = 0, LeftAt = 0, RightAt = 0 }
 end
 
 -- dir: from the car's centre toward where it was hit, in the car's own space.
@@ -81,14 +106,28 @@ function Crumple.weights(dir: Dir): State
 end
 
 function Crumple.severity(relativeSpeed: number): number
-	return math.clamp((relativeSpeed - 10) / 70, 0, 1)
+	if relativeSpeed < Crumple.THRESHOLD then
+		return 0
+	end
+	return math.min(1, 0.25 + 0.75 * (relativeSpeed - Crumple.THRESHOLD) / (Crumple.FULL - Crumple.THRESHOLD))
 end
 
-function Crumple.add(state: State, dir: Dir, severity: number): State
+-- at: where the car was hit, as shares of half its width (X) and half its length (Z). A second hit on the same side
+-- adds a part of itself and pulls the dent towards it.
+function Crumple.add(state: State, dir: Dir, severity: number, at: { X: number, Z: number }?): State
 	local w = Crumple.weights(dir)
 	local out = Crumple.new()
 	for _, zone in Crumple.ZONES do
-		setLevel(out, zone, math.min(1, level(state, zone) + severity * level(w, zone)))
+		local old, new = level(state, zone), severity * level(w, zone)
+		setLevel(out, zone, math.min(1, math.max(old, new) + 0.45 * math.min(old, new)))
+		if zone ~= "Top" then
+			local spot = level(state, zone .. "At")
+			if at and new > 0.05 then
+				local here = if zone == "Front" or zone == "Rear" then at.X else at.Z
+				spot = (spot * old + math.clamp(here, -1, 1) * new) / (old + new)
+			end
+			setLevel(out, zone .. "At", spot)
+		end
 	end
 	return out
 end
@@ -99,8 +138,10 @@ end
 
 function Crumple.encode(state: State): string
 	local parts = {}
-	for _, zone in Crumple.ZONES do
-		table.insert(parts, tostring(round2(level(state, zone))))
+	for _, list in { Crumple.ZONES, Crumple.SPOTS } do
+		for _, name in list do
+			table.insert(parts, tostring(round2(level(state, name))))
+		end
 	end
 	return table.concat(parts, ",")
 end
@@ -111,7 +152,8 @@ function Crumple.decode(text: any): State
 		return out
 	end
 	local parts = string.split(text, ",")
-	if #parts ~= #Crumple.ZONES then
+	local zones = #Crumple.ZONES
+	if #parts ~= zones and #parts ~= zones + #Crumple.SPOTS then
 		return out
 	end
 	local values = {}
@@ -120,96 +162,75 @@ function Crumple.decode(text: any): State
 		if n == nil or n ~= n then
 			return out
 		end
-		values[i] = clamp01(n)
+		values[i] = n
 	end
-	for i, zone in Crumple.ZONES do
-		setLevel(out, zone, values[i])
+	for i, value in values do
+		if i <= zones then
+			setLevel(out, Crumple.ZONES[i], clamp01(value))
+		else
+			setLevel(out, Crumple.SPOTS[i - zones], math.clamp(value, -1, 1))
+		end
 	end
 	return out
 end
 
--- Squash along the car's length: the nose and tail are pulled toward the middle.
-function Crumple.warpZ(z: number, halfLength: number, front: number, rear: number): number
-	local zf = -0.15 * halfLength
-	local zr = 0.25 * halfLength
-	if z < zf then
-		return zf + (z - zf) * (1 - 0.38 * front)
-	elseif z > zr then
-		return zr + (z - zr) * (1 - 0.34 * rear)
-	end
-	return z
+-- How hard a point across the hit side is pushed: most where the hit was, less away from it, never nothing.
+local function reach(along: number, at: number, least: number, width: number): number
+	local d = (along - at) / width
+	return least + (1 - least) * math.exp(-d * d)
 end
 
--- Squash across the car's width: the flanks are pulled toward the middle.
-function Crumple.warpX(x: number, halfWidth: number, left: number, right: number): number
-	local xl = -0.35 * halfWidth
-	local xr = 0.35 * halfWidth
-	if x < xl then
-		return xl + (x - xl) * (1 - 0.30 * left)
-	elseif x > xr then
-		return xr + (x - xr) * (1 - 0.30 * right)
-	end
-	return x
-end
+local END_FROM = 0.27 -- the crush zone at either end starts this far from the middle (shares of half the length)
+local END_DEPTH = 0.36
+local SIDE_FROM = 0.3
+local SIDE_DEPTH = 0.42
 
--- Squash of the roof: yStart is the height where the roof zone begins.
-function Crumple.warpY(y: number, yStart: number, top: number): number
-	if y > yStart then
-		return yStart + (y - yStart) * (1 - 0.35 * top)
-	end
-	return y
-end
-
--- Where a point of the body ends up, for the meshes that are bent vertex by vertex: the squashes above, plus a hood (and
--- trunk lid) that buckles upward, a nose that sags and is pushed in further on one corner, flanks bowled in and a roof
--- that caves, all with creases. Depends on the point only, so vertices that touch stay together.
-function Crumple.dent(
-	x: number,
-	y: number,
-	z: number,
-	s: State,
-	halfWidth: number,
-	halfLength: number,
-	yStart: number,
-	midY: number,
-	seed: number
-): (number, number, number)
-	local nx = Crumple.warpX(x, halfWidth, s.Left, s.Right)
-	local ny = Crumple.warpY(y, yStart, s.Top)
-	local nz = Crumple.warpZ(z, halfLength, s.Front, s.Rear)
-	local high = clamp01((y - midY) / math.max(0.1, yStart - midY))
-	local function crease(salt: number, size: number): number
-		return math.noise(x * size + seed * 0.37, y * size + salt * 9.1, z * size)
-	end
-	for _, e in { { s.Front, -1, 7 }, { s.Rear, 1, 8 } } do
-		local amount, way, salt = e[1], e[2], e[3]
-		local t = clamp01((way * z / halfLength - 0.2) / 0.8)
+-- Where a point of the straight body goes. w, h, l: half width, height, half length of the car.
+function Crumple.move(x: number, y: number, z: number, s: State, w: number, h: number, l: number): (number, number, number)
+	local nx, ny, nz = x, y, z
+	local high = clamp01((y / h - 0.12) / 0.5)
+	for _, e in { { s.Front, s.FrontAt, -1 }, { s.Rear, s.RearAt, 1 } } do
+		local amount, at, way = e[1], e[2], e[3]
+		local t = clamp01((way * z / l - END_FROM) / (1 - END_FROM))
 		if amount > 0 and t > 0 then
-			local corner = clamp01(0.5 + Crumple.jitter(seed, salt) * x / halfWidth)
-			nz -= way * amount * t * t * (0.35 + 1.5 * corner)
-			ny += amount * high * math.sin(t * math.pi) ^ 2 * (1.15 + 0.7 * crease(salt, 0.6))
-			ny -= amount * t * t * 0.45 * (1 - high * 0.5)
-			nz -= way * math.abs(crease(salt + 2, 0.85)) * amount * t * 1.3
-			nx += crease(salt + 4, 0.7) * amount * t * 0.9
-			ny += crease(salt + 6, 0.8) * amount * t * 0.6
+			local push = amount * reach(x / w, at, 0.42, 0.85)
+			nz -= way * push * t ^ 1.25 * END_DEPTH * l
+			-- The lid buckles up, the bumper sags, the corner that was hit is dragged inwards.
+			ny += push * (0.21 * h * high * math.sin(t * math.pi) ^ 2 - 0.07 * h * t * t)
+			nx -= push * t * t * 0.1 * w * (x / w + at * 0.6)
 		end
 	end
-	for _, e in { { s.Left, -1, 17 }, { s.Right, 1, 18 } } do
-		local amount, way, salt = e[1], e[2], e[3]
-		local t = clamp01((way * x / halfWidth - 0.3) / 0.7)
+	for _, e in { { s.Left, s.LeftAt, -1 }, { s.Right, s.RightAt, 1 } } do
+		local amount, at, way = e[1], e[2], e[3]
+		local t = clamp01((way * x / w - SIDE_FROM) / (1 - SIDE_FROM))
 		if amount > 0 and t > 0 then
-			local along = z / halfLength - Crumple.jitter(seed, salt) * 0.25
-			local bowl = math.exp(-along * along * 4)
-			nx -= way * amount * t * (0.95 * bowl + 0.9 * math.abs(crease(salt, 0.8)))
-			ny += crease(salt + 2, 0.8) * amount * t * 0.5
+			nx -= way * amount * reach(z / l, at, 0.12, 0.42) * t * SIDE_DEPTH * w
+			ny += amount * reach(z / l, at, 0, 0.42) * t * 0.05 * h
 		end
 	end
-	if s.Top > 0 and y > yStart then
-		local mid = clamp01(1 - (x * x) / (halfWidth * halfWidth))
-		ny -= s.Top * (y - yStart) * (0.35 * mid + 0.45 * math.abs(crease(27, 1)))
-		nx += crease(29, 0.9) * s.Top * 0.4
+	if s.Top > 0 then
+		local up = clamp01((y / h - 0.5) / 0.5)
+		ny -= s.Top * up * 0.24 * h * (1 - 0.35 * (x / w) * (x / w))
+		nx += s.Top * up * 0.07 * w
 	end
 	return nx, ny, nz
+end
+
+-- The bent car's box: x from, x to, z from, z to. It lies at the average depth of each side, so other cars end up
+-- against the metal, not in the air before it.
+function Crumple.box(s: State, w: number, h: number, l: number): (number, number, number, number)
+	local function mean(axis: number, list: { { number } }): number
+		local sum = 0
+		for _, p in list do
+			local v = { Crumple.move(p[1] * w, 0.4 * h, p[2] * l, s, w, h, l) }
+			sum += v[axis]
+		end
+		return sum / #list
+	end
+	return mean(1, { { -1, -0.5 }, { -1, 0 }, { -1, 0.5 } }),
+		mean(1, { { 1, -0.5 }, { 1, 0 }, { 1, 0.5 } }),
+		mean(3, { { -0.7, -1 }, { 0, -1 }, { 0.7, -1 } }),
+		mean(3, { { -0.7, 1 }, { 0, 1 }, { 0.7, 1 } })
 end
 
 -- The zone a small part belongs to, from its centre in car space.

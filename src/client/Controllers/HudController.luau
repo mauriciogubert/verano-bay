@@ -22,6 +22,7 @@ local Caption = require(ReplicatedStorage.Shared.Util.Caption)
 local HudText = require(ReplicatedStorage.Shared.Util.HudText)
 local RouteLine = require(ReplicatedStorage.Shared.Util.RouteLine)
 local RouteStore = require(ReplicatedStorage.Shared.Util.RouteStore)
+local Armor = require(ReplicatedStorage.Shared.Logic.Armor)
 local LimbFigure = require(ReplicatedStorage.Shared.Util.LimbFigure)
 local Weapons = require(ReplicatedStorage.Shared.Config.Weapons)
 local Modal = require(ReplicatedStorage.Shared.Util.Modal)
@@ -560,8 +561,9 @@ local function drawMap(now: number, dt: number)
 	north.Position = UDim2.fromOffset(nx, ny)
 
 	LimbFigure.show(body, character :: Model)
-	local armor = (player:GetAttribute("Armor") :: number?) or 0
-	body:armor(math.clamp(armor / math.max(1, (player:GetAttribute("ArmorCap") :: number?) or 50), 0, 1))
+	for _, region in Armor.REGIONS do
+		body:armor(region, Armor.share(player, region))
+	end
 end
 
 local function layout()
@@ -605,7 +607,16 @@ local function drawTimers(now: number)
 	if player:GetAttribute("Jailed") == true then
 		local left = math.ceil(((player:GetAttribute("JailUntil") :: number?) or 0) - Workspace:GetServerTimeNow())
 		left = math.max(0, left)
-		Caption.hold("jail", string.format("Verano County Lockup. %d:%02d to go.", left // 60, left % 60), 1)
+		local pockets = ""
+		for item, name in { Cutters = "wire cutters", SheetRope = "a sheet rope", Keycard = "a keycard" } do
+			if player:GetAttribute(item) == true then
+				pockets ..= (if pockets == "" then " You have " else " and ") .. name
+			end
+		end
+		if pockets ~= "" then
+			pockets ..= "."
+		end
+		Caption.hold("jail", string.format("Verano Bay Prison. %d:%02d to go.%s", left // 60, left % 60, pockets), 1)
 	else
 		Caption.hold("jail", nil)
 	end

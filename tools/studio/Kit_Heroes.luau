@@ -533,7 +533,7 @@ function ADS.planet(P)
 	P.arc(0, 0, 0.27, 0.27, 7, "#d13aa6", 200, 340)
 	P.poly({ { -0.42, -0.17 }, { -0.4, -0.1 }, { 0.42, 0.17 }, { 0.4, 0.1 } }, "#ffd15c")
 	P.arc(-0.08, 0.12, 0.05, 0.05, 8, "#ff9bd8")
-	P.text("ORBITA TRAVEL", 0.5, 0.11, 0.92, 0.17, "cyan")
+	P.text("TRAVEL AGENCY", 0.5, 0.11, 0.92, 0.17, "cyan")
 end
 function ADS.cat(P)
 	P.bg("#12b8c9")
@@ -1039,8 +1039,8 @@ function T.Hospital(MK)
 		tree(K, p[1], 0.9, p[2], p[3], if i % 2 == 0 then "#4f9f46" else "#69b34c", i + 9)
 	end
 	K:layer("trim"):color(hex(TD)):box(-7, 0.9, -108, 38, 7, 2.4):color(hex(W)):box(-7, 0.9, -108, 41, 1.3, 4.4)
-	K:sign("ST. INES MEDICAL CENTER", -7, 5.1, -109.5, 35, 4.2, "f", { ink = "#ffffff", glow = true })
-	K:sign("ST. INES MEDICAL CENTER", -7, 5.1, -106.5, 35, 4.2, "k", { ink = "#ffffff", glow = true })
+	K:sign("HOSPITAL", -7, 5.1, -109.5, 35, 4.2, "f", { ink = "#ffffff", glow = true })
+	K:sign("HOSPITAL", -7, 5.1, -106.5, 35, 4.2, "k", { ink = "#ffffff", glow = true })
 	return K
 end
 
@@ -1842,7 +1842,7 @@ function T.HR_Heron(MK) -- shell: x -40.8..40.8, z -27.8..27.8, roof top 21.8; g
 				P.to(0.5, 0.5)
 				P.arc(0, 0, 0.5, 0.5, 14, VI)
 				P.arc(0, 0, 0.43, 0.43, 14, "#1b1440")
-				K:sign("TYRES\nREPAIR\n24 H", 0, 0, -0.9, 6.6, 6.6, "f", { ink = "#ffe9b0", glow = true })
+				K:sign("TIRES\nREPAIR\n24 H", 0, 0, -0.9, 6.6, 6.6, "f", { ink = "#ffe9b0", glow = true })
 			end)
 		end
 	end)
@@ -3312,6 +3312,19 @@ end
 
 -- [/HR_Jewelers]
 
+-- The underside of a roof band that hangs over a 70 x 50 shop: only the rim, so the shop below keeps its own ceiling.
+local function brim(K, y, w, d)
+	for _, q in {
+		{ 0, -(d + 49) / 4, w, (d - 49) / 2 },
+		{ 0, (d + 49) / 4, w, (d - 49) / 2 },
+		{ -(w + 69) / 4, 0, (w - 69) / 2, 49 },
+		{ (w + 69) / 4, 0, (w - 69) / 2, 49 },
+	} do
+		K:box(q[1], y, q[2], q[3], 0.01, q[4], { bottom = true, skip = "lrfkt" })
+	end
+	return K
+end
+
 -- [HR_Mart]
 -- A shop window on a solid wall: glass with shelves of goods behind it.
 local function goods(K, x, y, w, h, col, seed)
@@ -3342,11 +3355,12 @@ function T.HR_Mart(MK) -- shell: x -35..35, z -25..25, roof top 19.05; door x -6
 	local W, D, CR, YL, RED = "#f6f2ea", "#2b323d", "#fbeed2", "#ffc93a", "#d8402c"
 	-- fascia: a tinted box with two stripes right round, higher over the door
 	K:layer("paint"):color(Color3.new(1, 1, 1))
-	K:box(0, 14.4, 0, 73.2, 8, 53.2, { bottom = true, skip = "t" })
+	brim(K, 14.4, 73.2, 53.2):box(0, 14.4, 0, 73.2, 8, 53.2, { skip = "t" })
 	K:box(0, 22.4, -23.4, 40, 8.6, 6.4)
 	K:layer("trim"):color(hex(W))
-	K:box(0, 16, 0, 73.7, 1.1, 53.7, { bottom = true }):box(0, 18, 0, 73.7, 0.6, 53.7, { bottom = true })
-	K:box(0, 22.4, 0, 74.4, 0.9, 54.4, { bottom = true, top = hex("#8a919c") })
+	brim(K, 16, 73.7, 53.7):box(0, 16, 0, 73.7, 1.1, 53.7)
+	brim(K, 18, 73.7, 53.7):box(0, 18, 0, 73.7, 0.6, 53.7)
+	brim(K, 22.4, 74.4, 54.4):box(0, 22.4, 0, 74.4, 0.9, 54.4, { top = hex("#8a919c") })
 	K:color(hex("#767d88")):box(0, 23.2, 1, 71, 0.2, 50, { skip = "fklr" })
 	K:color(hex(D)):box(0, 31, -23.4, 41.4, 1, 7.6, { bottom = true })
 	for _, k in { 0, 180 } do
@@ -3429,9 +3443,12 @@ function T.HR_Gas(MK) -- shell: x -35..35, z -25..25, roof top 19.05; door x -6.
 	local W, GR, DG, LM, D, ST = "#f5f7f6", "#14936c", "#0c5a46", "#c8e04a", "#2b323d", "#b9c1ca"
 	local NEO = "#16c98a"
 	-- shop: a white wave roof line over a green band
-	K:layer("trim"):color(hex(GR)):box(0, 13.6, 0, 73, 4.6, 53, { bottom = true, skip = "t" })
-	K:color(hex(LM)):box(0, 18.2, 0, 73.6, 1, 53.6, { bottom = true, skip = "t" })
-	K:color(hex(W)):box(0, 19.2, 0, 74.4, 3.6, 54.4, { bottom = true, top = hex("#98a1ab") })
+	K:layer("trim"):color(hex(GR))
+	brim(K, 13.6, 73, 53):box(0, 13.6, 0, 73, 4.6, 53, { skip = "t" })
+	K:color(hex(LM))
+	brim(K, 18.2, 73.6, 53.6):box(0, 18.2, 0, 73.6, 1, 53.6, { skip = "t" })
+	K:color(hex(W))
+	brim(K, 19.2, 74.4, 54.4):box(0, 19.2, 0, 74.4, 3.6, 54.4, { top = hex("#98a1ab") })
 	for _, k in { 0, 180 } do
 		K:at(CF(0, 0, 0) * ANG(0, rad(k), 0) * CF(0, 0, -26.5), function()
 			neon(K, 0, 13.1, 73.6, 0.7, 0.4, NEO, "", -0.4)
@@ -4086,16 +4103,7 @@ function T.HR_Halcyon(MK) -- shaft x, z -75..75, y 0.61..298.1; glass level 298.
 	end)
 	-- front: lobby, a giant watch dial under the glass level
 	K:at(CF(0, 0, -75), function()
-		for i = -3, 3 do
-			K:layer("lit")
-			pane(K, i * 7, 0.6, 7, 9.4, 0.3, "#c2a273")
-			pane(K, i * 7, 10.8, 7, 9.6, 0.3, "#b38a58")
-		end
-		K:layer("trim")
-		for i = 0, 7 do
-			bar(K, -24.5 + i * 7, 0.6, 0.7, 20, 0.6, "#141a2a", "tb")
-		end
-		bar(K, 0, 10, 49, 0.8, 0.6, "#141a2a", "lr")
+		K:layer("trim") -- the glass front and the lobby behind it: Kit_Halcyon
 		pane(K, 0, 20.4, 49, 6.6, 0.4, "#10162b")
 		letters(K, "HALCYON", 0, 21.4, 4.6, 0.55, "#28c4f0")
 		for _, s in { -1, 1 } do
@@ -4226,7 +4234,7 @@ local PLACES = {
 	{ kit = "HR_Corso", at = "HeistSites.CorsoMarinaDecor", frame = CF(1580, 0, -420) * ANG(0, pi, 0), hide = { "Sign", "RoofPlane" } },
 	{ kit = "HR_Heron", at = "HeistSites.NightHeronDecor", frame = CF(-1600, 0, -979) * ANG(0, pi, 0), hide = { "Sign" },
 		look = { FrontWall = { "#8f4030" }, BackWall = { "#8f4030" }, SideWall = { "#8f4030" }, Roof = { "#7a8190" } }, solid = { { 62, 0, -46, 2.4, 20, 2.4 } } },
-	{ kit = "HR_Casino", at = "HeistSites.GoldenTernDecor", frame = CF(1585, 0, 316), hide = { { "Sign", 100 }, { "Sign", 90 }, { "Sign", 40 } } },
+	{ kit = "HR_Casino", at = "HeistSites.GoldenTernDecor", frame = CF(1585, 0, 288), hide = { { "Sign", 100 }, { "Sign", 90 }, { "Sign", 40 } } },
 	{ kit = "HR_Hangar", at = "HeistSites.PelicanCargoDecor", frame = CF(-1480, 0, 505), hide = { { "Sign", 60 } },
 		solid = { { -84.5, 0, 42, 2, 38, 2 }, { -84.5, 0, 59, 2, 38, 2 }, { -84.5, 0, 76, 2, 38, 2 }, { -84.5, 0, 93, 2, 38, 2 }, { -84.5, 0, 110, 2, 38, 2 }, { -84.5, 0, 127, 2, 38, 2 }, { -84.5, 0, 144, 2, 38, 2 }, { 84.5, 0, 42, 2, 38, 2 }, { 84.5, 0, 59, 2, 38, 2 }, { 84.5, 0, 76, 2, 38, 2 }, { 84.5, 0, 93, 2, 38, 2 }, { 84.5, 0, 110, 2, 38, 2 }, { 84.5, 0, 127, 2, 38, 2 }, { 84.5, 0, 144, 2, 38, 2 }, { 34.6, 0, -150, 2.6, 21, 2.6 }, { 65.4, 0, -150, 2.6, 21, 2.6 } } },
 	{ kit = "HR_Airfield", at = "HeistSites.PelicanFieldDecor", frame = CF(-1480, 0, 505),
@@ -4249,8 +4257,7 @@ local PLACES = {
 				block(art, q)
 			end
 		end },
-	{ kit = "HR_Prison", at = "Lockup.PrisonDecor", frame = CF(2816.952, 0, 1021.369) * ANG(0, rad(5.384), 0), also = { at = "Lockup", hide = { { "Sign", 60 } } },
-		solid = { { 23, 0, -131, 10.4, 35, 9.4 }, { -23, 0, -131, 10.4, 35, 9.4 }, { 117, 0, 6.4, 6, 14, 6 } } },
+	-- the prison has its own kit and tool: Kit_Prison, BuildPrison
 	{ kit = "HR_Jewelers", at = "Landmarks.Blocks.MarisolJewelers", frame = "Floor", hide = { "Sign" }, look = walls("#f4ead6"), solid = { { -41, 0.6, 38, 5, 5, 5 } } },
 	{ kit = "HR_Mart", at = "Landmarks.Blocks.SunnyMart", frame = "Floor", hide = { "Sign" }, look = walls("#f7efe0", "#e6e2da"), tint = "#ff8c26",
 		solid = { { -30, 0.6, -27, 6, 6.6, 2.6 }, { 29, 0.6, -26.8, 5, 4.4, 2 } } },

@@ -2,7 +2,8 @@
 -- PhoneController: the phone. M (DPadUp, or the button on touch screens) takes it out and puts it away.
 -- It has a home screen with a reminders card and one icon per module in Client.Phone.Apps. An app module returns
 --   { id, title, icon, order, full?, open(page, phone) -> close?, badge?() -> number, start?(phone), widget?() -> { line } }
--- `phone` offers openApp(id, argument), home(), close(), isOpen(), scale(), notify(appId, title, text), refresh().
+-- `phone` offers openApp(id, argument), home(), close(), isOpen(), scale(), quiet(appId),
+-- notify(appId, title, text, seconds?, argument?, face?).
 -- While it is out the player attribute PhoneUp is true and Modal has the panel "Phone" (the mouse is free, walking works).
 
 local GuiService = game:GetService("GuiService")
@@ -16,6 +17,7 @@ local UserInputService = game:GetService("UserInputService")
 local Art = require(ReplicatedStorage.Shared.Config.Art)
 local Modal = require(ReplicatedStorage.Shared.Util.Modal)
 local PhoneFolder = script.Parent.Parent:WaitForChild("Phone")
+local Banners = require(PhoneFolder:WaitForChild("Banners"))
 local Kit = require(PhoneFolder:WaitForChild("Kit"))
 local Jobs = require(PhoneFolder:WaitForChild("Jobs"))
 
@@ -47,18 +49,12 @@ local screen: Frame
 local content: Frame
 local clockLabel: TextLabel
 local touchButton: ImageButton
-local banner: Frame
-local bannerText: TextLabel
-local bannerTitle: TextLabel
-local bannerIcon: ImageLabel
 local apps: { App } = {}
 local byId: { [string]: App } = {}
 local isOpen = false
 local current: string? = nil
 local closeApp: (() -> ())? = nil
 local closeContext: InputContext? = nil
-local bannerApp = ""
-local bannerUntil = 0
 
 local function wipe()
 	if closeApp then
@@ -318,26 +314,7 @@ local function build()
 		end
 	end)
 
-	-- A message while the phone is in the pocket (or in another app).
-	banner = Kit.frame(gui, UDim2.new(1, 340, 0, 120), UDim2.fromOffset(300, 64), Kit.BACK, 18)
-	banner.Name = "Banner"
-	banner.Visible = false
-	banner.ZIndex = 80
-	bannerIcon = Kit.icon(banner, nil, UDim2.fromOffset(12, 13), 38)
-	bannerTitle =
-		Kit.text(banner, "", 15, { font = Kit.BOLD, at = UDim2.fromOffset(60, 11), size = UDim2.new(1, -72, 0, 20) })
-	bannerText =
-		Kit.text(banner, "", 14, { color = Kit.SOFT, at = UDim2.fromOffset(60, 32), size = UDim2.new(1, -72, 0, 20) })
-	local press = Instance.new("TextButton")
-	press.BackgroundTransparency = 1
-	press.Text = ""
-	press.Size = UDim2.fromScale(1, 1)
-	press.Activated:Connect(function()
-		show(true)
-		openApp(bannerApp)
-		bannerUntil = 0
-	end)
-	press.Parent = banner
+	Banners.build(gui)
 
 	touchButton = Instance.new("ImageButton")
 	touchButton.Name = "Touch"
@@ -376,22 +353,29 @@ end
 function phone.scale(): number
 	return scaler.Scale
 end
-function phone.notify(id: string, title: string, text: string)
+-- A card at the top right. seconds: how long it stays (6); argument: handed to the app when it is tapped; face: the picture
+-- of whoever wrote.
+function phone.notify(id: string, title: string, text: string, seconds: number?, argument: any?, face: any?)
 	if phone.isOpen(id) then
 		return
 	end
 	local app = byId[id]
-	bannerApp = id
-	Art.set(bannerIcon, if app then app.icon else Art.apps.messages)
-	bannerTitle.Text, bannerText.Text = title, text
-	bannerUntil = os.clock() + 5
-	banner.Visible = true
-	TweenService:Create(banner, SLIDE, { Position = UDim2.new(1, -326, 0, 120) }):Play()
-	task.delay(5.05, function()
-		if os.clock() >= bannerUntil then
-			TweenService:Create(banner, SLIDE, { Position = UDim2.new(1, 340, 0, 120) }):Play()
-		end
-	end)
+	Banners.push({
+		app = id,
+		title = title,
+		text = text,
+		icon = if app then app.icon else Art.apps.messages,
+		face = face,
+		seconds = seconds,
+		tap = function()
+			phone.openApp(id, argument)
+		end,
+	})
+end
+
+-- Takes an app's cards away early.
+function phone.quiet(id: string)
+	Banners.drop(id)
 end
 
 PhoneController.phone = phone

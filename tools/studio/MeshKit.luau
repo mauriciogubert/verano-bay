@@ -11,6 +11,8 @@
 --   "lit" windows that glow at night; "neon" always glowing; "night" neon that is on at night only.
 --   K:size(w, d, h)             lot footprint and height; K.tints = { "#..", ... } colours the paint layer may take
 --   K:sign(text, x, y, z, w, h, "f", { ink, board, glow })   real text on a building
+--   K.smooth = 40               smooth shading: edges flatter than this many degrees are rounded off by light
+--   K.rig = { x = {...}, y = {...}, z = {...} }   bones the published meshes can be bent with
 --   K.collide = { paint = "hull", trim = "none" }   per layer: "precise" (default), "hull", "box", "none"
 -- Space: front of a building faces -Z, ground is y = 0, studs. Faces are given counter-clockwise seen from outside.
 
@@ -396,7 +398,98 @@ local FIDELITY = {
 	precise = Enum.CollisionFidelity.PreciseConvexDecomposition,
 }
 
-local function editable(layer)
+-- Corner normals for smooth shading: every corner averages the faces that meet there, except across a sharper edge.
+local function smoothNormals(layer, angle)
+	local limit = math.cos(math.rad(angle))
+	local normals, at = {}, {}
+	local function key(p)
+		return `{math.round(p.X * 400)},{math.round(p.Y * 400)},{math.round(p.Z * 400)}`
+	end
+	local keys = table.create(#layer.verts)
+	for i, p in layer.verts do
+		keys[i] = key(p)
+	end
+	for i, f in layer.faces do
+		local a, b, c = layer.verts[f[1]], layer.verts[f[2]], layer.verts[f[3]]
+		local n = (b - a):Cross(c - a)
+		normals[i] = { n, if n.Magnitude > 1e-9 then n.Unit else Vector3.yAxis }
+		for k = 1, 3 do
+			local id = keys[f[k]]
+			local list = at[id]
+			if list == nil then
+				list = {}
+				at[id] = list
+			end
+			table.insert(list, i)
+		end
+	end
+	return function(i, corner)
+		local own = normals[i][2]
+		local sum = Vector3.zero
+		for _, other in at[keys[layer.faces[i][corner]]] do
+			if normals[other][2]:Dot(own) >= limit then
+				sum += normals[other][1]
+			end
+		end
+		return if sum.Magnitude > 1e-9 then sum.Unit else own
+	end
+end
+
+-- A skeleton: a grid of bones "i_j_k" at the crossings of rig.x, rig.y and rig.z. Every point hangs between four corners
+-- of its cell (the simplex it lies in), so moving bones bends the mesh like sheet metal, the same in every mesh of the
+-- model. Only bones that hold something are made. (CrumpleController moves them.)
+local function skeleton(em, layer, ids, mid, rig)
+	local bones = {}
+	local function bone(i, j, k)
+		local name = `{i}_{j}_{k}`
+		if not bones[name] then
+			bones[name] = em:AddBone({ Name = name, CFrame = CFrame.new(Vector3.new(rig.x[i], rig.y[j], rig.z[k]) - mid), Virtual = false })
+		end
+		return bones[name]
+	end
+	local function span(list, v)
+		for i = 1, #list - 1 do
+			if v <= list[i + 1] or i == #list - 1 then
+				return i, math.clamp((v - list[i]) / (list[i + 1] - list[i]), 0, 1)
+			end
+		end
+		return 1, 0
+	end
+	local done = {}
+	for i, p in layer.verts do
+		if done[ids[i]] then
+			continue
+		end
+		done[ids[i]] = true
+		local at = {}
+		local steps = {}
+		for axis, list in { rig.x, rig.y, rig.z } do
+			local cell, share = span(list, if axis == 1 then p.X elseif axis == 2 then p.Y else p.Z)
+			at[axis] = cell
+			steps[axis] = { axis, share }
+		end
+		table.sort(steps, function(a, b)
+			return a[2] > b[2] or a[2] == b[2] and a[1] < b[1]
+		end)
+		local held, weights = {}, {}
+		local last = 1
+		for n = 1, 4 do
+			local nextShare = if n <= 3 then steps[n][2] else 0
+			if last - nextShare > 1e-4 then
+				table.insert(held, bone(at[1], at[2], at[3]))
+				table.insert(weights, last - nextShare)
+			end
+			if n <= 3 then
+				at[steps[n][1]] += 1
+				last = nextShare
+			end
+		end
+		em:SetVertexBones(ids[i], held)
+		em:SetVertexBoneWeights(ids[i], weights)
+	end
+end
+
+local function editable(layer, smooth, rig)
 	local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
 	for _, p in layer.verts do
 		lo, hi = lo:Min(p), hi:Max(p)
@@ -404,11 +497,24 @@ local function editable(layer)
 	local mid = (lo + hi) / 2
 	local em = AssetService:CreateEditableMesh()
 	local ids = table.create(#layer.verts)
+	local shared = {}
 	for i, p in layer.verts do
-		ids[i] = em:AddVertex(p - mid)
+		if smooth then -- corners at the same spot share one vertex (a mesh holds 60,000 at most)
+			local key = `{math.round(p.X * 400)},{math.round(p.Y * 400)},{math.round(p.Z * 400)}`
+			ids[i] = shared[key] or em:AddVertex(p - mid)
+			shared[key] = ids[i]
+		else
+			ids[i] = em:AddVertex(p - mid)
+		end
 	end
-	local colors = {}
-	for _, f in layer.faces do
+	local colors, directions = {}, {}
+	local function normalId(n)
+		local key = `{math.round(n.X * 500)},{math.round(n.Y * 500)},{math.round(n.Z * 500)}`
+		directions[key] = directions[key] or em:AddNormal(n)
+		return directions[key]
+	end
+	local normalOf = if smooth then smoothNormals(layer, smooth) else nil
+	for i, f in layer.faces do
 		local ok, id = pcall(em.AddTriangle, em, ids[f[1]], ids[f[2]], ids[f[3]])
 		if ok and id then
 			local key = f[4]:ToHex()
@@ -418,7 +524,13 @@ local function editable(layer)
 				colors[key] = c
 			end
 			em:SetFaceColors(id, { c, c, c })
+			if normalOf then
+				em:SetFaceNormals(id, { normalId(normalOf(i, 1)), normalId(normalOf(i, 2)), normalId(normalOf(i, 3)) })
+			end
 		end
+	end
+	if rig then
+		skeleton(em, layer, ids, mid, rig)
 	end
 	return em, mid, hi - lo
 end
@@ -434,7 +546,7 @@ local function output(self, publish)
 			continue
 		end
 		tris += #layer.faces
-		local em, mid, size = editable(layer)
+		local em, mid, size = editable(layer, self.smooth, self.rig)
 		local kind = LOOK[name] or LOOK[name:match("^%a+")] or LOOK.trim
 		local content
 		if publish then

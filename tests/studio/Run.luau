@@ -40,8 +40,9 @@ local SPECS = {
 	"NpcAnim",
 	"CameraFeel",
 	"Crumple",
+	"Crash",
 	"Island",
-	"GunModels",
+	"Armor",
 	"Qte",
 	"Heist",
 	"Hud",
@@ -49,6 +50,9 @@ local SPECS = {
 	"Limbs",
 	"Route",
 	"CarMods",
+	"Look",
+	"Prison",
+	"Phone",
 }
 
 return function(Shared: Instance): { passed: number, failed: number, lines: { string } }

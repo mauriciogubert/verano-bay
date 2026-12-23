@@ -64,7 +64,7 @@ end
 local Vehicles: { [string]: VehicleSpec } = {
 	KaitoMino = {
 		id = "KaitoMino",
-		displayName = "Kaito Mino",
+		displayName = "Minnie Coupa",
 		class = "Compact",
 		price = 0,
 		rank = 1,
@@ -92,7 +92,7 @@ local Vehicles: { [string]: VehicleSpec } = {
 	},
 	HaldenBrawler = {
 		id = "HaldenBrawler",
-		displayName = "Halden Brawler",
+		displayName = "Dodger Challanger",
 		class = "Muscle",
 		price = 28000,
 		rank = 6,
@@ -120,7 +120,7 @@ local Vehicles: { [string]: VehicleSpec } = {
 	},
 	HaldenSentinel = {
 		id = "HaldenSentinel",
-		displayName = "Halden Sentinel",
+		displayName = "Fjord Crown Vik",
 		class = "Police",
 		price = 0,
 		rank = 0,
@@ -148,7 +148,7 @@ local Vehicles: { [string]: VehicleSpec } = {
 	},
 	BrandtArlo = {
 		id = "BrandtArlo",
-		displayName = "Brandt Arlo",
+		displayName = "Volkswagg Golph",
 		class = "Sedan",
 		price = 9000, -- sold from Phase 4
 		rank = 2,
@@ -176,7 +176,7 @@ local Vehicles: { [string]: VehicleSpec } = {
 	},
 	HaldenHauler = {
 		id = "HaldenHauler",
-		displayName = "Halden Hauler",
+		displayName = "Fjord F-Rapter",
 		class = "Pickup",
 		price = 14000, -- sold from Phase 4
 		rank = 4,
@@ -204,7 +204,7 @@ local Vehicles: { [string]: VehicleSpec } = {
 	},
 	BrandtKestrel = {
 		id = "BrandtKestrel",
-		displayName = "Brandt Kestrel",
+		displayName = "Mercadez G-Waggon",
 		class = "SUV",
 		price = 35000,
 		rank = 8,
@@ -289,7 +289,7 @@ local Vehicles: { [string]: VehicleSpec } = {
 	-- Heist vehicles: the showroom's supercar and the ramp motorcycle. Neither is sold.
 	CorsoVento = {
 		id = "CorsoVento",
-		displayName = "Corso Vento",
+		displayName = "Lambardi Aventor",
 		class = "Super",
 		price = 0,
 		rank = 0,
@@ -317,7 +317,7 @@ local Vehicles: { [string]: VehicleSpec } = {
 	},
 	KaitoRush = {
 		id = "KaitoRush",
-		displayName = "Kaito Rush",
+		displayName = "Kawasabi Ninjo",
 		class = "Sports",
 		price = 0,
 		rank = 0,
@@ -381,13 +381,13 @@ local function resize(id: string, size: Vector3, wheelbase: number, wheelRadius:
 	local spec = Vehicles[id]
 	spec.size, spec.wheelbase, spec.wheelRadius, spec.wheel, spec.color = size, wheelbase, wheelRadius, wheel, color
 end
-resize("CorsoVento", Vector3.new(7.25, 4.25, 17.1), 9.64, 1.22, "WheelY", Color3.fromRGB(232, 100, 28))
-resize("HaldenBrawler", Vector3.new(6.95, 5.1, 17.6), 10.4, 1.28, "WheelStar", Color3.fromRGB(122, 47, 160))
-resize("HaldenSentinel", Vector3.new(6.95, 5.35, 18.4), 10.4, 1.24, "WheelSteel", Color3.fromRGB(241, 242, 244))
-resize("BrandtArlo", Vector3.new(6.5, 5.2, 15.2), 9.4, 1.17, "WheelStar", Color3.fromRGB(176, 31, 36))
-resize("KaitoMino", Vector3.new(6.2, 5.2, 13.6), 9, 1.14, "WheelStar", Color3.fromRGB(194, 35, 31))
-resize("BrandtKestrel", Vector3.new(7, 7, 17.2), 10.3, 1.45, "WheelTen", Color3.fromRGB(38, 40, 45))
-resize("HaldenHauler", Vector3.new(7.6, 6.7, 20.2), 13, 1.6, "WheelTruck", Color3.fromRGB(176, 35, 31))
+resize("CorsoVento", Vector3.new(7.25, 4.15, 17.1), 9.67, 1.27, "WheelY", Color3.fromRGB(232, 100, 28))
+resize("HaldenBrawler", Vector3.new(6.98, 5.1, 17.8), 10.45, 1.31, "WheelStar", Color3.fromRGB(122, 47, 160))
+resize("HaldenSentinel", Vector3.new(6.95, 5.3, 18.5), 10.45, 1.26, "WheelSteel", Color3.fromRGB(241, 242, 244))
+resize("BrandtArlo", Vector3.new(6.5, 5.2, 15.3), 9.4, 1.2, "WheelStar", Color3.fromRGB(176, 31, 36))
+resize("KaitoMino", Vector3.new(6.2, 5.2, 13.7), 9, 1.17, "WheelStar", Color3.fromRGB(194, 35, 31))
+resize("BrandtKestrel", Vector3.new(7, 6.95, 17.4), 10.4, 1.48, "WheelSport", Color3.fromRGB(38, 40, 45))
+resize("HaldenHauler", Vector3.new(7.6, 6.7, 20.2), 13, 1.66, "WheelTruck", Color3.fromRGB(176, 35, 31))
 Vehicles.CorsoVento.price, Vehicles.CorsoVento.rank = 175000, 16
 
 type NewCar = {
@@ -456,7 +456,7 @@ local rgb = Color3.fromRGB
 -- Everyday
 add({
 	id = "KaitoSora",
-	name = "Kaito Sora",
+	name = "Toyoda Camri",
 	class = "Sedan",
 	price = 8000,
 	rank = 2,
@@ -464,16 +464,16 @@ add({
 	torque = 1300,
 	mph = 112,
 	grip = 0.2,
-	size = Vector3.new(6.55, 5.15, 17.3),
-	wheelbase = 10,
-	r = 1.17,
-	wheel = "WheelTen",
+	size = Vector3.new(6.55, 5.1, 17.4),
+	wheelbase = 10.1,
+	r = 1.2,
+	wheel = "WheelSport",
 	color = rgb(201, 204, 210),
 	fwd = true,
 })
 add({
 	id = "KaitoHachi",
-	name = "Kaito Hachi",
+	name = "Toyoda Hachi-86",
 	class = "Compact",
 	price = 12000,
 	rank = 3,
@@ -483,14 +483,14 @@ add({
 	grip = 0.19,
 	size = Vector3.new(6.1, 4.95, 15),
 	wheelbase = 8.57,
-	r = 1.1,
+	r = 1.12,
 	wheel = "WheelStar",
 	color = rgb(241, 240, 234),
 	health = 600,
 })
 add({
 	id = "HaldenRidge",
-	name = "Halden Ridge",
+	name = "Jeap Rangler",
 	class = "SUV",
 	price = 22000,
 	rank = 5,
@@ -498,9 +498,9 @@ add({
 	torque = 1650,
 	mph = 98,
 	grip = 0.21,
-	size = Vector3.new(6.8, 6.6, 15.4),
-	wheelbase = 9.2,
-	r = 1.55,
+	size = Vector3.new(6.8, 6.6, 15.5),
+	wheelbase = 9.25,
+	r = 1.6,
 	wheel = "WheelTruck",
 	color = rgb(217, 118, 26),
 	health = 1100,
@@ -508,7 +508,7 @@ add({
 })
 add({
 	id = "TaxiCab",
-	name = "City Cab",
+	name = "Crown Vik Cab",
 	class = "Traffic",
 	price = 0,
 	rank = 0,
@@ -516,9 +516,9 @@ add({
 	torque = 1250,
 	mph = 108,
 	grip = 0.2,
-	size = Vector3.new(6.95, 5.35, 18.4),
-	wheelbase = 10.4,
-	r = 1.24,
+	size = Vector3.new(6.95, 5.3, 18.5),
+	wheelbase = 10.45,
+	r = 1.26,
 	wheel = "WheelSteel",
 	color = rgb(244, 184, 26),
 	health = 900,
@@ -535,7 +535,7 @@ add({
 	grip = 0.2,
 	size = Vector3.new(7.5, 9.2, 22),
 	wheelbase = 13,
-	r = 1.45,
+	r = 1.5,
 	wheel = "WheelSteel",
 	color = rgb(244, 244, 241),
 	health = 1800,
@@ -545,7 +545,7 @@ add({
 -- Muscle and sports
 add({
 	id = "HaldenStallion",
-	name = "Halden Stallion '67",
+	name = "Fjord Mustango '67",
 	class = "Muscle",
 	price = 32000,
 	rank = 7,
@@ -553,16 +553,16 @@ add({
 	torque = 1700,
 	mph = 132,
 	grip = 0.2,
-	size = Vector3.new(6.6, 4.85, 16.7),
-	wheelbase = 9.8,
-	r = 1.24,
+	size = Vector3.new(6.6, 4.8, 16.9),
+	wheelbase = 10,
+	r = 1.26,
 	wheel = "WheelStar",
 	color = rgb(86, 92, 102),
 	health = 900,
 })
 add({
 	id = "KaitoTora",
-	name = "Kaito Tora",
+	name = "Toyoda Supera",
 	class = "Sports",
 	price = 45000,
 	rank = 9,
@@ -570,15 +570,15 @@ add({
 	torque = 1750,
 	mph = 146,
 	grip = 0.22,
-	size = Vector3.new(6.55, 4.8, 16.1),
-	wheelbase = 9.12,
-	r = 1.2,
+	size = Vector3.new(6.6, 4.75, 16.4),
+	wheelbase = 9.27,
+	r = 1.23,
 	wheel = "WheelStar",
 	color = rgb(239, 122, 24),
 })
 add({
 	id = "BrandtFalke",
-	name = "Brandt Falke",
+	name = "BNW M-Four",
 	class = "Sports",
 	price = 48000,
 	rank = 9,
@@ -586,15 +586,15 @@ add({
 	torque = 1850,
 	mph = 146,
 	grip = 0.225,
-	size = Vector3.new(6.8, 5.05, 17),
-	wheelbase = 10.2,
-	r = 1.26,
+	size = Vector3.new(6.85, 5, 17),
+	wheelbase = 10.22,
+	r = 1.28,
 	wheel = "WheelTen",
 	color = rgb(42, 99, 200),
 })
 add({
 	id = "KaitoRyujin",
-	name = "Kaito Ryujin",
+	name = "Nissen GT-Arr",
 	class = "Sports",
 	price = 75000,
 	rank = 11,
@@ -602,15 +602,15 @@ add({
 	torque = 2150,
 	mph = 155,
 	grip = 0.245,
-	size = Vector3.new(6.85, 5, 16.8),
-	wheelbase = 9.93,
-	r = 1.26,
+	size = Vector3.new(6.85, 5, 16.9),
+	wheelbase = 10,
+	r = 1.29,
 	wheel = "WheelTen",
 	color = rgb(141, 146, 154),
 })
 add({
 	id = "HaldenManta",
-	name = "Halden Manta",
+	name = "Chevrolay Corvetta",
 	class = "Sports",
 	price = 85000,
 	rank = 12,
@@ -618,15 +618,15 @@ add({
 	torque = 2000,
 	mph = 157,
 	grip = 0.24,
-	size = Vector3.new(6.95, 4.4, 16.5),
-	wheelbase = 9.73,
-	r = 1.24,
+	size = Vector3.new(6.95, 4.4, 16.6),
+	wheelbase = 9.76,
+	r = 1.27,
 	wheel = "WheelY",
 	color = rgb(242, 192, 20),
 })
 add({
 	id = "ReinhardtNeun",
-	name = "Reinhardt Neun RS",
+	name = "Porsha 992 RS",
 	class = "Sports",
 	price = 110000,
 	rank = 13,
@@ -635,15 +635,15 @@ add({
 	mph = 158,
 	grip = 0.26,
 	size = Vector3.new(6.75, 4.75, 16.1),
-	wheelbase = 8.78,
-	r = 1.24,
+	wheelbase = 8.83,
+	r = 1.27,
 	wheel = "WheelTen",
 	color = rgb(217, 220, 224),
 })
 -- Luxury and electric
 add({
 	id = "VoltraArc",
-	name = "Voltra Arc",
+	name = "Tezla Model Ess",
 	class = "Electric",
 	price = 42000,
 	rank = 8,
@@ -651,15 +651,15 @@ add({
 	torque = 2200,
 	mph = 142,
 	grip = 0.22,
-	size = Vector3.new(6.95, 5, 17.6),
-	wheelbase = 10.5,
-	r = 1.26,
-	wheel = "WheelDisc",
+	size = Vector3.new(6.95, 4.95, 17.7),
+	wheelbase = 10.55,
+	r = 1.29,
+	wheel = "WheelSport",
 	color = rgb(233, 231, 226),
 })
 add({
 	id = "VoltraSlab",
-	name = "Voltra Slab",
+	name = "Tezla Cybertruk",
 	class = "Electric",
 	price = 60000,
 	rank = 10,
@@ -669,7 +669,7 @@ add({
 	grip = 0.21,
 	size = Vector3.new(7.6, 6.5, 19.6),
 	wheelbase = 12.6,
-	r = 1.6,
+	r = 1.66,
 	wheel = "WheelDisc",
 	color = rgb(180, 185, 192),
 	health = 1600,
@@ -677,7 +677,7 @@ add({
 })
 add({
 	id = "HaldenBaron",
-	name = "Halden Baron",
+	name = "Cadilax Escalada",
 	class = "SUV",
 	price = 50000,
 	rank = 9,
@@ -685,17 +685,17 @@ add({
 	torque = 2050,
 	mph = 120,
 	grip = 0.205,
-	size = Vector3.new(7.4, 6.8, 19),
-	wheelbase = 11,
-	r = 1.5,
-	wheel = "WheelY",
+	size = Vector3.new(7.4, 6.8, 19.2),
+	wheelbase = 11.1,
+	r = 1.54,
+	wheel = "WheelDisc",
 	color = rgb(23, 24, 28),
 	health = 1300,
 	travel = 1.6,
 })
 add({
 	id = "BrandtRegent",
-	name = "Brandt Regent",
+	name = "Mercadez S-Klass",
 	class = "Luxury",
 	price = 55000,
 	rank = 10,
@@ -703,16 +703,16 @@ add({
 	torque = 1850,
 	mph = 138,
 	grip = 0.215,
-	size = Vector3.new(6.85, 5.2, 18.6),
-	wheelbase = 11.3,
-	r = 1.28,
+	size = Vector3.new(6.85, 5.15, 18.9),
+	wheelbase = 11.4,
+	r = 1.3,
 	wheel = "WheelDisc",
 	color = rgb(23, 25, 30),
 	health = 1000,
 })
 add({
 	id = "AshcombeMonarch",
-	name = "Ashcombe Monarch",
+	name = "Rolls-Rois Fantom",
 	class = "Luxury",
 	price = 160000,
 	rank = 15,
@@ -720,9 +720,9 @@ add({
 	torque = 2250,
 	mph = 132,
 	grip = 0.21,
-	size = Vector3.new(7.2, 5.75, 19.8),
-	wheelbase = 12.4,
-	r = 1.42,
+	size = Vector3.new(7.2, 5.75, 20),
+	wheelbase = 12.6,
+	r = 1.44,
 	wheel = "WheelDisc",
 	color = rgb(32, 36, 58),
 	health = 1400,
@@ -731,7 +731,7 @@ add({
 -- Supercars
 add({
 	id = "CorsoCuneo",
-	name = "Corso Cuneo",
+	name = "Lambardi Kuntash",
 	class = "Super",
 	price = 130000,
 	rank = 14,
@@ -739,16 +739,16 @@ add({
 	torque = 1850,
 	mph = 156,
 	grip = 0.245,
-	size = Vector3.new(7, 4.42, 15.6),
-	wheelbase = 9.6,
-	r = 1.2,
+	size = Vector3.new(7.1, 4.1, 15.3),
+	wheelbase = 9.05,
+	r = 1.22,
 	wheel = "WheelStar",
 	color = rgb(232, 92, 32),
 	health = 700,
 })
 add({
 	id = "VarroStrada",
-	name = "Varro Strada",
+	name = "Ferrano F8-T",
 	class = "Super",
 	price = 140000,
 	rank = 14,
@@ -758,14 +758,14 @@ add({
 	grip = 0.255,
 	size = Vector3.new(7.05, 4.3, 16.5),
 	wheelbase = 9.46,
-	r = 1.22,
+	r = 1.25,
 	wheel = "WheelY",
 	color = rgb(200, 20, 26),
 	health = 700,
 })
 add({
 	id = "AldaneVelo",
-	name = "Aldane Velo",
+	name = "McLarron 720",
 	class = "Super",
 	price = 155000,
 	rank = 15,
@@ -773,16 +773,16 @@ add({
 	torque = 1950,
 	mph = 166,
 	grip = 0.26,
-	size = Vector3.new(6.95, 4.3, 16.2),
-	wheelbase = 9.53,
-	r = 1.2,
+	size = Vector3.new(6.95, 4.3, 16.3),
+	wheelbase = 9.62,
+	r = 1.25,
 	wheel = "WheelTen",
 	color = rgb(240, 125, 18),
 	health = 650,
 })
 add({
 	id = "VarroQuaranta",
-	name = "Varro Quaranta",
+	name = "Ferrano F-Forty",
 	class = "Super",
 	price = 220000,
 	rank = 17,
@@ -790,16 +790,16 @@ add({
 	torque = 1500,
 	mph = 162,
 	grip = 0.25,
-	size = Vector3.new(7.05, 4.25, 15.9),
-	wheelbase = 8.75,
-	r = 1.2,
+	size = Vector3.new(7.1, 4.1, 15.7),
+	wheelbase = 8.83,
+	r = 1.22,
 	wheel = "WheelStar",
 	color = rgb(207, 26, 26),
 	health = 650,
 })
 add({
 	id = "ValmontSouverain",
-	name = "Valmont Souverain",
+	name = "Bugetti Chyron",
 	class = "Super",
 	price = 350000,
 	rank = 20,
@@ -808,8 +808,8 @@ add({
 	mph = 175,
 	grip = 0.265,
 	size = Vector3.new(7.3, 4.45, 16.3),
-	wheelbase = 9.68,
-	r = 1.27,
+	wheelbase = 9.7,
+	r = 1.3,
 	wheel = "WheelY",
 	color = rgb(28, 86, 184),
 	health = 800,
@@ -819,7 +819,7 @@ add({
 -- The army's (Fort Gannet, and six stars). Nobody sells these.
 add({
 	id = "HaldenBulwark",
-	name = "Halden Bulwark",
+	name = "Humvie",
 	class = "Military",
 	price = 0,
 	rank = 0,

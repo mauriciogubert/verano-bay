@@ -262,6 +262,43 @@ function Crowd.build()
 		end
 	end
 
+	-- Verano Bay Prison: inmates in the yard, at the tables and at work.
+	local lockup = Workspace.Map:FindFirstChild("Lockup")
+	if lockup and lockup:FindFirstChild("Yard") then
+		local Y = lockup.Yard.CFrame
+		local function at(x, z, yaw)
+			return Y * CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(yaw or 0), 0)
+		end
+		for _, g in { { 60, -20, 3 }, { -58, -70, 2 }, { 38, 20, 3 }, { 20, 58, 2 }, { -70, 56, 3 }, { 112, 30, 2 }, { 24, -110, 2 }, { -116, -40, 2 }, { 30, -60, 3 } } do
+			talkers("inmate", at(g[1], g[2]), 0, 0, g[3])
+		end
+		for _, g in { { 68, -46, "cheer" }, { 82, -40, "stand" }, { 98, -50, "cheer" }, { 74, 8, "work" }, { 90, 8, "work" }, { -86, -107.6, "work" }, { -71, -98.6, "work" }, { -20, 4, "stand" }, { -44, 12, "wave" }, { 4, -8, "idle" }, { -33, 64, "idle" } } do
+			group("inmate", at(g[1], g[2], if g[3] == "work" then 180 else rng:NextNumber(0, 360)), { { g[3], 0, 0, 0 } })
+		end
+		-- on the stands: first row, 1.6 up
+		for _, x in { -36, -30, -20 } do
+			group("inmate", at(x, -50, 180), { { if x == -30 then "sitTalk" else "sit", 0, 1.2, 0, 1.6 } })
+			group("inmate", at(x + 4, 57, 0), { { "sit", 0, 1.2, 0, 1.6 } })
+		end
+		-- tables (centre, length, floor): stools stand 3.1 either side, every 3 studs
+		for _, t in { { -113, 74, 12 }, { -113, 98, 12 }, { -96, 86, 12 }, { -96, 98, 12 }, { -81, 88, 9 }, { -42, 84, 9 }, { 22, 95, 9 }, { 42, 84, 9 } } do
+			local members = {}
+			for i = 0, t[3] / 3 - 1 do
+				for _, side in { -1, 1 } do
+					if chance(0.45) then
+						table.insert(members, { one({ "sit", "sitTalk", "sit" }), -t[3] / 2 + 1.5 + i * 3, side * 3.1, if side < 0 then 180 else 0, 2.3 })
+					end
+				end
+			end
+			group("inmate", at(t[1], t[2]), members)
+		end
+		group("inmate", at(80, 120.4, 180), { { "work", 0, 0, 0 } })
+		group("inmate", at(-92, 111.4, 0), { { "serve", 0, 0, 0 } })
+		group("inmate", at(-48 + 14 * 2, 117, 0), { { "idle", 0, 0, 0 } })
+		group("inmate", at(-48 + 14 * 6, 117, 0), { { "stand", 0, 0, 0 } })
+		group("inmate", at(14.5, 74, 180), { { "listen", 0, 0, 0 } })
+	end
+
 	-- What every placed thing is, and where its kit model's origin stands.
 	local byMesh = {}
 	for _, k in Kit:GetChildren() do
@@ -306,6 +343,18 @@ function Crowd.build()
 					home(cf, d.Name)
 				end
 			end
+		end
+	end
+
+	-- People inside buildings, left by the builders: parts tagged CrowdGroup (Role, Members = "anim x z yaw seat;...").
+	for _, p in game:GetService("CollectionService"):GetTagged("CrowdGroup") do
+		if p:IsDescendantOf(Workspace) then
+			local members = {}
+			for anim, x, z, yaw, seat in string.gmatch(p:GetAttribute("Members"), "(%a+) ([%d%.%-]+) ([%d%.%-]+) ([%d%.%-]+) ([%d%.%-]+)") do
+				-- a seat height of 0 is somebody standing
+				table.insert(members, { anim, tonumber(x), tonumber(z), tonumber(yaw), if tonumber(seat) == 0 then STAND - SEAT else tonumber(seat) })
+			end
+			group(p:GetAttribute("Role"), p.CFrame, members)
 		end
 	end
 

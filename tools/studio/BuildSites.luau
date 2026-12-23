@@ -62,24 +62,7 @@ function BuildSites.casino(): number
 		s:lamp(-90, 0, z)
 		s:lamp(90, 0, z)
 	end
-	-- Fountain.
-	s:post("FountainWall", 22, 2, 0, 0, -122, C.CREAM, M.Marble)
-	s:post("FountainWater", 20.5, 0.4, 0, 1.8, -122, Color3.fromRGB(70, 150, 170), M.Glass, { solid = false, clear = 0.2 })
-	s:post("FountainTier", 7, 5, 0, 1, -122, C.CREAM, M.Marble)
-	s:post("FountainTop", 2, 9, 0, 1, -122, C.BRASS, M.Metal)
-	for k = 0, 7 do
-		local a = k / 8 * math.pi * 2
-		local jet = s:box("Jet", 0.6, 0.6, 0.6, math.cos(a) * 14, 2, -122 + math.sin(a) * 14, C.WHITE, M.Metal, { solid = false })
-		local e = Instance.new("ParticleEmitter")
-		e.Rate, e.Lifetime, e.Speed = 14, NumberRange.new(1, 1.3), NumberRange.new(20, 24)
-		e.Acceleration = Vector3.new(0, -36, 0)
-		e.SpreadAngle = Vector2.new(4, 4)
-		e.Size = NumberSequence.new(0.8, 1.6)
-		e.Transparency = NumberSequence.new(0.5, 1)
-		e.Color = ColorSequence.new(Color3.fromRGB(214, 236, 244))
-		e.Parent = jet
-	end
-
+	-- The fountain, the gaming floor and what is in the back rooms are BuildVaults.casino's.
 	-- Hall shell: x -90..90, z -60..60. Entrance in front, staff door at the back.
 	s:box("Carpet", 178, 0.15, 73, 0, 0, -22, C.WINE, M.Carpet)
 	s:box("BackFloor", 178, 0.15, 44, 0, 0, 37, C.CREAM, M.Marble)
@@ -128,110 +111,31 @@ function BuildSites.casino(): number
 	s:wall("InnerWall", -89, 89, 15, 0, H, 1.6, C.WALNUT, M.Wood, false, { { -58, 9, 11 }, { 0, 40, 11 }, { 58, 8, 11 } })
 	s:wall("Divider", 16, 59, -28, 0, H, 1.2, C.CREAM, M.Plaster, true)
 	s:wall("Divider", 16, 59, 30, 0, H, 1.2, C.CREAM, M.Plaster, true)
-	-- Cage.
-	s:box("CageCounter", 40, 4, 3, 0, 0, 14, C.WALNUT, M.Wood)
-	s:box("CageTop", 41, 0.4, 4, 0, 4, 14, C.BRASS, M.Metal)
-	for x = -19, 19, 2 do
-		if math.abs(x % 8) > 0.5 then
-			s:box("CageBar", 0.3, 6.6, 0.3, x, 4.4, 15, C.BRASS, M.Metal)
-		end
-	end
-	s:sign("CASHIER", 18, 2.6, 0, 11.6, 13.8, C.GOLD)
 	for k = 0, 4 do
-		s:step("cage", 2, 1, 1.4, -16 + k * 8, 4.4, 13.2, if k % 2 == 0 then C.WINE else C.TEAL, M.SmoothPlastic, { solid = false })
+		s:step("cage", 2, 1, 1.4, -16 + k * 8, 4.4, 13.2, C.WINE, M.SmoothPlastic, { solid = false })
 	end
-	-- Manager's office.
-	s:box("OfficeRug", 34, 0.1, 24, 60, 0.15, 38, C.TEAL, M.Carpet, { solid = false })
-	s:box("Desk", 14, 3.6, 6, 60, 0, 44, C.WALNUT, M.Wood)
-	s:box("DeskChair", 3.4, 6, 3, 60, 0, 51, C.CHARCOAL, M.Leather)
-	s:box("Monitor", 4, 2.4, 0.3, 57, 3.8, 44, C.CHARCOAL, M.SmoothPlastic, { solid = false })
 	s:step("keycard", 1.2, 0.3, 0.8, 63, 3.6, 43, C.GOLD, M.SmoothPlastic, { solid = false })
-	for k = 0, 3 do
-		s:box("SecurityScreen", 6, 4, 0.4, 46 + k * 9, 8, 58.6, Color3.fromRGB(96, 150, 168), M.Neon, { solid = false })
-	end
-	for _, x in { 38, 82 } do
-		s:box("Cabinet", 4, 8, 12, x, 0, 38, C.WALNUT, M.Wood)
-	end
-	s:panel(8, 8, 60, H - 0.4, 38, 34)
-	s:panel(8, 8, 0, H - 0.4, 38, 34)
-	-- Vault: the hacked door, lasers, carts.
 	s:step("keypad", 1.4, 2, 0.5, -51.5, 4, 13.8, C.CHARCOAL, M.Metal, { solid = false })
-	s:box("KeypadGlow", 1, 0.7, 0.2, -51.5, 5, 13.5, Color3.fromRGB(90, 220, 130), M.Neon, { solid = false })
 	local door = s:box("VaultHatch", 9, 11, 1.4, -58, 0, 15, C.STEEL, M.DiamondPlate, { parent = s.model })
 	door:SetAttribute("OpensOn", "hack")
-	s:wall("VaultLining", 16, 59, -88, 0, H, 1, C.STEEL, M.DiamondPlate, true)
-	s:box("VaultFloor", 58, 0.1, 42, -58, 0.15, 38, C.STEEL, M.Metal)
-	local pivot = s:box("LaserPivot", 1, 1, 1, -58, 1.6, 38, C.CHARCOAL, M.Metal, { solid = false, parent = s.model })
-	s:post("LaserPost", 0.8, 1.6, -58, 0, 38, C.CHARCOAL, M.Metal)
+	local pivot = s:box("LaserPivot", 1, 1, 1, -58, 1.6, 38, C.CHARCOAL, M.Metal, { solid = false, clear = 1, parent = s.model })
 	for k = 0, 1 do
 		local bar = s:box("LaserBar", 30, 0.3, 0.3, -58, 2, 38, Color3.fromRGB(255, 48, 48), M.Neon, { solid = false, parent = s.model })
 		bar.CFrame = pivot.CFrame * CFrame.Angles(0, math.rad(90 * k), 0)
 		bar:SetAttribute("Offset", 90 * k)
 	end
 	for k = 0, 7 do
-		local side = if k < 4 then -1 else 1
-		local x, z = -58 + side * 24, 22 + (k % 4) * 10.5
-		s:box("CartFrame", 4.6, 2, 6, x, 0.4, z, C.STEEL, M.Metal)
-		s:step("cart", 4, 1.6, 5.4, x, 2.4, z, Color3.fromRGB(104, 148, 104), M.Fabric, { solid = false })
-	end
-	s:panel(8, 8, -58, H - 0.4, 38, 36)
-
-	-- Gaming floor: slot banks, tables, a bar, chandeliers.
-	local tints = { Color3.fromRGB(214, 72, 66), C.TEAL, C.GOLD, Color3.fromRGB(120, 84, 170) }
-	for row = 0, 3 do
-		local x = (if row < 2 then -78 else 54) + (row % 2) * 24
-		for k = 0, 4 do
-			for _, face in { -1, 1 } do
-				local z = -50 + k * 5
-				s:box("Slot", 2.6, 7, 3.4, x + face * 1.4, 0, z, C.CHARCOAL, M.SmoothPlastic)
-				s:box("SlotScreen", 0.2, 2.6, 2.8, x + face * 2.75, 3.6, z, tints[(row + k) % 4 + 1], M.Neon, { solid = false })
-				s:post("SlotStool", 0.9, 2.2, x + face * 5.4, 0, z, C.WINE, M.Leather)
-			end
-		end
-	end
-	for k = 0, 5 do
-		local x, z = -34 + (k % 3) * 34, if k < 3 then -34 else -8
-		if k == 1 or k == 4 then
-			continue -- the central aisle
-		end
-		s:post("TableLeg", 2, 3, x, 0, z, C.WALNUT, M.Wood)
-		s:post("TableRim", 6, 0.5, x, 3, z, C.WALNUT, M.Wood)
-		s:post("TableFelt", 5.4, 0.1, x, 3.5, z, Color3.fromRGB(34, 104, 72), M.Fabric, { solid = false })
-		for c = 0, 4 do
-			local a = c / 5 * math.pi * 2
-			s:post("TableStool", 1, 2.2, x + math.cos(a) * 8.4, 0, z + math.sin(a) * 8.4, C.WINE, M.Leather)
-			s:post("ChipStack", 0.35, 0.5, x + math.cos(a) * 3.8, 3.6, z + math.sin(a) * 3.8, tints[c % 4 + 1], M.SmoothPlastic, { solid = false })
-		end
-	end
-	s:box("BarCounter", 4, 4, 30, -78, 0, -8, C.WALNUT, M.Wood)
-	s:box("BarTop", 5, 0.4, 31, -78, 4, -8, C.CHARCOAL, M.Marble)
-	s:box("BarShelf", 2, 14, 30, -87.6, 0, -8, C.WALNUT, M.Wood)
-	for k = 0, 20 do
-		s:post("Bottle", 0.35, 1.5, -86.2, 5 + (k % 3) * 3, -20 + (k // 3) * 3.6, Color3.fromHSV((k * 0.13) % 1, 0.5, 0.6), M.Glass, { solid = false })
-	end
-	for _, x in { -44, 0, 44 } do
-		s:post("ChandelierRod", 0.2, 6, x, H - 6, -24, C.BRASS, M.Metal, { solid = false })
-		s:post("ChandelierRing", 7, 0.6, x, H - 7, -24, C.BRASS, M.Metal, { solid = false })
-		local glow = s:post("ChandelierGlow", 6, 0.9, x, H - 8, -24, C.WARM, M.Neon, { solid = false })
-		s:light(glow, 60, 0.9)
-	end
-	for _, x in { -72, -22, 22, 72 } do
-		for _, z in { -46, 2 } do
-			local low = s:panel(5, 5, x, H - 0.5, z)
-			s:light(low, 40, 0.6)
-		end
-	end
-	for x = -72, 72, 24 do
-		s:box("Beam", 1.4, 1.6, 74, x, H - 1.6, -22, C.BRASS, M.Metal, { solid = false })
+		s:step("cart", 4, 1.6, 5.4, -58 + (if k < 4 then -24 else 24), 2.4, 22 + (k % 4) * 10.5, C.LEAF, M.Fabric, { solid = false })
 	end
 
 	s:volume(200, 44, 160, 0, -2, -10)
-	s:guard(-12, 0.3, -52, 0, Vector3.new(24, 0, 0))
-	s:guard(-44, 0.3, 6, 180, Vector3.new(0, 0, 24))
-	s:guard(44, 0.3, 6, 180, Vector3.new(0, 0, 30))
+	s:guard(-14, 0.3, -44, 0, Vector3.new(28, 0, 0))
+	s:guard(-22, 0.3, 4, 180, Vector3.new(0, 0, 40))
+	s:guard(22, 0.3, 4, 180, Vector3.new(0, 0, 40))
 	s:guard(48, 0.3, 28, 0, nil)
 	s:guard(0, 0.3, 40, 0, Vector3.new(16, 0, 0))
-	return place(s)
+	local n = place(s)
+	return n + (require(script.Parent.BuildVaults) :: any).casino()
 end
 
 function BuildSites.showroom(): number
@@ -306,7 +210,7 @@ function BuildSites.showroom(): number
 	-- Sales desk, key cabinet, lounge.
 	s:box("SalesDesk", 14, 3.8, 4, -40, 0, 30, C.WALNUT, M.Wood)
 	s:box("SalesTop", 15, 0.3, 5, -40, 3.8, 30, C.WHITE, M.Marble)
-	s:step("keys", 5, 6, 1.4, -14, 3, 38.4, C.CHARCOAL, M.Metal)
+	s:step("keys", 5, 6, 1.6, -14, 3, 38, C.CHARCOAL, M.Metal)
 	for k = 0, 2 do
 		s:box("TyreRack", 9, 0.4, 3, 20, 2 + k * 4, 37.6, C.STEEL, M.Metal)
 		for j = 0, 2 do
@@ -324,7 +228,7 @@ function BuildSites.showroom(): number
 	end
 	s:volume(150, 34, 110, 0, -2, -6)
 	s:guard(26, 0.3, -24, 0, Vector3.new(-56, 0, 0))
-	s:guard(48, 0.3, 26, 0, Vector3.new(0, 0, -34))
+	s:guard(57, 0.3, 30, 0, Vector3.new(0, 0, -50))
 
 	-- The delivery step stands at the garage; ExoticService completes it when the car arrives.
 	local g = CFrame.new(-1600, 0.6, -960) * CFrame.Angles(0, math.pi, 0)
@@ -332,7 +236,8 @@ function BuildSites.showroom(): number
 	deliver.CFrame = g * CFrame.new(0, 5, 4)
 	deliver.CanQuery = false
 	CollectionService:AddTag(deliver, "CarDelivery")
-	return place(s)
+	local n = place(s)
+	return n + (require(script.Parent.BuildHaul) :: any).showroom()
 end
 
 function BuildSites.garage(): number
@@ -400,7 +305,7 @@ function BuildSites.airfield(): number
 		f:box("RoadLine", 0.6, 0.05, 18, 150, 0.06, z, C.WHITE, M.SmoothPlastic, { solid = false })
 		f:palm(128, -1, z, 22)
 	end
-	f:sign("PELICAN FIELD", 44, 7, 112, 5, -620, C.WHITE, C.TEAL, 0)
+	f:sign("AIRPORT", 44, 7, 112, 5, -620, C.WHITE, C.TEAL, 0)
 	-- Terminal: long glazed hall under a curved-look roof of three planes, with a tower.
 	local T = 250
 	f:box("TerminalBase", 70, 4, 190, 170, 0, T, C.CREAM, M.Concrete)
@@ -411,7 +316,7 @@ function BuildSites.airfield(): number
 	for k = -1, 1 do
 		f:box("TerminalRoof", 30, 1.6, 200, 170 + k * 27, 22 + (1 - math.abs(k)) * 3.4, T, C.WHITE, M.Metal, { tilt = CFrame.Angles(0, 0, math.rad(-k * 13)) })
 	end
-	f:sign("VERANO AIR TERMINAL", 90, 6, 133, 24, T, C.WHITE, C.TEAL, 90)
+	f:sign("AIRPORT", 90, 6, 133, 24, T, C.WHITE, C.TEAL, 90)
 	f:box("TowerShaft", 16, 86, 16, 180, 0, 110, C.CREAM, M.Concrete)
 	f:post("TowerCab", 14, 12, 180, 86, 110, C.TEAL, M.Glass, { clear = 0.2 })
 	f:post("TowerSill", 15, 2, 180, 84, 110, C.WHITE, M.Metal)
@@ -557,7 +462,8 @@ function BuildSites.airfield(): number
 	s:guard(PX, 0.3, 28, 180, Vector3.new(30, 0, 0))
 	s:guard(40, 0.3, 80, 0, Vector3.new(-60, 0, 0))
 	s:guard(60, 0.3, 116, 90, nil)
-	return place(s) + f.count
+	local n = place(s) + f.count
+	return n + (require(script.Parent.BuildHaul) :: any).airfield()
 end
 
 return BuildSites

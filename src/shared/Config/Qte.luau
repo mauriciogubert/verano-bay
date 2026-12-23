@@ -27,6 +27,22 @@ local LOOT: StageSpec = {
 	of = { { 3, { kind = "rings", n = { 2, 3 } } }, { 1, { kind = "bar", n = { 1, 1 } } } },
 }
 
+-- Something shut away under glass: grab it, or first get past the cabinet's lock or its alarm.
+local CABINET: StageSpec = {
+	kind = "pick",
+	of = {
+		{ 4, { kind = "rings", n = { 2, 3 } } },
+		{ 2, { kind = "pins", n = { 2, 2 } } },
+		{ 1, { kind = "wires", n = { 3, 3 } } },
+		{ 1, { kind = "bar", n = { 1, 1 } } },
+	},
+}
+-- Cash by the armful: rings, or stuffing it in.
+local STUFF: StageSpec = {
+	kind = "pick",
+	of = { { 3, { kind = "rings", n = { 2, 3 } } }, { 1, { kind = "mash", n = { 6, 8 } } } },
+}
+
 local Config = {
 	-- Seconds either side of the due moment.
 	good = 0.22,
@@ -52,17 +68,17 @@ local Config = {
 	kinds = {
 		register = { { kind = "mash", n = { 8, 11 }, calm = true }, { kind = "bar", n = { 1, 1 } } },
 		grab = { LOOT },
-		case = { LOOT },
-		cart = { LOOT },
-		watch = { LOOT },
+		case = { CABINET },
+		cart = { STUFF },
+		watch = { CABINET },
 		bullion = { LOOT },
-		crate = { LOOT },
+		crate = { { kind = "mash", n = { 5, 7 } }, { kind = "rings", n = { 2, 2 } } },
 		cage = { { kind = "rings", n = { 2, 2 } }, { kind = "dial", n = { 1, 1 } } },
 		glass = { { kind = "bar", n = { 1, 1 } } },
-		kick = { { kind = "bar", n = { 1, 1 } } },
+		kick = { { kind = "bar", n = { 2, 2 } } },
 		lockpick = { { kind = "pins", n = { 3, 5 } } },
-		safe = { { kind = "dial", n = { 3, 3 } } },
-		keypad = { { kind = "combo", n = { 4, 6 } }, { kind = "bar", n = { 2, 3 } } },
+		safe = { { kind = "dial", n = { 3, 3 } }, { kind = "bar", n = { 1, 1 } } },
+		keypad = { { kind = "combo", n = { 4, 6 } }, { kind = "bar", n = { 2, 3 } }, { kind = "combo", n = { 3, 4 } } },
 		drill = { { kind = "heat", need = 2.2 } },
 		cut = { { kind = "steady", need = 4 } },
 		keycard = { { kind = "bar", n = { 1, 1 } }, { kind = "rings", n = { 4, 4 } } },
@@ -79,11 +95,16 @@ local Config = {
 		jam = {
 			{ kind = "pick", of = { { 2, { kind = "rings", n = { 1, 1 } } }, { 1, { kind = "heat", need = 0.8 } } } },
 		},
+		-- Breaking out of prison.
+		fuse = { { kind = "mash", n = { 8, 10 } }, { kind = "bar", n = { 1, 1 } } },
+		crack = { { kind = "rings", n = { 3, 3 } }, { kind = "mash", n = { 9, 12 } } },
+		grate = { { kind = "steady", need = 4 } },
+		pocket = { { kind = "bar", n = { 1, 1 } }, { kind = "rings", n = { 1, 1 } } },
 	} :: { [string]: { StageSpec } },
 
 	-- A robbery's own version of a step.
 	robberies = {
-		Watches = { safe = { { kind = "dial", n = { 3, 3 } }, { kind = "bar", n = { 1, 1 } } } },
+		Jewelry = { glass = { { kind = "bar", n = { 2, 2 } } } },
 		Exotic = { glass = { { kind = "bar", n = { 2, 2 } } } },
 	} :: { [string]: { [string]: { StageSpec } } },
 

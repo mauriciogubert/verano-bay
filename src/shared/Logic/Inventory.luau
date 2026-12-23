@@ -1,6 +1,8 @@
 --!strict
 -- Pure inventory rules. A model is a map from slot address to stack:
---   "b1".."b27" the bag, "w1".."w8" the weapon wheel, and the worn slots head, face, chest, hands, feet, back.
+--   "w1".."w8" the hotbar (the weapon wheel): all a player carries,
+--   the worn slots head, face, chest, arms, hands, legs, feet and back, and
+--   "s:<item id>" the stash: everything else they own. It is only reached at an armory (hotbar) or a closet (worn).
 -- The same table is saved as it is (string keys only), sent to the client, and changed by the server.
 -- Weapons, gear and bags are one of a kind. The back slot always shows the player's bag tier and never moves.
 
@@ -13,16 +15,12 @@ export type WheelEntry = { id: string, n: number, at: string? } -- at: the slot 
 
 local Inventory = {}
 
-Inventory.BAG = 27
 Inventory.WHEEL = 8
-Inventory.WORN = { "head", "face", "chest", "hands", "feet", "back" }
+Inventory.WORN = { "head", "face", "chest", "arms", "hands", "legs", "feet", "back" }
+Inventory.STASH_STACK = 99 -- of one consumable
 
-Inventory.slots = {} :: { string } -- every address, in reading order
+Inventory.slots = {} :: { string } -- the fixed addresses, in reading order
 local kinds: { [string]: string } = {}
-for i = 1, Inventory.BAG do
-	table.insert(Inventory.slots, `b{i}`)
-	kinds[`b{i}`] = "bag"
-end
 for i = 1, Inventory.WHEEL do
 	table.insert(Inventory.slots, `w{i}`)
 	kinds[`w{i}`] = "wheel"
@@ -32,15 +30,23 @@ for _, slot in Inventory.WORN do
 	kinds[slot] = "worn"
 end
 
--- "bag", "wheel", "worn" or nil for an address that does not exist.
+-- Where an item lies in the stash.
+function Inventory.stashOf(id: string): string
+	return "s:" .. id
+end
+
+-- "stash", "wheel", "worn" or nil for an address that does not exist.
 function Inventory.kindOf(address: string): string?
+	if string.sub(address, 1, 2) == "s:" then
+		return if Items.list[string.sub(address, 3)] ~= nil then "stash" else nil
+	end
 	return kinds[address]
 end
 
 -- May this item lie in this slot?
 function Inventory.accepts(address: string, id: string): boolean
 	local def = Items.list[id]
-	local kind = kinds[address]
+	local kind = Inventory.kindOf(address)
 	if def == nil or kind == nil then
 		return false
 	end
@@ -50,7 +56,13 @@ function Inventory.accepts(address: string, id: string): boolean
 	if def.kind == "bag" then
 		return false
 	end
-	return kind == "bag" or def.kind == "weapon" or def.kind == "consumable"
+	return if kind == "stash" then address == Inventory.stashOf(id) else def.kind ~= "gear"
+end
+
+-- The most of an item one slot holds.
+function Inventory.stackAt(address: string, id: string): number
+	local def = Items.list[id]
+	return if def.stack > 1 and Inventory.kindOf(address) == "stash" then Inventory.STASH_STACK else def.stack
 end
 
 function Inventory.isConsumable(id: string): boolean
@@ -72,7 +84,7 @@ function Inventory.count(model: Model, id: string): number
 	return n
 end
 
--- The first slot holding this item, in reading order.
+-- The first slot holding this item: carried, worn, stashed.
 function Inventory.find(model: Model, id: string): string?
 	for _, address in Inventory.slots do
 		local stack = model[address]
@@ -80,25 +92,24 @@ function Inventory.find(model: Model, id: string): string?
 			return address
 		end
 	end
-	return nil
+	return if model[Inventory.stashOf(id)] ~= nil then Inventory.stashOf(id) else nil
 end
 
--- The order new stacks look for a free slot: weapons go on the wheel first, everything else in the bag first.
+-- Is it on the hotbar?
+function Inventory.carries(model: Model, id: string): boolean
+	local at = Inventory.find(model, id)
+	return at ~= nil and Inventory.kindOf(at) == "wheel"
+end
+
+-- Where new things go: gear to the stash, the rest onto the hotbar first.
 local function searchOrder(def: Items.ItemDef): { string }
 	local order = {}
-	if def.kind == "weapon" then
+	if def.kind ~= "gear" then
 		for i = 1, Inventory.WHEEL do
 			table.insert(order, `w{i}`)
 		end
 	end
-	for i = 1, Inventory.BAG do
-		table.insert(order, `b{i}`)
-	end
-	if def.kind == "consumable" then
-		for i = 1, Inventory.WHEEL do
-			table.insert(order, `w{i}`)
-		end
-	end
+	table.insert(order, Inventory.stashOf(def.id))
 	return order
 end
 
@@ -108,19 +119,19 @@ function Inventory.room(model: Model, id: string): number
 	if def == nil or def.kind == "bag" then
 		return 0
 	end
-	if unique(def) and Inventory.count(model, id) > 0 then
-		return 0
+	if unique(def) then
+		return if Inventory.count(model, id) > 0 then 0 else 1
 	end
 	local room = 0
 	for _, address in searchOrder(def) do
 		local stack = model[address]
 		if stack == nil then
-			room += def.stack
+			room += Inventory.stackAt(address, id)
 		elseif stack.id == id then
-			room += math.max(0, def.stack - stack.n)
+			room += math.max(0, Inventory.stackAt(address, id) - stack.n)
 		end
 	end
-	return if unique(def) then math.min(1, room) else room
+	return room
 end
 
 -- Adds n of an item: tops up stacks it already has, then opens new ones. Returns how many did not fit.
@@ -131,51 +142,58 @@ function Inventory.add(model: Model, id: string, n: number): number
 	end
 	local todo = math.min(math.floor(n), Inventory.room(model, id))
 	local left = math.floor(n) - todo
-	if not unique(def) then
-		for _, address in Inventory.slots do
+	for pass = 1, 2 do
+		for _, address in searchOrder(def) do
 			local stack = model[address]
-			if todo > 0 and stack ~= nil and stack.id == id and stack.n < def.stack then
-				local put = math.min(todo, def.stack - stack.n)
+			if todo > 0 and pass == 1 and Inventory.kindOf(address) == "wheel" and stack ~= nil and stack.id == id then
+				local put = math.min(todo, math.max(0, Inventory.stackAt(address, id) - stack.n))
 				stack.n += put
 				todo -= put
+			elseif todo > 0 and pass == 2 and (stack == nil or stack.id == id) then
+				local have = if stack ~= nil then stack.n else 0
+				local put = math.min(todo, math.max(0, Inventory.stackAt(address, id) - have))
+				if put > 0 then
+					model[address] = { id = id, n = have + put }
+					todo -= put
+				end
 			end
-		end
-	end
-	for _, address in searchOrder(def) do
-		if todo > 0 and model[address] == nil then
-			local put = math.min(todo, def.stack)
-			model[address] = { id = id, n = put }
-			todo -= put
 		end
 	end
 	return left + todo
 end
 
--- Takes up to n of an item, from the last slots first. Returns how many it took.
+-- Takes up to n of an item: from the hotbar's last slots first, then what is worn, then the stash. Returns how many.
 function Inventory.remove(model: Model, id: string, n: number): number
 	local todo = math.max(0, math.floor(n))
 	local taken = 0
-	for i = #Inventory.slots, 1, -1 do
-		local address = Inventory.slots[i]
+	local function take(address: string)
 		local stack = model[address]
 		if todo > 0 and stack ~= nil and stack.id == id then
-			local take = math.min(todo, stack.n)
-			stack.n -= take
-			todo -= take
-			taken += take
+			local some = math.min(todo, stack.n)
+			stack.n -= some
+			todo -= some
+			taken += some
 			if stack.n <= 0 then
 				model[address] = nil
 			end
 		end
 	end
+	for i = Inventory.WHEEL, 1, -1 do
+		take(`w{i}`)
+	end
+	for _, slot in Inventory.WORN do
+		take(slot)
+	end
+	take(Inventory.stashOf(id))
 	return taken
 end
 
--- Moves n (nil or 0: the whole stack) from one slot to another: into an empty slot, onto the same item, or as a swap
--- when the whole stack moves and both items may lie in the other's slot. Returns whether anything changed, and why not.
+-- Moves n (nil or 0: the whole stack) from one slot to another: into an empty slot, onto the same item, or as a swap when
+-- the whole stack moves. Something in the way goes back where the other came from, or to the stash.
+-- Returns whether anything changed, and why not.
 function Inventory.move(model: Model, from: string, to: string, n: number?): (boolean, string?)
 	local a = model[from]
-	if a == nil or from == to or kinds[to] == nil then
+	if a == nil or from == to or Inventory.kindOf(to) == nil then
 		return false, "nothing to move"
 	end
 	if from == "back" or to == "back" then
@@ -185,74 +203,79 @@ function Inventory.move(model: Model, from: string, to: string, n: number?): (bo
 		return false, "it does not go there"
 	end
 	local amount = if n == nil or n <= 0 then a.n else math.min(math.floor(n), a.n)
+	amount = math.min(amount, Inventory.stackAt(to, a.id))
 	if amount < 1 then
 		return false, "nothing to move"
 	end
+	local function lift(count: number)
+		a.n -= count
+		if a.n <= 0 then
+			model[from] = nil
+		end
+	end
 	local b = model[to]
 	if b ~= nil and b.id ~= a.id then
-		if amount < a.n or not Inventory.accepts(from, b.id) then
-			return false, "that slot is taken"
+		if Inventory.accepts(from, b.id) then
+			if amount < a.n then
+				return false, "that slot is taken"
+			end
+			model[from], model[to] = b, a
+			return true, nil
 		end
-		model[from], model[to] = b, a
+		local home = Inventory.stashOf(b.id)
+		local there = model[home]
+		local have = if there ~= nil then there.n else 0
+		if have + b.n > Inventory.stackAt(home, b.id) then
+			return false, "your stash is full of those"
+		end
+		model[home] = { id = b.id, n = have + b.n }
+		model[to] = { id = a.id, n = amount }
+		lift(amount)
 		return true, nil
 	end
 	if b == nil then
-		if amount == a.n then
-			model[from], model[to] = nil :: any, a
-		else
-			a.n -= amount
-			model[to] = { id = a.id, n = amount }
-		end
+		model[to] = { id = a.id, n = amount }
+		lift(amount)
 		return true, nil
 	end
-	local put = math.min(amount, Items.list[a.id].stack - b.n)
+	local put = math.min(amount, Inventory.stackAt(to, a.id) - b.n)
 	if put <= 0 then
 		return false, "that stack is full"
 	end
 	b.n += put
-	a.n -= put
-	if a.n <= 0 then
-		model[from] = nil
-	end
+	lift(put)
 	return true, nil
 end
 
--- Shift-click: gear is put on or taken off, weapons and consumables go between the bag and the wheel.
+-- One click: from the stash gear is put on and the rest goes into a free hotbar slot; anything else goes to the stash.
 function Inventory.quickMove(model: Model, from: string): (boolean, string?)
 	local a = model[from]
-	local kind = kinds[from]
 	if a == nil or from == "back" then
 		return false, "nothing to move"
 	end
+	if Inventory.kindOf(from) ~= "stash" then
+		return Inventory.move(model, from, Inventory.stashOf(a.id))
+	end
 	local def = Items.list[a.id]
-	if kind == "bag" and def.kind == "gear" then
+	if def.kind == "gear" then
 		return Inventory.move(model, from, def.slot :: string)
 	end
-	local prefix, last = "b", Inventory.BAG
-	if kind == "bag" then
-		prefix, last = "w", Inventory.WHEEL
-	end
 	local moved = false
-	if not unique(def) then
-		for i = 1, last do
-			local address = `{prefix}{i}`
-			local stack = model[address]
-			if model[from] ~= nil and stack ~= nil and stack.id == def.id and stack.n < def.stack then
-				moved = Inventory.move(model, from, address) or moved
-			end
-		end
-	end
-	if model[from] ~= nil then
-		for i = 1, last do
-			if model[`{prefix}{i}`] == nil then
-				return Inventory.move(model, from, `{prefix}{i}`)
-			end
+	for i = 1, Inventory.WHEEL do
+		local stack = model[`w{i}`]
+		if model[from] ~= nil and stack ~= nil and stack.id == def.id and stack.n < def.stack then
+			moved = Inventory.move(model, from, `w{i}`) or moved
 		end
 	end
 	if moved then
 		return true, nil
 	end
-	return false, if prefix == "w" then "your wheel is full" else "your bag is full"
+	for i = 1, Inventory.WHEEL do
+		if model[`w{i}`] == nil then
+			return Inventory.move(model, from, `w{i}`)
+		end
+	end
+	return false, "your eight slots are full"
 end
 
 -- Uses what lies in a slot: takes one consumable (returns "consumed" and its id), or puts gear on or off
@@ -276,12 +299,11 @@ function Inventory.use(model: Model, address: string): (string?, string?)
 	return nil, nil
 end
 
--- Makes the model agree with what the save owns: every owned weapon is in it once, no other weapon is, and the back
--- slot shows the bag tier. A weapon with no free slot stays owned and gets one the next time there is room.
+-- Makes the model agree with what the save owns: every owned weapon is in it once, no other weapon is, and the back slot
+-- shows the bag tier. A new weapon takes a free hotbar slot, or goes to the stash.
 function Inventory.reconcile(model: Model, owned: { [string]: boolean }, bagTier: number): Model
-	for _, address in Inventory.slots do
-		local stack = model[address]
-		local def = if stack ~= nil then Items.list[stack.id] else nil
+	for address, stack in Inventory.copy(model) do
+		local def = Items.list[stack.id]
 		if def ~= nil and def.kind == "weapon" and owned[def.id] ~= true then
 			model[address] = nil
 		end
@@ -342,8 +364,9 @@ function Inventory.validate(raw: any): Model
 		if unique(def) and Inventory.count(model, def.id) > 0 then
 			continue
 		end
-		local clean = { id = def.id, n = math.min(math.floor(stack.n), def.stack) }
+		local clean = { id = def.id, n = math.floor(stack.n) }
 		if Inventory.accepts(address, def.id) then
+			clean.n = math.min(clean.n, Inventory.stackAt(address, def.id))
 			model[address] = clean
 		else
 			table.insert(homeless, clean)
@@ -363,22 +386,31 @@ function Inventory.copy(model: Model): Model
 	return copy
 end
 
--- What the worn gear adds up to.
+-- What the worn gear adds up to. guards: armour by region (Logic/Armor).
 function Inventory.effects(model: Model): {
-	armor: number,
+	guards: { [string]: number },
 	reload: number,
 	speed: number,
 	quiet: number,
 	qteWindow: number,
 	qteForgive: number,
 }
-	local sum = { armor = 0, reload = 1, speed = 1, quiet = 0, qteWindow = 1, qteForgive = 0 }
+	local sum = {
+		guards = { Head = 0, Chest = 0, Arms = 0, Legs = 0 } :: { [string]: number },
+		reload = 1,
+		speed = 1,
+		quiet = 0,
+		qteWindow = 1,
+		qteForgive = 0,
+	}
 	for _, slot in Inventory.WORN do
 		local stack = model[slot]
 		local def = if stack ~= nil then Items.list[stack.id] else nil
 		local effect = if def ~= nil then def.effect else nil
 		if effect ~= nil then
-			sum.armor += effect.armor or 0
+			for region, n in effect.guards or {} :: { [string]: number } do
+				sum.guards[region] += n
+			end
 			sum.reload *= effect.reload or 1
 			sum.speed *= effect.speed or 1
 			sum.quiet += effect.quiet or 0
@@ -387,11 +419,6 @@ function Inventory.effects(model: Model): {
 		end
 	end
 	return sum
-end
-
--- The most armour a player can hold: the plain armour from the shop plus what the worn gear adds.
-function Inventory.armorCap(model: Model): number
-	return math.min(Weapons.armorCapMax, Weapons.armorMax + Inventory.effects(model).armor)
 end
 
 -- The police kit guns a cop of this rank carries.

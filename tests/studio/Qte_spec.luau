@@ -35,7 +35,7 @@ return function(Shared: Instance): { [string]: () -> () }
 		["repeated loot differs"] = function()
 			local bars, last = 0, nil
 			for seed = 1, 200 do
-				local plan = Qte.build("cart", seed, 1, 1)
+				local plan = Qte.build("grab", seed, 1, 1)
 				if plan.stages[1].kind == "bar" then
 					bars += 1
 				end

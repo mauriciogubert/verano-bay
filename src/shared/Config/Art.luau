@@ -137,6 +137,7 @@ for name, icon in
 do
 	Art.apps[name] = icon
 end
+Art.blips.clothes, Art.blips.barber, Art.blips.armory = Art.apps.clothes, Art.icons.scissors, Art.apps.armory
 Art.pin = "rbxassetid://105060771201328" -- a map pin, white: tint it
 Art.route = "rbxassetid://131294301245219" -- the ribbon of a route: across = its width, arrows point down the picture
 

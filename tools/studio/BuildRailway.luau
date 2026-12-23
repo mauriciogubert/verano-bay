@@ -1,6 +1,6 @@
 --!strict
 -- Studio tool: the South Shore railway, its freight train and the motorcycle ramps.
---   require(game.ServerStorage.Tools.BuildRailway:Clone()).build()
+--   require(a copy of this beside HeistKit, SiteKit and BuildHaul).build()
 -- Replaces its own earlier build only (Map.HeistSites.RailwayDecor, Map.Robberies.SouthShoreFreight).
 -- The track runs along world X at z = TRACK_Z; the train is built around its own middle, front towards +X.
 
@@ -221,6 +221,7 @@ function BuildRailway.build(): { [string]: any }
 		t:guard(g[1], DECK + 0.1, g[2], g[3], nil):SetAttribute("Static", true)
 	end
 
+	;(require(script.Parent.BuildHaul) :: any).train(t) -- the models over these blocks
 	cars.Parent = t.model
 	for _, d in t.model:GetDescendants() do
 		if d:IsA("BasePart") and d ~= root then

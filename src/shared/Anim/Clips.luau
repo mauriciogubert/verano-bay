@@ -140,6 +140,22 @@ local function strafeKeys(mirror: boolean): { Key }
 	return keys
 end
 
+-- A hold clip's arms over one cycle: pitch bobs by +-bob twice a cycle (up at 0.25 and 0.75, with Run's bob).
+-- A nil `left` leaves the left arm to the base clip.
+local function holdKeys(right: Rig6.Angles, left: Rig6.Angles?, bob: number): { Key }
+	local function at(t: number, delta: number): Key
+		local leftArm: Rig6.Angles? = nil
+		if left ~= nil then
+			leftArm = { pitch = (left.pitch or 0) + delta, roll = left.roll, yaw = left.yaw }
+		end
+		return key(t, "cubic", {
+			rightArm = { pitch = (right.pitch or 0) + delta, roll = right.roll, yaw = right.yaw },
+			leftArm = leftArm,
+		})
+	end
+	return { at(0, -bob), at(0.25, bob), at(0.5, -bob), at(0.75, bob), at(1, -bob) }
+end
+
 local Clips: { [string]: Clip } = {}
 
 do
@@ -187,10 +203,10 @@ Clips.Walk = {
 	}),
 }
 
--- Run (sprint): a 0.5 s cycle at sprint speed 25. The arms pump fore and aft close to the body, as anyone's do (the
--- forward hand to chest height, the back arm down-back), never out to the side (the user, 2026-12-22); the torso twists
--- a little with the arms (the shoulder of the back-swinging arm comes back), the push-off leg kicks out nearly flat
--- behind, and the torso leans 12 here plus the travel lean (about 18 in all).
+-- Run (sprint): a 0.5 s cycle at sprint speed 25. The arms pump hard (the forward hand reaches beside the head,
+-- the back arm points down-back), splaying 15 forward and 30 at the back peak; the torso twists with the arms (the
+-- shoulder of the back-swinging arm comes back), the push-off leg kicks out nearly flat behind, and the torso
+-- leans 12 here plus the travel lean (about 18 in all).
 Clips.Run = {
 	length = 1,
 	loop = true,
@@ -201,12 +217,12 @@ Clips.Run = {
 		kick = -65, -- with the body pitched forward this puts the back leg near level with the ground
 		legPass = -10,
 		legLift = 10,
-		armFwd = 75,
-		armBack = -55,
-		armRoll = 0,
-		armRollBack = 3,
+		armFwd = 130,
+		armBack = -50,
+		armRoll = 15,
+		armRollBack = 15,
 		rootPitch = 12,
-		yawAmp = -12, -- negative: the twist follows the arms, not the legs
+		yawAmp = -20, -- negative: the twist follows the arms, not the legs
 		rollAmp = 3,
 		bobDown = 0.12,
 		bobUp = 0.12,
@@ -255,11 +271,11 @@ Clips.RunBack = {
 		legPass = 5,
 		legLift = 0,
 		armFwd = -50,
-		armBack = 70,
-		armRoll = 0,
-		armRollBack = 3,
+		armBack = 115,
+		armRoll = 15,
+		armRollBack = 15,
 		rootPitch = 6,
-		yawAmp = 12,
+		yawAmp = 22,
 		rollAmp = 3,
 		bobDown = 0.1,
 		bobUp = 0.1,
@@ -272,26 +288,55 @@ Clips.RunBack = {
 Clips.StrafeRight = { length = 1, loop = true, stride = 8, keys = strafeKeys(false) }
 Clips.StrafeLeft = { length = 1, loop = true, stride = 8, keys = strafeKeys(true) }
 
+-- Sprint holds (arms only, played on the run's phase).
 do
-	-- The rifle's sprint hold (arms only, on the run's phase): the gun across the chest in both hands, bobbing with
-	-- the steps and swaying from side to side with the stride. AnimController puts the left hand on the gun.
+	-- The pistol stays forward, bobbing by the stance's pump with the steps. The free left arm hangs close and
+	-- swings small (a one-handed sidearm run: +20 / -22, spread 8; ref6 93.9-94.7), never the run clip's full
+	-- pump; it is forward at t = 0, when the right leg is. The revolver run shares it.
+	local LEFT_PITCH = { 20, -2, -22, -2, 20 } -- at t 0, 0.25, 0.5, 0.75, 1
+	local keys = holdKeys(
+		{ pitch = Stance.PISTOL_SPRINT.pitch, roll = Stance.PISTOL_SPRINT.roll },
+		nil,
+		Stance.PISTOL_SPRINT.pump
+	)
+	for i, k in keys do
+		k.pose.leftArm = { pitch = LEFT_PITCH[i], roll = 8 }
+	end
+	Clips.PistolSprint = { length = 1, loop = true, keys = keys }
+
+	-- The revolver stays up, a little lower, rocking +-rock with each step; the free left arm swings as small and
+	-- low as the pistol's (ref6 55.0-57.0, r5 359.1-360.5), never the run clip's full pump.
+	local revolverKeys = holdKeys(
+		{ pitch = Stance.REVOLVER_SPRINT.pitch, roll = Stance.REVOLVER_SPRINT.roll },
+		nil,
+		Stance.REVOLVER_SPRINT.rock
+	)
+	for i, k in revolverKeys do
+		k.pose.leftArm = { pitch = LEFT_PITCH[i], roll = 8 }
+	end
+	Clips.RevolverSprint = { length = 1, loop = true, keys = revolverKeys }
+end
+
+do
+	-- Rifle high carry: the gun across the chest, muzzle up-forward (the grip turns it); the left arm pumps with
+	-- the stride, forward while the right leg is (t = 0, as the run's left arm).
 	local hold = Stance.RIFLE_SPRINT
-	local left = Stance.RIFLE_LOW_LEFT
-	local function rifleKey(t: number, bob: number, sway: number): Key
+	local function rifleKey(t: number, bob: number, left: number): Key
 		return key(t, "cubic", {
-			rightArm = { pitch = hold.pitch + bob, roll = hold.roll + sway },
-			leftArm = { pitch = left.pitch + bob, roll = left.roll - sway },
+			rightArm = { pitch = hold.pitch + bob, roll = hold.roll },
+			leftArm = { pitch = left, roll = hold.leftRoll },
 		})
 	end
+	local mid = (hold.leftFwd + hold.leftBack) / 2
 	Clips.RifleSprint = {
 		length = 1,
 		loop = true,
 		keys = {
-			rifleKey(0, -hold.bob, -hold.sway),
-			rifleKey(0.25, hold.bob, 0),
-			rifleKey(0.5, -hold.bob, hold.sway),
-			rifleKey(0.75, hold.bob, 0),
-			rifleKey(1, -hold.bob, -hold.sway),
+			rifleKey(0, -hold.bob, hold.leftFwd),
+			rifleKey(0.25, hold.bob, mid),
+			rifleKey(0.5, -hold.bob, hold.leftBack),
+			rifleKey(0.75, hold.bob, mid),
+			rifleKey(1, -hold.bob, hold.leftFwd),
 		},
 	}
 end
@@ -365,13 +410,20 @@ do
 	}
 end
 
--- Jump: timed from takeoff (AnimController samples it at the time since the jump). One sweep with no holds: both
--- arms swing from beside the body up over the head while the left knee drives up and the right leg trails, then the
--- legs come together for the ground. A jump on flat ground lands at about 0.55. The last key is Fall's first, so a
--- longer drop carries straight on into it.
-local AIR_ARM, AIR_SPREAD = 160, 24 -- the arms in the air: up beside the head, a little apart
-local function airKey(t: number, right: Rig6.Angles, left: Rig6.Angles, rightLeg: number, leftLeg: number): Key
-	return key(t, "cubic", {
+-- Jump: timed from takeoff (AnimController samples it at the time since the jump). The right arm swings up
+-- forward (hand just above the shoulder) at 0.15 with the left back and the right leg trailing, both arms open
+-- into a T at 0.34 (the right arm about 20 forward and level, the left about 10 low and slightly back) and stay
+-- spread through touchdown at about 0.55; the landing fade lowers them. The pose holds to 0.7 so AirDown only shows
+-- on longer air time. The "out" key snaps the reach open.
+local function airKey(
+	t: number,
+	ease: string,
+	right: Rig6.Angles,
+	left: Rig6.Angles,
+	rightLeg: number,
+	leftLeg: number
+): Key
+	return key(t, ease, {
 		root = { pitch = 2 },
 		neck = { pitch = 0 },
 		rightArm = right,
@@ -381,45 +433,61 @@ local function airKey(t: number, right: Rig6.Angles, left: Rig6.Angles, rightLeg
 	})
 end
 
-Clips.AirUp = {
-	length = 0.7,
-	loop = false,
-	keys = {
-		airKey(0, { pitch = -20, roll = 4 }, { pitch = -20, roll = 4 }, -14, 6),
-		airKey(0.08, { pitch = 14, roll = 6 }, { pitch = 8, roll = 6 }, -24, 16),
-		airKey(0.16, { pitch = 58, roll = 10 }, { pitch = 48, roll = 10 }, -28, 25),
-		airKey(0.24, { pitch = 98, roll = 15 }, { pitch = 86, roll = 15 }, -26, 29),
-		airKey(0.34, { pitch = 130, roll = 20 }, { pitch = 120, roll = 20 }, -18, 25),
-		airKey(0.45, { pitch = 149, roll = 23 }, { pitch = 143, roll = 23 }, -6, 15),
-		airKey(0.57, { pitch = 157, roll = AIR_SPREAD }, { pitch = 154, roll = AIR_SPREAD }, 5, 3),
-		airKey(0.7, { pitch = AIR_ARM, roll = AIR_SPREAD }, { pitch = AIR_ARM, roll = AIR_SPREAD }, 10, -6),
-	},
+do
+	local tRight: Rig6.Angles = { pitch = 80, roll = 70 }
+	local tLeft: Rig6.Angles = { pitch = -30, roll = 78 }
+	local tLeftLow: Rig6.Angles = { pitch = -30, roll = 62 } -- the left sags about 25 by touchdown
+	Clips.AirUp = {
+		length = 0.7,
+		loop = false,
+		keys = {
+			airKey(0, "cubic", { pitch = 15, roll = 10 }, { pitch = -8, roll = 8 }, -30, 0), -- takeoff: arms still low
+			airKey(0.15, "cubic", { pitch = 120, roll = 30 }, { pitch = -30, roll = 12 }, -30, 0), -- reach
+			airKey(0.25, "out", { pitch = 120, roll = 30 }, { pitch = -28, roll = 18 }, -15, 0), -- snap open
+			airKey(0.34, "cubic", tRight, tLeft, 0, 0), -- T
+			airKey(0.42, "cubic", tRight, tLeft, 0, 0), -- T held
+			airKey(0.55, "cubic", tRight, tLeftLow, 0, 0), -- touchdown, still spread
+			airKey(0.7, "cubic", tRight, tLeftLow, 0, 0), -- then AirDown (spread) takes over on long air time
+		},
+	}
+end
+
+-- Long air time (after AirUp's 0.7 s): the arms stay spread, the right a little forward, rocking 4 degrees;
+-- legs straight and together.
+local function airDownKey(t: number, rightRoll: number, leftRoll: number): Key
+	return key(t, "cubic", {
+		root = { pitch = 2 },
+		neck = { pitch = 0 },
+		rightArm = { pitch = 60, roll = rightRoll },
+		leftArm = { pitch = 10, roll = leftRoll },
+		rightLeg = { pitch = 2 },
+		leftLeg = { pitch = -2 },
+	})
+end
+
+Clips.AirDown = {
+	length = 0.6,
+	loop = true,
+	keys = { airDownKey(0, 70, 78), airDownKey(0.3, 66, 74), airDownKey(0.6, 70, 78) },
 }
 
--- Falling (a long drop after a jump, or stepping off a ledge): both arms up in the air, waving out of step, the legs
--- treading slowly.
-local function fallKey(t: number, tread: number, wave: number): Key
-	return airKey(
-		t,
-		{ pitch = AIR_ARM + 10 * wave, roll = AIR_SPREAD + 5 * wave },
-		{ pitch = AIR_ARM - 10 * wave, roll = AIR_SPREAD - 5 * wave },
-		2 + 8 * tread,
-		2 - 8 * tread
-	)
+-- Falling with no jump (stepped off a ledge): the arms thrown out in a T.
+local function fallKey(t: number, roll: number, leg: number): Key
+	return key(t, "cubic", {
+		root = { pitch = 0 },
+		neck = { pitch = 0 },
+		rightArm = { pitch = 10, roll = roll },
+		leftArm = { pitch = 10, roll = roll },
+		rightLeg = { pitch = leg },
+		leftLeg = { pitch = -leg },
+	})
 end
 
 Clips.Fall = {
-	length = 0.9,
+	length = 0.6,
 	loop = true,
-	keys = {
-		fallKey(0, 1, 0),
-		fallKey(0.225, 0, 1),
-		fallKey(0.45, -1, 0),
-		fallKey(0.675, 0, -1),
-		fallKey(0.9, 1, 0),
-	},
+	keys = { fallKey(0, 80, 6), fallKey(0.3, 76, -6), fallKey(0.6, 80, 6) },
 }
-Clips.AirDown = Clips.Fall
 
 -- The old name stays: the same table as AirUp.
 Clips.Air = Clips.AirUp

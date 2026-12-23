@@ -6,7 +6,7 @@
 --
 -- Player attributes for the HUD: Heat, HeatSeen (bool), HeatEvade (seconds left),
 -- SearchX, SearchZ, SearchR (the search circle while evading), and what the police know:
--- Know_seen (in sight now), Know_clothes, Know_face, Know_car.
+-- Know_seen (in sight now), Know_clothes, Know_face, Know_car: only what still fits the player (Logic.Heat.givesAway).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -26,7 +26,8 @@ type State = {
 	seen: boolean,
 	evadeLeft: number,
 	lastSeen: Vector3?,
-	clothes: boolean,
+	clothes: string?, -- the player's Dress attribute as it was when somebody saw them
+	unsure: number, -- seconds an officer has been looking at somebody they don't recognise
 	face: boolean,
 	car: Model?, -- the car they are looking for
 	watched: number, -- seconds in sight
@@ -52,7 +53,8 @@ local function stateOf(player: Player): State
 			seen = false,
 			evadeLeft = 0,
 			lastSeen = nil,
-			clothes = false,
+			clothes = nil,
+			unsure = 0,
 			face = false,
 			car = nil,
 			watched = 0,
@@ -72,11 +74,23 @@ local function carOf(player: Player): Model?
 	return if seat then seat:FindFirstAncestorWhichIsA("Model") else nil
 end
 
+local function known(s: State): HeatLogic.Known
+	return { dress = s.clothes, face = s.face, car = s.car }
+end
+local function now(player: Player): HeatLogic.Now
+	return {
+		dress = (player:GetAttribute("Dress") :: string?) or "",
+		masked = player:GetAttribute("Masked") == true,
+		car = carOf(player),
+	}
+end
+
 local function publish(player: Player, s: State)
+	local clothes, face, car = HeatLogic.givesAway(known(s), now(player))
 	player:SetAttribute("Know_seen", s.level > 0 and s.seen)
-	player:SetAttribute("Know_clothes", s.clothes)
-	player:SetAttribute("Know_face", s.face)
-	player:SetAttribute("Know_car", s.car ~= nil)
+	player:SetAttribute("Know_clothes", clothes)
+	player:SetAttribute("Know_face", face)
+	player:SetAttribute("Know_car", car or (s.car ~= nil and carOf(player) == nil))
 	player:SetAttribute("Heat", s.level)
 	player:SetAttribute("HeatSeen", s.seen)
 	player:SetAttribute("HeatEvade", if s.evadeLeft == math.huge then 0 else math.ceil(s.evadeLeft))
@@ -102,7 +116,7 @@ local function setLevel(player: Player, s: State, level: number)
 		s.evadeLeft = 0
 		s.seen = false
 		s.lastSeen = nil
-		s.clothes, s.face, s.car, s.watched, s.officers = false, false, nil, 0, 0
+		s.clothes, s.face, s.car, s.watched, s.officers, s.unsure = nil, false, nil, 0, 0, 0
 	end
 	publish(player, s)
 	HeatService.Changed:Fire(player, level, old)
@@ -124,14 +138,14 @@ function HeatService:Crime(player: Player, kind: string, pos: Vector3?, told: To
 	s.lastSeen = pos or PlayerPositions.of(player) or s.lastSeen
 	if told then
 		s.seen = s.seen and s.level > 0
-		s.clothes = true
-		s.face = s.face or told.face == true
+		s.clothes = now(player).dress
+		s.face = s.face or (told.face == true and not now(player).masked)
 		if told.car then
 			s.car = carOf(player) or s.car
 		end
 	else
 		s.seen = true
-		s.clothes = true
+		s.clothes = now(player).dress
 		s.car = carOf(player) or s.car
 	end
 	if level > s.level then
@@ -221,11 +235,22 @@ local function tick(dt: number)
 			continue
 		end
 		local seen = s.level > HeatConfig.shownLevel or (sightProvider ~= nil and (sightProvider :: any)(player, pos))
+		local looks = now(player)
+		if seen and not s.seen and s.level <= HeatConfig.shownLevel and not HeatLogic.recognised(known(s), looks) then
+			-- Somebody else, as far as this officer can tell.
+			s.unsure += dt
+			seen = s.unsure >= HeatConfig.recogniseSeconds
+		elseif not seen then
+			s.unsure = math.max(0, s.unsure - dt * 0.5)
+		end
 		s.seen = seen
 		if seen then
+			s.unsure = 0
 			s.lastSeen = pos
-			s.clothes = true
-			s.watched += dt
+			s.clothes = looks.dress
+			if not looks.masked then
+				s.watched += dt
+			end
 			s.atLevel += dt
 			local more = HeatLogic.escalate(s.level, s.atLevel, s.officers, s.carnage)
 			if more then
@@ -236,10 +261,11 @@ local function tick(dt: number)
 			s.evadeLeft = HeatLogic.evadeSeconds(s.level, false)
 		else
 			local factor = if Zones.find("Hideout", pos) then HeatConfig.hideoutFactor else 1
-			if s.car and carOf(player) ~= s.car then
-				factor *= HeatConfig.otherCarFactor
+			factor *= HeatLogic.lostFactor(known(s), looks)
+			-- Not while an officer is still wondering who that is.
+			if s.unsure <= 0 then
+				s.evadeLeft -= dt * factor
 			end
-			s.evadeLeft -= dt * factor
 			if s.evadeLeft <= 0 then
 				local level = s.level
 				setLevel(player, s, 0)

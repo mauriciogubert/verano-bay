@@ -150,6 +150,7 @@ local function hotwire(model: Model, player: Player)
 	local begun = QteService:Begin(player, QteConfig.kinds.hotwire, {
 		part = root,
 		title = "Hotwire",
+		step = "hotwire",
 		subtitle = spec.displayName,
 		difficulty = math.clamp(1 + math.floor(CarMods.worth(spec) / 14000), 1, 4),
 	}, function(result)

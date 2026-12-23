@@ -24,7 +24,8 @@ local NpcRig = require(script.Parent.Parent.Util.NpcRig)
 
 local SEEN_FROM = 1700 -- studs: clients further away are not told
 local FUSE_MIN, FUSE_MAX = 3.5, 6 -- seconds a car burns before it goes
-local CAR_RADIUS, CAR_DAMAGE = 27, 170
+local CAR_RADIUS, CAR_DAMAGE = 34, 520 -- nobody in the open within reach lives
+local CAR_SHARE = 0.32 -- other cars take this much of it
 
 local BlastService = {}
 
@@ -57,7 +58,7 @@ local function throw(model: Model, pos: Vector3, near: number)
 	end)
 end
 
-function BlastService:Explode(pos: Vector3, radius: number, damage: number, by: Player?, skip: Model?)
+function BlastService:Explode(pos: Vector3, radius: number, damage: number, by: Player?, skip: Model?, carShare: number?)
 	for _, player in Players:GetPlayers() do
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if root and (root.Position - pos).Magnitude < SEEN_FROM then
@@ -83,7 +84,7 @@ function BlastService:Explode(pos: Vector3, radius: number, damage: number, by: 
 		end
 	end
 	if owner then
-		WeaponService:Blast(owner, pos, radius, damage)
+		WeaponService:Blast(owner, pos, radius, damage, carShare)
 	end
 	for model in people do
 		local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -115,24 +116,28 @@ function BlastService:Explode(pos: Vector3, radius: number, damage: number, by: 
 		if owner == nil then
 			VehicleService:Damage(
 				car,
-				Grenade.damageAt(damage, math.min(distance, radius), radius) * 3.2,
+				Grenade.damageAt(damage * (carShare or 1), math.min(distance, radius), radius) * 3.2,
 				"explosion",
 				nil
 			)
 		end
 		local root = car.PrimaryPart
 		if root and not root.Anchored then
-			local near = 1 - math.min(1, distance / radius)
 			local away = (root.Position - pos) * Vector3.new(1, 0, 1)
 			away = if away.Magnitude > 0.1 then away.Unit else Vector3.xAxis
 			local spec = Vehicles[car:GetAttribute("VehicleId") :: string]
-			local light = 420 / math.max(300, if spec then spec.mass else 420)
-			root.AssemblyLinearVelocity += (away * 22 + Vector3.new(0, 30, 0)) * near * light
+			local up, out, spin = Grenade.carThrow(distance, radius, if spec then spec.mass else 420)
+			local owned = root:GetNetworkOwner()
+			if owned then -- somebody drives it: only their client can throw it
+				Net.fireClient("CarThrown", owned, car, away * out + Vector3.new(0, up, 0), spin)
+				continue
+			end
+			root.AssemblyLinearVelocity += away * out + Vector3.new(0, up, 0)
 			root.AssemblyAngularVelocity += Vector3.new(
 				rng:NextNumber(-1, 1),
 				rng:NextNumber(-0.6, 0.6),
 				rng:NextNumber(-1, 1)
-			) * 3 * near * light
+			) * spin
 		end
 	end
 end
@@ -172,10 +177,10 @@ function BlastService:Blow(car: Model, by: Player?)
 	for _, player in aboard do
 		HealthService:Damage(player, 400, "grenade", if by ~= player then by else nil)
 	end
-	local pos = root.Position + Vector3.new(0, 1.5, 0)
-	root.AssemblyLinearVelocity += Vector3.new(rng:NextNumber(-8, 8), 46, rng:NextNumber(-8, 8))
-	root.AssemblyAngularVelocity += Vector3.new(rng:NextNumber(-3, 3), rng:NextNumber(-2, 2), rng:NextNumber(-3, 3))
-	BlastService:Explode(pos, CAR_RADIUS, CAR_DAMAGE, by, car)
+	local pos = root.Position + Vector3.new(0, 3.2, 0) -- over the roof, so that the shell itself shields nobody
+	root.AssemblyLinearVelocity += Vector3.new(rng:NextNumber(-10, 10), 92, rng:NextNumber(-10, 10))
+	root.AssemblyAngularVelocity += Vector3.new(rng:NextNumber(-5, 5), rng:NextNumber(-2, 2), rng:NextNumber(-5, 5))
+	BlastService:Explode(pos, CAR_RADIUS, CAR_DAMAGE, by, car, CAR_SHARE)
 end
 
 function BlastService:Start()

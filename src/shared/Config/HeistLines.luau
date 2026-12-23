@@ -11,7 +11,7 @@ export type Item = { title: string, sub: string }
 export type Showcase = { shape: string, every: boolean?, list: { Item } }
 
 local HeistLines = {
-	handler = "MOSS",
+	handler = "ANONYMOUS",
 
 	extra = {
 		drilling = { title = "Hold the lobby", hint = "Stay near the drill until it is through." },
@@ -124,7 +124,7 @@ local HeistLines = {
 				title = "Open the key cabinet",
 				hint = "The office at the back. It lifts the shutter.",
 			},
-			{ id = "car", steps = { "car" }, title = "Take the Corso Vento", hint = "Centre of the showroom." },
+			{ id = "car", steps = { "car" }, title = "Take the Lambardi Aventor", hint = "Centre of the showroom." },
 		},
 		Train = {
 			{

@@ -8,6 +8,7 @@
 --   shot -> takes damage; at 0 it is knocked down and the crime is reported to witnesses.
 -- A cowering or handsUp clerk stands again 30 s after the last threat or shot; a downed
 -- clerk respawns 90 s later, but never while the store is cooling down.
+-- Parts tagged ClerkSpot (attribute Shop) get somebody too, facing the way the part looks; they can't be robbed.
 -- The prompt is validated here: the client's gate is only a convenience.
 
 local CollectionService = game:GetService("CollectionService")
@@ -46,7 +47,8 @@ local SHIRTS = {
 local PANTS = Color3.fromRGB(55, 55, 65)
 
 type Clerk = {
-	store: Model,
+	store: Instance,
+	spot: boolean, -- a ClerkSpot: `register` is the spot itself
 	register: BasePart,
 	volume: BasePart?,
 	home: Vector3, -- where the root part stands (floor adjusted when the clerk is built)
@@ -218,15 +220,19 @@ local function spawn(clerk: Clerk)
 		return
 	end
 	local from = Vector3.new(clerk.home.X, clerk.register.Position.Y, clerk.home.Z)
-	local y = floorY(rig, from, clerk.register.Position.Y - 2.2) + HIP_HEIGHT
+	-- A spot already lies on the floor.
+	local y = (if clerk.spot then clerk.home.Y else floorY(rig, from, clerk.register.Position.Y - 2.2)) + HIP_HEIGHT
 	local pos = Vector3.new(clerk.home.X, y, clerk.home.Z)
 	rig.Parent = folder
-	rig:PivotTo(CFrame.lookAt(pos, Vector3.new(clerk.register.Position.X, y, clerk.register.Position.Z)))
+	local stand = if clerk.spot
+		then clerk.register.CFrame.Rotation + pos
+		else CFrame.lookAt(pos, Vector3.new(clerk.register.Position.X, y, clerk.register.Position.Z))
+	rig:PivotTo(stand * root.CFrame:ToObjectSpace(rig:GetPivot())) -- an R6 rig pivots about its head
 	root.Anchored = true
 	Body.setup(rig, "civilian")
 	clerk.rig = rig
 	clerk.state = "stand"
-	clerk.prompt = threatPrompt(clerk, rig)
+	clerk.prompt = if clerk.spot then nil else threatPrompt(clerk, rig)
 	byRig[rig] = clerk
 	NpcRig.pose(rig, "stand")
 end
@@ -398,9 +404,29 @@ local function setup(model: Model)
 	local home = homeFor(register, volume)
 	local clerk: Clerk = {
 		store = model,
+		spot = false,
 		register = register,
 		volume = volume,
 		home = home,
+		state = "none",
+		rig = nil,
+		prompt = nil,
+		resetAt = 0,
+		downAt = 0,
+		nextTryAt = 0,
+		spawning = false,
+	}
+	table.insert(clerks, clerk)
+	task.spawn(spawn, clerk)
+end
+
+local function setupSpot(part: BasePart)
+	local clerk: Clerk = {
+		store = part,
+		spot = true,
+		register = part,
+		volume = nil,
+		home = part.Position,
 		state = "none",
 		rig = nil,
 		prompt = nil,
@@ -427,6 +453,11 @@ function ClerkService:Start()
 			if not ok then
 				warn(`[Clerk] {model.Name}: {tostring(err)}`)
 			end
+		end
+	end
+	for _, part in CollectionService:GetTagged("ClerkSpot") do
+		if part:IsA("BasePart") then
+			setupSpot(part)
 		end
 	end
 	print(`[Clerk] {#clerks} clerks`)

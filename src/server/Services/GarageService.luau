@@ -3,7 +3,7 @@
 -- duffel bag tiers.
 --   * Garage: the player attribute Garage is a JSON list of {guid, modelId}, set on
 --     load and after every change; the phone's Garage tab reads it. SpawnCar(guid)
---     puts that car on the nearest road within 400 studs (one personal car at a time,
+--     puts that car on the nearest road within 400 studs, with a garage around (one personal car at a time,
 --     10 s apart, not while jailed, downed or on duty). Its doors start locked for everybody
 --     but the owner and their crew (LockService). A stolen car can be registered at a garage (Register).
 --   * Dealership: the DealerCounter prompt opens the dealer panel (DealerOpen);
@@ -18,6 +18,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BagConfig = require(ReplicatedStorage.Shared.Config.Bag)
 local Economy = require(ReplicatedStorage.Shared.Config.Economy)
+local PhoneConfig = require(ReplicatedStorage.Shared.Config.Phone)
+local PhoneLogic = require(ReplicatedStorage.Shared.Logic.Phone)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local CarMods = require(ReplicatedStorage.Shared.Logic.CarMods)
 local Vehicles = require(ReplicatedStorage.Shared.Config.Vehicles)
@@ -65,13 +67,38 @@ local function publish(player: Player)
 		local mods = CarMods.clean(car.mods)
 		table.insert(
 			list,
-			{ guid = guid, modelId = car.modelId, paint = if mods.paint ~= "Stock" then mods.paint else nil }
+			{
+				guid = guid,
+				modelId = car.modelId,
+				paint = if mods.paint ~= "Stock" then mods.paint else nil,
+				impound = if car.impound then true else nil,
+			}
 		)
 	end
 	table.sort(list, function(a, b)
 		return a.modelId < b.modelId
 	end)
 	player:SetAttribute("Garage", HttpService:JSONEncode(list))
+	player:SetAttribute("GarageRoom", GarageService:Capacity(player))
+	local owned = {}
+	for id in data.properties do
+		table.insert(owned, id)
+	end
+	player:SetAttribute("Properties", table.concat(owned, ","))
+end
+
+-- How many cars fit in what the player has.
+function GarageService:Capacity(player: Player): number
+	local data = DataService:GetData(player)
+	if data == nil then
+		return 0
+	end
+	-- Garages grew with the car list; older saves still hold the small number.
+	return PhoneLogic.capacity(math.max(data.garageSlots, Economy.startingGarageSlots), data.properties)
+end
+
+function GarageService:Publish(player: Player)
+	publish(player)
 end
 
 local function despawn(player: Player)
@@ -80,6 +107,70 @@ local function despawn(player: Player)
 	if model and model.Parent then
 		VehicleService:Despawn(model)
 	end
+end
+
+-- Whether somebody could walk down and bring a car up: any garage, safehouse or dealer close by, or a property.
+local function byGarage(player: Player): boolean
+	local range = PhoneConfig.freeRange
+	if
+		nearTag(player, "ModShop", range)
+		or nearTag(player, "SafehouseZone", range)
+		or nearTag(player, "DealerCounter", range)
+	then
+		return true
+	end
+	local data, root = DataService:GetData(player), rootOf(player)
+	for id in if data then data.properties else {} do
+		local p = PhoneLogic.property(id)
+		if p and root and (p.at - root.Position).Magnitude <= PhoneConfig.ownRange then
+			return true
+		end
+	end
+	return false
+end
+
+-- The car itself, standing (or, with `ai`, being driven) at cf. It is the player's one personal car from now on.
+function GarageService:Place(player: Player, guid: string, cf: CFrame, ai: any?): Model?
+	local data = DataService:GetData(player)
+	local car = data and data.ownedCars[guid]
+	if car == nil or Vehicles[car.modelId] == nil then
+		return nil
+	end
+	despawn(player)
+	lastSpawn[player] = os.clock()
+	local model = VehicleService:Spawn(car.modelId, cf, ai, {
+		attributes = { OwnerUserId = player.UserId, CarGuid = guid, PersonalCar = true },
+		mods = CarMods.clean(car.mods),
+		color = if type(car.color) == "string" then Color3.fromHex(car.color) else nil,
+	})
+	VehicleService:SetLock(model, "owner", player)
+	active[player] = model
+	model.Destroying:Connect(function()
+		if active[player] == model then
+			active[player] = nil
+		end
+	end)
+	return model
+end
+
+-- The personal car that is out, if any.
+function GarageService:Active(player: Player): Model?
+	local model = active[player]
+	return if model and model.Parent then model else nil
+end
+
+-- The police keep the car that is out (ArrestService). Tow Bros can get it back.
+function GarageService:Impound(player: Player)
+	local data, model = DataService:GetData(player), GarageService:Active(player)
+	local guid = if model then model:GetAttribute("CarGuid") else nil
+	local car = if data and type(guid) == "string" then data.ownedCars[guid] else nil
+	if car == nil then
+		return
+	end
+	car.impound = true
+	despawn(player)
+	publish(player)
+	Notify.send(player, "Your car went to the police impound. Tow Bros can get it out.", "bad")
 end
 
 function GarageService:SpawnCar(player: Player, guid: string): (boolean, string?)
@@ -94,6 +185,12 @@ function GarageService:SpawnCar(player: Player, guid: string): (boolean, string?
 	if player:GetAttribute("Police") == true then
 		return false, "On duty: spawn a cruiser instead"
 	end
+	if car.impound then
+		return false, "The police have it. Tow Bros can get it out"
+	end
+	if not byGarage(player) then
+		return false, "No garage around here. Tow Bros can bring it"
+	end
 	local left = Economy.carSpawnCooldown - (os.clock() - (lastSpawn[player] or -math.huge))
 	if left > 0 then
 		return false, `Wait {math.ceil(left)} s`
@@ -106,20 +203,10 @@ function GarageService:SpawnCar(player: Player, guid: string): (boolean, string?
 	if Vehicles[car.modelId] == nil then
 		return false, "Unknown car"
 	end
-	despawn(player)
-	lastSpawn[player] = os.clock()
-	local model = VehicleService:Spawn(car.modelId, cf, nil, {
-		attributes = { OwnerUserId = player.UserId, CarGuid = guid, PersonalCar = true },
-		mods = CarMods.clean(car.mods),
-		color = if type(car.color) == "string" then Color3.fromHex(car.color) else nil,
-	})
-	VehicleService:SetLock(model, "owner", player)
-	active[player] = model
-	model.Destroying:Connect(function()
-		if active[player] == model then
-			active[player] = nil
-		end
-	end)
+	local model = GarageService:Place(player, guid, cf)
+	if model == nil then
+		return false, "Unknown car"
+	end
 	VehicleService:Sit(model, player)
 	return true, nil
 end
@@ -146,9 +233,8 @@ function GarageService:BuyCar(player: Player, id: string): (boolean, string?)
 			return false, "You already own one"
 		end
 	end
-	-- Garages grew with the car list; older saves still hold the small number.
-	if count >= math.max(data.garageSlots, Economy.startingGarageSlots) then
-		return false, "Your garage is full"
+	if count >= GarageService:Capacity(player) then
+		return false, "Your garages are full. Verano Realty has more"
 	end
 	if not EconomyService:Spend(player, spec.price, "car") then
 		return false, `Needs ${spec.price}`
@@ -165,13 +251,12 @@ function GarageService:BuyCar(player: Player, id: string): (boolean, string?)
 	return true, nil
 end
 
-local function hasRoom(_player: Player, data: any): boolean
+local function hasRoom(player: Player, data: any): boolean
 	local count = 0
 	for _ in data.ownedCars do
 		count += 1
 	end
-	-- Garages grew with the car list; older saves still hold the small number.
-	return count < math.max(data.garageSlots, Economy.startingGarageSlots)
+	return count < GarageService:Capacity(player)
 end
 
 -- Papers for a stolen car: from now on it is one of the player's own. The garage takes the money.

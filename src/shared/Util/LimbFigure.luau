@@ -2,13 +2,14 @@
 -- Client: a little R6 body whose limbs are coloured by their health: green, yellow, orange, red, and black when broken.
 -- The HUD has one beside the map; the bandage picker makes its limbs clickable.
 
+local Armor = require(script.Parent.Parent.Logic.Armor)
 local Limbs = require(script.Parent.Parent.Logic.Limbs)
 
 export type Figure = {
 	frame: Frame,
 	parts: { [string]: TextButton },
 	set: (figure: Figure, limb: string, fraction: number, broken: boolean) -> (),
-	armor: (figure: Figure, share: number) -> (),
+	armor: (figure: Figure, region: string, share: number) -> (),
 }
 
 local LimbFigure = {}
@@ -31,13 +32,15 @@ local function set(figure: Figure, limb: string, fraction: number, broken: boole
 	part.BackgroundTransparency = if broken then 0.05 else 0.22
 end
 
--- The vest: a blue line around the chest and the head, thinner as it wears out.
-local function armor(figure: Figure, share: number)
-	for _, limb in { "Chest", "Head" } do
-		local stroke = figure.parts[limb]:FindFirstChildOfClass("UIStroke") :: UIStroke
-		stroke.Color = if share > 0 then VEST else Color3.new(0, 0, 0)
-		stroke.Thickness = if share > 0 then 1.5 + 2 * share else 1.5
-		figure.parts[limb].ZIndex = if share > 0 then 2 else 1 -- over its neighbours' outlines
+-- Worn armor: a blue line around the limbs of its region (Logic/Armor), thinner as it wears out.
+local function armor(figure: Figure, region: string, share: number)
+	for limb, part in figure.parts do
+		if Armor.regionOf(limb) == region then
+			local stroke = part:FindFirstChildOfClass("UIStroke") :: UIStroke
+			stroke.Color = if share > 0 then VEST else Color3.new(0, 0, 0)
+			stroke.Thickness = if share > 0 then 1.5 + 2 * share else 1.5
+			part.ZIndex = if share > 0 then 2 else 1 -- over its neighbours' outlines
+		end
 	end
 end
 

@@ -16,9 +16,11 @@ export type Hit = { limb: string?, source: string?, bullet: boolean? }
 local Body = {}
 
 local LIE = Rig6.toTransform("root", { pitch = 82 }, Vector3.new(0, -2.3, 0))
-local states: { [Model]: Limbs.State } = setmetatable({}, { __mode = "k" }) :: any
-local rootC0: { [Model]: CFrame } = setmetatable({}, { __mode = "k" }) :: any
-local paced: { [Model]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+-- Cleared when the model is destroyed. Weak keys would not do: the game would forget wounds while a script holds no
+-- other reference to the model.
+local states: { [Model]: Limbs.State } = {}
+local rootC0: { [Model]: CFrame } = {}
+local paced: { [Model]: boolean } = {}
 local rng = Random.new()
 
 local function kindOf(model: Model): string
@@ -106,6 +108,11 @@ end
 
 function Body.setup(model: Model, kind: string?): Limbs.State
 	local s = Limbs.new(kind or kindOf(model))
+	if states[model] == nil then
+		model.Destroying:Once(function()
+			states[model], rootC0[model], paced[model] = nil, nil, nil
+		end)
+	end
 	states[model] = s
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	if humanoid then

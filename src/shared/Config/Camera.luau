@@ -28,10 +28,6 @@ local Camera = {
 		WallRun = { distance = 4.1, enter = 0.2, leave = 0.3 },
 		Climb = { distance = 6.5, enter = 0.2, leave = 0.6 }, -- falling fast; the catch-up after a drop takes 0.6 s
 	} :: { [string]: ZoomStop },
-	-- The mouse wheel or a pinch moves the camera further out than the distances above, never closer. Aiming ignores it.
-	zoomFarthest = 20, -- studs from the head, walking
-	zoomNotch = 1.18, -- one wheel notch multiplies the distance by this
-	zoomNotchSettle = 0.18,
 	-- The distance moves on a critically damped spring that covers 95% of the change in the enter (or leave) time.
 	-- zoomSettle is that time in first-order time constants (3: 95%), for CameraFeel.zoomTau.
 	zoomSettle = 3,
@@ -78,7 +74,7 @@ local Camera = {
 	-- Body facing (read by WeaponController): a critically damped spring that covers 95% of a turn in these times.
 	bodyYawSettle = 0.32, -- facing the travel direction (or the camera while standing still)
 	bodyYawAimSettle = 0.18, -- facing the camera (aiming, firing, a grenade in hand, a sidestep)
-	bodyYawMaxLag = 180, -- degrees; a safety clamp only (an unarmed back-pedal into a left walk turns 165)
+	bodyYawMaxLag = 120, -- degrees; a safety clamp only, a turn never reaches it
 }
 
 return Camera

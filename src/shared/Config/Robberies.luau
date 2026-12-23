@@ -298,7 +298,7 @@ local Robberies: { [string]: Robbery } = {
 			},
 			car = {
 				kind = "car",
-				label = "Steal Corso Vento",
+				label = "Steal Lambardi Aventor",
 				hold = PROMPT,
 				gate = "keys",
 				alarm = 0,

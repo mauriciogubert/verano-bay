@@ -700,7 +700,7 @@ local function readInputs(actor: Actor, char: Model, root: BasePart, now: number
 			mantle = player:GetAttribute("LocalVaultKind") == "mantle"
 			pitchValue = player:GetAttribute("LocalAimPitch")
 			shotValue = player:GetAttribute("LocalShotAt")
-			aiming = player:GetAttribute("Aiming") == true
+			aiming = player:GetAttribute("Aiming") == true or player:GetAttribute("LocalReady") == true
 			wallSide = sideOf(player:GetAttribute("LocalWallSide"))
 			stepSide = sideOf(player:GetAttribute("LocalStepSide"))
 			local thrown = numberOf(player:GetAttribute("LocalThrowAt"))

@@ -6,6 +6,7 @@ export type OwnedCar = {
 	paint: string, -- key into Config/Paints
 	wheels: string,
 	upgrades: { engine: number, brakes: number, tires: number, armor: number }, -- 0..3 each
+	impound: boolean?, -- the police have it
 	color: string?, -- hex; the paint a registered car came in
 	mods: any?, -- Logic/CarMods; what a garage did to it (replaces the three above)
 }
@@ -22,6 +23,16 @@ export type SaveData = {
 	bagTier: number, -- 1..3
 	inventory: { [string]: { id: string, n: number } }, -- slot address -> stack, see Logic/Inventory (schema v3)
 	cosmetics: { [string]: boolean },
+	look: { [string]: string }, -- Logic/Look
+	lookDone: boolean, -- made their character
+	clothes: { [string]: boolean }, -- owned, by Wardrobe key or "#id"
+	customs: { [string]: { k: string, n: string } }, -- "#id" -> kind and name of a Marketplace item bought by id
+	savings: number, -- nothing takes this but the player
+	owed: number, -- bills that could not be paid
+	scans: { [string]: boolean }, -- landmarks (Config/Phone)
+	properties: { [string]: boolean }, -- garages bought (Config/Phone)
+	tow: { plan: boolean?, day: number?, used: number? }, -- Tow Bros plan (Logic/Phone)
+	home: string, -- safehouse they start in, "" for none
 	settings: {
 		steering: "stick" | "tilt" | "buttons",
 		cameraShake: boolean,

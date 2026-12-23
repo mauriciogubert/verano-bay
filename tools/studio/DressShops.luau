@@ -75,11 +75,11 @@ local TRADE = {
 
 -- First match wins (plain text, upper case).
 local BRANDS = {
-	{ "DR. BOBA", "boba" }, { "MOCHI ORBIT", "icecream" }, { "GELATERIA", "icecream" }, { "DONUT", "donut" }, { "COMET DINER", "donut" }, { "LUMO", "coffee" }, { "COFFEE", "coffee" }, { "CAFFE", "coffee" },
-	{ "NOODLE", "noodles" }, { "DIM SUM", "noodles" }, { "WOK", "noodles" }, { "ROAST DUCK", "noodles" }, { "SUSHI", "sushi" }, { "PIZZA", "pizza" }, { "TRATTORIA", "pizza" }, { "BURGER", "burger" },
-	{ "BAKERY", "bread" }, { "CAKES", "bread" }, { "PANIFICIO", "bread" }, { "SYNTH BAR", "bar" }, { "SALTY PALM", "bar" }, { "VERANO NIGHTS", "bar" }, { "ENOTECA", "wine" }, { "GOLDEN CARP", "fish" }, { "FISH", "fish" }, { "PESCHERIA", "fish" },
+	{ "DR. BOBA", "boba" }, { "MOCHI ORBIT", "icecream" }, { "ICE CREAM", "icecream" }, { "DONUT", "donut" }, { "COMET DINER", "donut" }, { "LUMO", "coffee" }, { "COFFEE", "coffee" }, { "CAFFE", "coffee" },
+	{ "NOODLE", "noodles" }, { "DIM SUM", "noodles" }, { "WOK", "noodles" }, { "ROAST DUCK", "noodles" }, { "SUSHI", "sushi" }, { "PIZZA", "pizza" }, { "PASTA HOUSE", "pizza" }, { "BURGER", "burger" },
+	{ "BAKERY", "bread" }, { "CAKES", "bread" }, { "BAKERY", "bread" }, { "SYNTH BAR", "bar" }, { "SALTY PALM", "bar" }, { "VERANO NIGHTS", "bar" }, { "WINE BAR", "wine" }, { "GOLDEN CARP", "fish" }, { "FISH", "fish" }, { "FISH SHOP", "fish" },
 	{ "MARKET", "mart" }, { "MART", "mart" }, { "CORNER STORE", "mart" }, { "GROCERIES", "mart" }, { "MERCADO", "mart" }, { "FRUIT", "mart" }, { "FERN", "flowers" }, { "BLOOM", "flowers" }, { "FLOWERS", "flowers" }, { "LOTUS", "lotus" },
-	{ "BOOKS", "books" }, { "LIBRERIA", "books" }, { "LIBRARY", "books" }, { "RECORDS", "records" }, { "RED CRANE", "records" }, { "PURRWAVE", "audio" }, { "TAILOR", "tailor" }, { "KITE CLEANERS", "tailor" }, { "BOTTEGA", "tailor" },
+	{ "BOOKS", "books" }, { "BOOKSTORE", "books" }, { "LIBRARY", "books" }, { "RECORDS", "records" }, { "RED CRANE", "records" }, { "PURRWAVE", "audio" }, { "TAILOR", "tailor" }, { "DRY CLEANERS", "tailor" }, { "GIFT SHOP", "tailor" },
 	{ "VELA", "fashion" }, { "SILK", "fashion" }, { "SABLE", "hair" }, { "PAWN", "pawn" }, { "JEWEL", "jewels" }, { "PEARL ARCADE", "jewels" }, { "HAMMER", "tools" }, { "TORQUE", "auto" }, { "TYRES", "auto" }, { "GARAGE", "auto" }, { "SERVICE CENTER", "auto" }, { "CORSO MARINA", "dealer" },
 	{ "PIXEL PIT", "arcade" }, { "PIXEL VIDEO", "film" }, { "NOW SHOWING", "film" }, { "VOLT", "gym" }, { "GLOSS", "nails" }, { "PAWS", "pets" }, { "LAUNDRY", "laundry" }, { "HEXA", "robots" }, { "IRISA", "optics" }, { "ORBITA", "travel" },
 	{ "PHARMACY", "pharmacy" }, { "CLINIC", "pharmacy" }, { "MEDICAL", "pharmacy" }, { "KARAOKE", "karaoke" }, { "FANS", "lanterns" }, { "LANTERNS", "lanterns" }, { "KITE", "kites" }, { "HERBS", "herbs" }, { "SPICE", "herbs" }, { "INKWELL", "print" },

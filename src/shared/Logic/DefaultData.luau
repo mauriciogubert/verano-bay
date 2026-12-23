@@ -24,6 +24,16 @@ function DefaultData.template(): Types.SaveData
 		-- come back after it was used. initNew adds the starting items once.
 		inventory = {},
 		cosmetics = {},
+		look = {}, -- Logic/Look; empty until the player made their character
+		lookDone = false,
+		clothes = {},
+		customs = {},
+		savings = 0,
+		owed = 0,
+		scans = {},
+		properties = {},
+		tow = {},
+		home = "", -- the safehouse whose bed they last slept in
 		settings = { steering = "stick", cameraShake = true, musicVolume = 0.5, sfxVolume = 0.8 },
 		stats = { robberies = 0, arrestsMade = 0, timesBusted = 0, studsDriven = 0, secondsPlayed = 0 },
 		copBanUntil = 0,

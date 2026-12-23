@@ -10,7 +10,7 @@ M.GAP = 420 -- studs between signs that face the same way
 M.PLACES = {
 	{ "HARBORSIDE DOCKS", -2790, -620 }, { "AIRPORT", -1960, 520 }, { "DOWNTOWN", 0, 0 }, { "UPTOWN", 0, 1716 }, { "CHINATOWN", 1800, 1370 },
 	{ "EASTSIDE", 2772, -12 }, { "CASINO", 1845, 200 }, { "OLD TOWN", 3300, -1700 }, { "PALMERA BEACH", 5440, -1920 }, { "SOUTHPORT", -1330, -2230 },
-	{ "ARENA", 396, -1560 }, { "SPEEDWAY", 900, -2060 }, { "COUNTY LOCKUP", 2804, 860 }, { "WESTBROOK", -2900, 700 }, { "NORTHRIDGE", -600, 3000 },
+	{ "ARENA", 396, -1560 }, { "RACE TRACK", 900, -2060 }, { "VERANO BAY PRISON", 2804, 860 }, { "WESTBROOK", -2900, 700 }, { "NORTHRIDGE", -600, 3000 },
 	{ "SUNFIELD", 4200, 2400 }, { "EASTVALE", 4830, 0 }, { "BAYWOOD", 1750, -2400 }, { "VINEYARDS", 900, -3400 }, { "FARMS", -2400, 2200 },
 }
 
@@ -179,11 +179,17 @@ function M.build()
 		local model = Instance.new("Model")
 		model.Name = "GuideSign"
 		local h = #s.rows * 2.5 + 0.5
-		local face = CFrame.lookAt(spot, spot - s.dir) -- looks at the drivers
-		local post = part(model, V(0.6, 9 + h, 0.6), face * CFrame.new(0, (9 + h) / 2, 0.45), POST)
+		-- A mast at the kerb with the board over the lane, clear of the trees; `face` looks at the drivers.
+		local face = CFrame.lookAt(spot, spot - s.dir)
+		local top = 16.5 + h
+		local post = part(model, V(0.8, top + 0.4, 0.8), face * CFrame.new(0, top / 2, 0.45), POST)
 		post.Name = "Post"
 		post.CanCollide = true
-		local board = part(model, V(14.4, h, 0.3), face * CFrame.new(0, 9 + h / 2, 0), BOARD)
+		part(model, V(1.8, 0.8, 1.8), face * CFrame.new(0, 0.4, 0.45), POST)
+		for _, y in { top - 0.5, top - h + 0.9 } do
+			part(model, V(19, 0.45, 0.45), face * CFrame.new(9.3, y, 0.45), POST)
+		end
+		local board = part(model, V(14.4, h, 0.3), face * CFrame.new(11.4, top - h / 2, 0), BOARD)
 		board.Name = "Board"
 		local gui = Instance.new("SurfaceGui")
 		gui.Face = Enum.NormalId.Front

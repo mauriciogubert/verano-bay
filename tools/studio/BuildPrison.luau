@@ -1,307 +1,291 @@
---!strict
--- Studio tool: builds the Lockup up into a working prison around the cells, duct, laundry and walls that
--- GenerateGraybox made (those stay exactly where they are: ArrestService relies on them).
--- Local space: the Yard's own, front gate at -Z, cells against the +Z wall. Re-running replaces only its own output.
--- Tags read by PrisonService: JailDoorBar, JailJob, JailStash, JailFence, JailFenceOut, JailPatrol, JailAlarm.
-
+-- Studio tool: Verano Bay Prison. Places the PR_* models of Kit_Prison in Workspace.Map.Lockup and adds what moves,
+-- glows or can be used. Replaces the whole Lockup. Run after BuildParks (it clears the garden the storm drain comes up in):
+--   require(game.ServerStorage.Tools.BuildPrison:Clone()).build()
+-- Local space: middle of the yard, ground y = 0, main gate at -Z.
+-- Tags read by ArrestService and PrisonService:
+--   JailCell (Cell)      where an inmate is put             JailExit   where a released one comes out
+--   JailJob (Action, Label)   work that shortens the sentence    JailStash (Label)   places to search
+--   JailPanel (Kind)     something to act on: fuse, crack, grate, rope, gate, card
+--   JailMover (Kind, Move, Turn)   the piece that moves when that is done; JailRope the rope's path (Order)
+--   JailPatrol (Route, Order)   JailAlarm lamps   PrisonLight (Index) the searchlights
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
-
-local Kit = require(script.Parent.HeistKit) :: any
-local C = Kit.C
-local M = Enum.Material
+local Kit = game:GetService("ServerStorage").Kit
+local V, CF, ANG = Vector3.new, CFrame.new, CFrame.Angles
+local rad = math.rad
 
 local BuildPrison = {}
+BuildPrison.FRAME = CF(2816.952, 0, 1021.369) * ANG(0, rad(5.384), 0)
 
-local WALL = Color3.fromRGB(184, 178, 164)
-local BLOCK = Color3.fromRGB(196, 188, 170)
-local PAINT = Color3.fromRGB(92, 120, 118)
-local ORANGE = Color3.fromRGB(222, 112, 40)
-local DIRT = Color3.fromRGB(176, 158, 128)
-
-local function tag(p: Instance, name: string, attrs: { [string]: any }?): any
-	CollectionService:AddTag(p, name)
-	for k, v in attrs or {} do
-		p:SetAttribute(k, v)
-	end
+local function part(parent, name, size, cf, col, material)
+	local p = Instance.new("Part")
+	p.Name, p.Size, p.CFrame, p.Color, p.Anchored = name, size, cf, col, true
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+	p.Parent = parent
 	return p
 end
 
-function BuildPrison.build(): number
-	local lockup = (Workspace :: any).Map.Lockup
-	local old = lockup:FindFirstChild("PrisonDecor")
+function BuildPrison.build()
+	local map = Workspace.Map
+	local Y = BuildPrison.FRAME
+	local old = map:FindFirstChild("Lockup")
 	if old then
 		old:Destroy()
 	end
-	local yard = lockup.Yard :: BasePart
-	local s = Kit.site("Prison", yard.CFrame * CFrame.new(0, yard.Size.Y / 2, 0))
+	local lockup = Instance.new("Folder")
+	lockup.Name = "Lockup"
+	lockup.Parent = map
 
-	local function spot(name: string, tagName: string, x: number, y: number, z: number, attrs: { [string]: any }?, yaw: number?)
-		local p = s:box(name, 3, 0.2, 3, x, y, z, C.WHITE, nil, { solid = false, clear = 1, yaw = yaw })
-		p.CanQuery = false
-		return tag(p, tagName, attrs)
-	end
-
-	-- Walls: panels, coping, wire -------------------------------------------------------------------
-	for k = -10, 10 do
-		local at = k * 12.5
-		for _, side in { -1, 1 } do
-			s:box("WallRib", 1, 24, 1.6, side * 128.4, 0, at, WALL, M.Concrete)
-			s:box("WallRib", 1, 24, 1.6, side * 131.6, -1, at, WALL, M.Concrete)
-			s:box("WirePost", 0.3, 4, 0.3, side * 130, 23.8, at, C.STEEL, M.Metal, { tilt = CFrame.Angles(0, 0, math.rad(side * 24)) })
-			if not (side == -1 and math.abs(at) < 16) then
-				s:box("WallRib", 1.6, 24, 1, at, 0, side * 128.4, WALL, M.Concrete)
-				s:box("WirePost", 0.3, 4, 0.3, at, 23.8, side * 130, C.STEEL, M.Metal, { tilt = CFrame.Angles(math.rad(-side * 24), 0, 0) })
+	-- What stood where the drain comes up.
+	for _, group in map.Midtown:GetChildren() do
+		for _, m in if group:IsA("Folder") then group:GetChildren() else {} do
+			local at = if m:IsA("Model") then m:GetPivot().Position elseif m:IsA("BasePart") then m.Position else nil
+			if at then
+				local l = Y:PointToObjectSpace(at)
+				if (math.abs(l.X) < 138 and math.abs(l.Z) < 138) or (l.X > 125 and l.X < 182 and l.Z > 88 and l.Z < 136) then
+					m:Destroy()
+				end
 			end
 		end
 	end
-	for _, side in { -1, 1 } do
-		s:box("Coping", 3.4, 0.8, 263, side * 130, 23.6, 0, WALL, M.Concrete)
-		s:box("Coping", 263, 0.8, 3.4, 0, 23.6, side * 130, WALL, M.Concrete)
-		for k = 0, 3 do
-			local out, up = side * (130 - side * 0 + 0), 24.8 + k * 0.9
-			local lean = k * 0.42
-			s:box("RazorWire", 0.18, 0.18, 262, out - side * lean, up, 0, C.STEEL, M.Metal, { solid = false })
-			s:box("RazorWire", 262, 0.18, 0.18, 0, up, side * (130 - lean), C.STEEL, M.Metal, { solid = false })
-		end
-		-- Painted keep-back line.
-		s:box("KeepBack", 0.8, 0.06, 236, side * 118, 0, 0, C.GOLD, nil, { solid = false })
-	end
 
-	-- Watch towers outside three corners; the south-east one gets a cabin on its old shaft -----------
-	local function cabin(x: number, y: number, z: number)
-		s:box("CabinFloor", 15, 1, 15, x, y, z, C.CHARCOAL, M.Metal)
-		s:box("CabinWall", 13, 3.4, 13, x, y + 1, z, PAINT, M.Metal)
-		s:box("CabinGlass", 12.4, 4, 12.4, x, y + 4.4, z, C.GLASS, M.Glass, { clear = 0.45, solid = false })
-		s:box("CabinRoof", 17, 1, 17, x, y + 8.4, z, C.CHARCOAL, M.Metal)
-		for _, a in { -1, 1 } do
-			for _, b in { -1, 1 } do
-				s:box("CabinPost", 0.6, 4, 0.6, x + a * 6.2, y + 4.4, z + b * 6.2, C.CHARCOAL, M.Metal)
-			end
-			s:box("CabinRail", 15, 0.3, 0.3, x, y + 4, z + a * 7.4, C.STEEL, M.Metal, { solid = false })
-			s:box("CabinRail", 0.3, 0.3, 15, x + a * 7.4, y + 4, z, C.STEEL, M.Metal, { solid = false })
-		end
-		local lamp = s:box("TowerLamp", 2.4, 1.6, 2.4, x, y + 9.4, z, C.WARM, M.SmoothPlastic, { solid = false })
-		s:light(lamp, 60, 1.4)
-		tag(lamp, "NightLight")
-		s:post("Aerial", 0.12, 10, x + 5, y + 9.4, z + 5, C.STEEL, M.Metal, { solid = false })
-	end
-	for _, t in { { -137, 137 }, { 137, 137 }, { -137, -137 } } do
-		for _, a in { -1, 1 } do
-			for _, b in { -1, 1 } do
-				s:box("TowerLeg", 1.4, 33, 1.4, t[1] + a * 4.4, -2, t[2] + b * 4.4, WALL, M.Concrete)
+	local function kit(name, cf, as)
+		local m = Kit[name]:Clone()
+		for _, d in m:GetDescendants() do
+			if d:IsA("SurfaceGui") then
+				local b = d.Parent
+				d.MaxDistance = math.clamp(math.max(b.Size.X, b.Size.Y) * 22, 90, 900)
+			elseif d:IsA("BasePart") and (d.Name == "clear" or d.Name == "clear2") then
+				d.Material, d.Transparency, d.CastShadow = Enum.Material.Glass, if d.Name == "clear" then 0.72 else 0.2, false
+			elseif d:IsA("BasePart") and (d.Name == "wire" or d.Name == "cloth") then
+				d.CanCollide = false
 			end
 		end
-		for k = 0, 2 do
-			s:box("TowerBrace", 10, 0.7, 10, t[1], 6 + k * 9, t[2], C.STEEL, M.DiamondPlate)
+		m.Name = as or name
+		m:PivotTo(Y * cf)
+		m.Parent = lockup
+		return m
+	end
+	local function tag(p, name, attrs)
+		for k, v in attrs or {} do
+			p:SetAttribute(k, v)
 		end
-		cabin(t[1], 31, t[2])
+		CollectionService:AddTag(p, name)
+		return p
 	end
-	cabin(120, 40, -120)
-
-	-- Cell block hall in front of the cells; the duct passes through its west wall -------------------
-	s:box("HallFloor", 123, 0.12, 57, 0, 0, 100.5, Color3.fromRGB(150, 156, 152), M.Concrete)
-	s:wall("HallFront", -62, 62, 72, 0, 26, 1.4, BLOCK, M.Brick, false, { { 0, 12, 11 } })
-	s:wall("HallEast", 72, 129, 62, 0, 26, 1.4, BLOCK, M.Brick, true)
-	s:wall("HallWest", 72, 116.6, -62, 0, 26, 1.4, BLOCK, M.Brick, true)
-	s:box("HallWest", 1.4, 11.6, 12.4, -62, 0, 122.8, BLOCK, M.Brick)
-	s:box("HallWest", 1.4, 6.6, 12.4, -62, 19.4, 122.8, BLOCK, M.Brick)
-	s:box("HallWest", 1.4, 8, 3.8, -62, 11.5, 127.1, BLOCK, M.Brick)
-	s:box("HallRoof", 127, 1.2, 59, 0, 26, 100.5, C.CHARCOAL, M.Metal)
-	s:box("HallParapet", 128, 2.4, 1.6, 0, 27, 71.6, BLOCK, M.Brick)
-	for x = -48, 48, 16 do
-		if x ~= 0 then
-			s:box("HallWindow", 8, 6, 0.4, x, 15, 71.2, C.GLASS, M.Glass, { solid = false, clear = 0.3 })
-			for k = -1, 1 do
-				s:box("HallWindowBar", 0.35, 6, 0.4, x + k * 2.6, 15, 70.9, C.CHARCOAL, M.Metal, { solid = false })
-			end
-			s:box("HallPier", 2, 26, 1, x + 8, 0, 70.9, WALL, M.Concrete)
+	-- An invisible place. subject = what lights up when somebody stands at it.
+	local function spot(name, cf, attrs, size, subject)
+		local p = part(lockup, name, size or V(3, 1, 3), Y * cf, Color3.new(1, 1, 1))
+		p.Transparency, p.CanCollide, p.CanQuery, p.CastShadow = 1, false, false, false
+		if subject then
+			local o = Instance.new("ObjectValue")
+			o.Name, o.Value, o.Parent = "Subject", subject, p
 		end
+		return tag(p, name, attrs)
 	end
-	s:box("HallCanopy", 18, 0.8, 8, 0, 11.6, 68, C.CHARCOAL, M.Metal)
-	s:sign("CELL BLOCK A", 26, 3, 0, 20.5, 70.8, C.WHITE, PAINT)
-	-- The upper tier: a walkway and painted doors on the face of the duct.
-	s:box("Catwalk", 122, 0.5, 6, 0, 12.8, 111, C.STEEL, M.DiamondPlate)
-	s:box("CatwalkRail", 122, 0.25, 0.25, 0, 16.4, 108.2, C.GOLD, M.Metal, { solid = false })
-	s:box("CatwalkRail", 122, 0.25, 0.25, 0, 14.8, 108.2, C.GOLD, M.Metal, { solid = false })
-	for x = -60, 60, 10 do
-		s:box("RailPost", 0.25, 3.6, 0.25, x, 13.2, 108.2, C.GOLD, M.Metal, { solid = false })
-	end
-	for k = 0, 7 do
-		local x = -49 + k * 14
-		s:box("UpperDoor", 6, 5.6, 0.3, x, 13.3, 117.1, PAINT, M.Metal, { solid = false })
-		s:box("UpperSlot", 2, 0.6, 0.35, x, 16.8, 116.95, C.CHARCOAL, M.Metal, { solid = false })
-		s:box("CellHeader", 14, 1, 0.6, x, 11.4, 113.6, PAINT, M.Metal, { solid = false })
-		s:sign(`A{k + 1}`, 3, 1, x, 11.4, 113.1, C.WHITE)
-		s:box("Bunk", 3.4, 0.5, 6.4, x - 4.6, 2, 124, PAINT, M.Metal, { solid = false })
-		s:box("Mattress", 3.2, 0.5, 6.2, x - 4.6, 2.5, 124, C.CREAM, M.Fabric, { solid = false })
-		s:box("Bunk", 3.4, 0.5, 6.4, x - 4.6, 7, 124, PAINT, M.Metal, { solid = false })
-		s:box("Sink", 1.8, 1, 1.4, x + 5.4, 2.6, 119, C.STEEL, M.Metal, { solid = false })
-		s:post("Toilet", 0.8, 1.6, x + 5.2, 0, 126, C.STEEL, M.Metal, { solid = false })
-	end
-	for _, x in { -42, -14, 14, 42 } do
-		s:box("MessTable", 10, 0.4, 3.4, x, 2.8, 92, C.STEEL, M.Metal)
-		s:box("MessLeg", 1, 2.8, 1, x, 0, 92, C.CHARCOAL, M.Metal)
-		for _, side in { -1, 1 } do
-			s:box("MessBench", 10, 0.4, 1.4, x, 1.6, 92 + side * 3.2, PAINT, M.Metal)
-		end
-		s:panel(8, 3, x, 25.4, 92, 40)
-	end
-	s:box("GuardDesk", 12, 3.6, 4, 40, 0, 77, C.WALNUT, M.Wood)
-	s:box("GuardGlass", 12, 4, 0.3, 40, 3.6, 79, C.GLASS, M.Glass, { clear = 0.6 })
-
-	-- Laundry: finish the plain box the duct ends in -----------------------------------------------
-	s:box("LaundryParapet", 46, 1.6, 50, -106, 13, 104, WALL, M.Concrete)
-	s:sign("LAUNDRY", 14, 2, -106, 10.8, 79.2, C.WHITE, PAINT)
-	s:panel(8, 3, -106, 12.1, 96, 34)
-	for k = 0, 2 do
-		s:post("WasherDoor", 1.4, 0.3, -119.8, 1.2, 92 + k * 8, C.GLASS, M.Glass, { solid = false }).CFrame = s.origin * CFrame.new(-119.9, 2.2, 92 + k * 8)
-	end
-	s:box("FoldTable", 5, 3, 12, -92, 0, 94, C.STEEL, M.Metal)
-	for k = 0, 3 do
-		s:box("Linen", 3, 0.5 + k * 0.2, 2, -92, 3, 90 + k * 2.8, if k % 2 == 0 then C.WHITE else ORANGE, M.Fabric, { solid = false })
+	local function lamp(x, y, z, range, brightness, color)
+		local p = part(lockup, "Lamp", V(0.4, 0.4, 0.4), Y * CF(x, y, z), Color3.new(1, 1, 1))
+		p.Transparency, p.CanCollide, p.CanQuery, p.CastShadow = 1, false, false, false
+		local l = Instance.new("PointLight")
+		l.Range, l.Brightness, l.Color, l.Shadows, l.Parent = range, brightness * 0.5, color or Color3.fromRGB(255, 232, 200), false, p
 	end
 
-	-- Workshop on the east side --------------------------------------------------------------------
-	s:box("ShopFloor", 50, 0.12, 48, 98, 0, 36, Color3.fromRGB(120, 118, 112), M.Concrete)
-	s:wall("ShopWall", 12, 60, 73, 0, 14, 1.2, BLOCK, M.Brick, true, { { 36, 12, 10 } })
-	s:wall("ShopWall", 12, 60, 123, 0, 14, 1.2, BLOCK, M.Brick, true)
-	s:wall("ShopWall", 73, 123, 12, 0, 14, 1.2, BLOCK, M.Brick)
-	s:wall("ShopWall", 73, 123, 60, 0, 14, 1.2, BLOCK, M.Brick)
-	for k = 0, 3 do
-		s:box("SawtoothRoof", 53, 0.8, 14, 98, 15.6, 18 + k * 12, C.CHARCOAL, M.Metal, { tilt = CFrame.Angles(math.rad(16), 0, 0) })
+	-- Ground, with a gap over the storm drain (x > 107, z 104.7 to 119.3).
+	local yard = part(lockup, "Yard", V(1, 1, 1), Y, Color3.new(1, 1, 1))
+	yard.Transparency, yard.CanCollide, yard.CanQuery, yard.CastShadow = 1, false, false, false
+	local DIRT = Color3.fromRGB(196, 180, 148)
+	for _, g in { { -131, 107, -131, 131 }, { 107, 131, -131, 104.7 }, { 107, 131, 119.3, 131 } } do
+		part(lockup, "Ground", V(g[2] - g[1], 1, g[4] - g[3]), Y * CF((g[1] + g[2]) / 2, -0.5, (g[3] + g[4]) / 2), DIRT, Enum.Material.Sand)
 	end
-	s:box("ShopCeiling", 51, 0.5, 49, 98, 14, 36, C.CHARCOAL, M.Metal)
-	s:sign("PLATE SHOP", 18, 2.4, 72, 11, 36, C.WHITE, PAINT, 90)
-	for _, z in { 24, 48 } do
-		s:box("PressBase", 7, 3.4, 6, 104, 0, z, PAINT, M.Metal)
-		s:box("PressHead", 5, 2.4, 4, 104, 7, z, C.GOLD, M.Metal)
-		for _, side in { -1, 1 } do
-			s:box("PressPost", 0.8, 6.4, 0.8, 104 + side * 2.6, 3.2, z, C.STEEL, M.Metal)
+	Workspace.Terrain:FillBlock(Y * CF(137, -6.6, 112), V(64, 12.4, 15), Enum.Material.Air)
+
+	for _, name in { "PR_Wall", "PR_Gate", "PR_Block", "PR_Mess", "PR_Works", "PR_Admin", "PR_Yard", "PR_Drain" } do
+		kit(name, CF())
+	end
+	for i, c in { { -130, -130, 45 }, { 130, -130, -45 }, { 130, 130, -135 }, { -130, 130, 135 } } do
+		local tower = kit("PR_Tower", CF(c[1], 0, c[2]) * ANG(0, rad(c[3]), 0))
+		if i <= 2 then
+			-- the lamp itself: turned by PrisonController on every client, aimed by Logic.Searchlight
+			local at = Y * CF(c[1], 32.2, c[2]) * ANG(0, rad(c[3]), 0) * CF(0, 0, 7.6)
+			local head = part(lockup, "SearchLamp", V(2.6, 2.6, 3), at, Color3.fromRGB(46, 52, 62), Enum.Material.Metal)
+			head.CanCollide = false
+			local lens = part(head, "Lens", V(2.1, 2.1, 0.3), at * CF(0, 0, 1.5), Color3.fromRGB(255, 246, 214), Enum.Material.Neon)
+			lens.CanCollide = false
+			tag(head, "PrisonLight", { Index = i })
+			tower:SetAttribute("Lamp", i)
 		end
-		s:box("PlateBlank", 3, 0.15, 1.6, 104, 3.45, z, C.WHITE, M.Metal, { solid = false })
-		s:panel(8, 3, 98, 13.6, z, 34)
-	end
-	for k = 0, 5 do
-		s:box("Locker", 3, 8, 2.4, 82 + k * 3.2, 0, 58, if k % 2 == 0 then PAINT else C.TEAL, M.Metal)
 	end
 
-	-- Administration by the gate --------------------------------------------------------------------
-	s:box("Admin", 56, 24, 34, 74, 0, -106, BLOCK, M.Brick)
-	s:box("AdminRoof", 58, 1.4, 36, 74, 24, -106, C.CHARCOAL, M.Metal)
-	s:box("AdminBand", 57, 1.2, 35, 74, 11.6, -106, WALL, M.Concrete)
-	for k = 0, 4 do
-		for _, y in { 4, 15.5 } do
-			local w = s:box("AdminWindow", 6, 5, 0.4, 52 + k * 11, y, -88.9, Color3.fromRGB(30, 40, 64), M.Glass, { solid = false })
-			if not (y == 4 and k == 2) then
-				tag(w, "NightWindow", { NightColor = C.WARM, NightOn = k % 2 == 0 })
-			end
-		end
+	-- What moves ---------------------------------------------------------------------------------------------------
+	local function mover(kitName, cf, kind, move, turn)
+		local m = kit(kitName, cf, "Mover_" .. kind)
+		return tag(m, "JailMover", { Kind = kind, Move = move, Turn = turn })
 	end
-	s:sign("ADMINISTRATION", 26, 2.4, 74, 21.2, -88.6, C.WHITE, PAINT, 180)
-	s:box("AdminUnit", 9, 4, 6, 86, 25.4, -108, C.STEEL, M.Metal)
-	s:post("FlagPole", 0.25, 34, 36, 0, -92, C.STEEL, M.Metal)
-	s:box("Flag", 9, 5, 0.2, 40.6, 28, -92, C.TEAL, M.Fabric, { solid = false })
+	mover("PR_Leaf", CF(-6, 0, -130), "gate", V(-11.6, 0, 0))
+	mover("PR_Leaf", CF(6, 0, -130), "gate", V(11.6, 0, 0))
+	mover("PR_Door", CF(-130, 0, -53) * ANG(0, rad(90), 0), "fuse", V(0, 10.2, 0))
+	local crack = mover("PR_Crack", CF(130, 0, 0) * ANG(0, rad(90), 0), "crack")
+	local grate = mover("PR_Grate", CF(115, 0.3, 112), "grate", V(-8.6, 0.12, 0))
+	local inner = mover("PR_KeyDoor", CF(84, 0.3, -88.45), "cardIn", V(-7.3, 0, 0))
+	local outer = mover("PR_KeyDoor", CF(100, 0.3, -130.75), "cardOut", V(-7.3, 0, 0))
+	local fuse = kit("PR_Fuse", CF(-128.1, 0, -41.5) * ANG(0, rad(90), 0))
 
-	-- The yard: court, weights, seating. Low solid pieces double as cover from the searchlight --------
-	s:box("DirtTrack", 150, 0.05, 124, -8, 0, 0, DIRT, M.Ground, { solid = false })
-	s:box("Court", 70, 0.1, 42, 18, 0, -46, Color3.fromRGB(74, 104, 112), M.Concrete, { solid = false })
-	for _, l in { { 70, 0.5, 0, -66.5 }, { 70, 0.5, 0, -25.5 }, { 0.5, 42, -34.5, -46 }, { 0.5, 42, 34.5, -46 }, { 0.5, 42, 0, -46 } } do
-		s:box("CourtLine", l[1], 0.14, l[2], 18 + l[3], 0, l[4], C.WHITE, nil, { solid = false })
+	-- keycard readers
+	local function reader(cf)
+		local m = Instance.new("Model")
+		m.Name = "Reader"
+		part(m, "Box", V(1.1, 1.8, 0.4), Y * cf, Color3.fromRGB(38, 43, 51))
+		part(m, "Slot", V(0.8, 0.25, 0.1), Y * cf * CF(0, 0.45, -0.22), Color3.fromRGB(255, 70, 58), Enum.Material.Neon)
+		part(m, "Pad", V(0.8, 0.8, 0.1), Y * cf * CF(0, -0.3, -0.22), Color3.fromRGB(120, 130, 142))
+		m.Parent = lockup
+		return m
 	end
-	for _, side in { -1, 1 } do
-		local x = 18 + side * 36
-		s:post("HoopPole", 0.4, 11, x, 0, -46, C.CHARCOAL, M.Metal)
-		s:box("Backboard", 0.4, 4, 6, x - side * 1.6, 9.4, -46, C.WHITE, M.SmoothPlastic)
-		s:post("Rim", 0.9, 0.2, x - side * 2.8, 10, -46, ORANGE, M.Metal, { solid = false, clear = 0.35 })
+	local function panel(kind, cf, subject, size)
+		return spot("JailPanel", cf, { Kind = kind }, size or V(2, 2, 2), subject)
 	end
-	for _, b in { { -72, -58, 20 }, { -92, -16, -8 }, { -96, -88, 0 }, { -84, 40, 12 }, { -36, 34, 90 }, { 30, 14, 0 } } do
-		local keep = s.origin
-		s.origin = keep * CFrame.new(b[1], 0, b[2]) * CFrame.Angles(0, math.rad(b[3]), 0)
-		for k = 0, 3 do
-			s:box("Bleacher", 20, 1.7 * (k + 1), 2.4, 0, 0, -3.6 + k * 2.4, C.STEEL, M.Metal)
-			s:box("BleacherSeat", 20, 0.3, 1.6, 0, 1.7 * (k + 1), -3.8 + k * 2.4, C.WALNUT, M.WoodPlanks)
-		end
-		s.origin = keep
+	panel("fuse", CF(-126.4, 4.4, -41.5), fuse)
+	panel("crack", CF(127.8, 4.6, 0), crack)
+	panel("crack", CF(132.4, 4.6, 0), crack)
+	panel("grate", CF(115, 1.4, 112), grate)
+	panel("cardIn", CF(90, 4.6, -87.2), reader(CF(90, 4.6, -87.7) * ANG(0, rad(180), 0)))
+	panel("cardIn", CF(90, 4.6, -90.4), reader(CF(90, 4.6, -89.6)))
+	panel("cardOut", CF(106, 4.6, -129), reader(CF(106, 4.6, -129.8) * ANG(0, rad(180), 0)))
+	panel("cardOut", CF(106, 4.6, -132.4), reader(CF(106, 4.6, -131.7)))
+	panel("gate", CF(11, 4.6, -121.4), reader(CF(13, 4.6, -123.2) * ANG(0, rad(180), 0)))
+	panel("gate", CF(11, 4.6, -138.6), reader(CF(13, 4.6, -136.8)))
+	-- the sheet rope: hooks on the west wall, and the way over it
+	local hook = Instance.new("Model")
+	hook.Name = "RopeHook"
+	for _, z in { -0.8, 0.8 } do
+		part(hook, "Hook", V(1.6, 0.4, 0.4), Y * CF(-128.2, 3.2, -92 + z), Color3.fromRGB(217, 163, 43), Enum.Material.Metal)
 	end
-	for k = 0, 3 do
-		local x, z = -78 + k * 9, 8 + (k % 2) * 7
-		s:box("WeightBench", 2, 1.8, 6, x, 0, z, C.CHARCOAL, M.Leather)
-		s:box("RackPost", 0.4, 5, 0.4, x - 2, 0, z + 2.4, C.STEEL, M.Metal)
-		s:box("RackPost", 0.4, 5, 0.4, x + 2, 0, z + 2.4, C.STEEL, M.Metal)
-		s:box("Barbell", 9, 0.25, 0.25, x, 4.6, z + 2.1, C.STEEL, M.Metal, { solid = false })
-		for _, side in { -1, 1 } do
-			local plate = s:post("WeightPlate", 1.5, 0.6, x, 0, z, C.CHARCOAL, M.Metal, { solid = false })
-			plate.CFrame = s.origin * CFrame.new(x + side * 3.8, 4.7, z + 2.1)
-		end
+	part(hook, "Plate", V(0.3, 5, 3.4), Y * CF(-128.7, 5, -92), Color3.fromRGB(122, 74, 54), Enum.Material.Brick)
+	hook.Parent = lockup
+	panel("rope", CF(-126.6, 3.6, -92), hook)
+	for i, p in { { -127, 3, -92 }, { -127, 25.4, -92 }, { -133.4, 25.4, -92 }, { -134.6, 3, -92 } } do
+		spot("JailRope", CF(p[1], p[2], p[3]) * ANG(0, rad(90), 0), { Order = i }, V(1, 1, 1))
 	end
-	for _, t in { { 0, 22 }, { 14, 34 }, { -14, 46 }, { 44, 50 } } do
-		s:box("PicnicTop", 7, 0.4, 3, t[1], 2.8, t[2], C.WALNUT, M.WoodPlanks, { yaw = t[1] * 2 })
-		s:box("PicnicBase", 5, 2.8, 1, t[1], 0, t[2], C.CONCRETE, M.Concrete, { yaw = t[1] * 2 })
-	end
-	for _, l in { { -60, 66 }, { 56, 4 }, { -60, -110 }, { 40, -78 }, { -112, -50 } } do
-		s:lamp(l[1], 0, l[2])
+	-- the crack in the wall is easier to find with a lamp over it
+	for _, l in { { -127.6, 12.4, -53 }, { 127.6, 13, 0 } } do
+		local bulb = part(lockup, "Bulkhead", V(0.8, 0.9, 2.2), Y * CF(l[1], l[2], l[3]), Color3.fromRGB(255, 214, 150), Enum.Material.Neon)
+		local pl = Instance.new("PointLight")
+		pl.Range, pl.Brightness, pl.Color, pl.Shadows, pl.Parent = 22, 0.8, Color3.fromRGB(255, 214, 150), false, bulb
+		CollectionService:AddTag(bulb, "NightLight")
 	end
 
-	-- The front: gate piers, booth, approach ------------------------------------------------------------
-	for _, side in { -1, 1 } do
-		s:box("GatePier", 5, 31, 6, side * 15, -1, -131, WALL, M.Concrete)
-		s:box("GateLamp", 1.6, 2.4, 0.6, side * 15, 14, -134.3, C.WARM, M.Neon, { solid = false })
-	end
-	s:box("GateBeam", 35, 3, 6, 0, 24, -131, WALL, M.Concrete)
-	for k = -2, 2 do
-		s:box("GateRib", 0.8, 24, 0.5, k * 4.6, 0, -130.8, C.CHARCOAL, M.Metal, { solid = false })
-	end
-	s:box("Booth", 9, 4, 9, 27, -1.4, -141, PAINT, M.Metal)
-	s:box("BoothGlass", 8.6, 4.4, 8.6, 27, 2.6, -141, C.GLASS, M.Glass, { clear = 0.4 })
-	s:box("BoothRoof", 11, 0.8, 11, 27, 7, -141, C.CHARCOAL, M.Metal)
-	s:box("Approach", 40, 1.4, 20, 0, -1.7, -141.4, C.ASPHALT, M.Asphalt)
-
-	-- What PrisonService reads -------------------------------------------------------------------------
-	for k = 1, 8 do
-		local cell = lockup:FindFirstChild(`Cell{k}`)
-		if cell == nil then
-			continue
-		end
-		local middle = -49 + (k - 1) * 14
-		for _, bar in cell:GetChildren() do
-			if bar.Name == "Bar" and math.abs(s.origin:PointToObjectSpace(bar.Position).X - middle) < 3.6 then
-				tag(bar, "JailDoorBar")
-			end
+	-- People's places ----------------------------------------------------------------------------------------------
+	for tier = 0, 1 do
+		for k = 1, 8 do
+			spot("JailCell", CF(-48 + (k - 1) * 14, (if tier == 0 then 0.3 else 13.4) + 1.2, 119), { Cell = tier * 8 + k })
 		end
 	end
-	local function station(name: string, action: string, w: number, h: number, d: number, x: number, y: number, z: number, color: Color3, material: Enum.Material)
-		tag(s:box(name, w, h, d, x, y, z, color, material, { solid = false }), "JailJob", { Action = action, Label = name })
-	end
-	station("Laundry cart", "Fold laundry", 3, 3, 4, -98, 0, 88, ORANGE, M.Fabric)
-	station("Plate press", "Press plates", 3.4, 1, 2.2, 100.4, 3, 24, C.GOLD, M.Metal)
-	station("Plate press", "Press plates", 3.4, 1, 2.2, 100.4, 3, 48, C.GOLD, M.Metal)
-	station("Mop bucket", "Mop the floor", 2, 2.4, 2, -30, 0, 82, C.GOLD, M.Plastic)
-	station("Trash can", "Collect trash", 2.4, 3.6, 2.4, -20, 0, 26, C.CHARCOAL, M.Metal)
-	for _, p in { { -119, 88 }, { 98, 56.4 }, { -51, 17 }, { -14, 42.8 }, { 42, 94.6 } } do
-		tag(s:box("Stash", 1.6, 1.2, 1.2, p[1], 0, p[2], C.CONCRETE, M.Fabric, { solid = false }), "JailStash")
-	end
-	tag(s:box("ServiceGrille", 0.6, 9, 9, 128.2, 0, -62, C.STEEL, M.DiamondPlate), "JailFence")
-	for k = -2, 2 do
-		s:box("GrilleBar", 0.5, 9, 0.4, 127.8, 0, -62 + k * 2, C.CHARCOAL, M.Metal, { solid = false })
-	end
-	spot("JailFenceOut", "JailFenceOut", 142, 1.4, -62)
-	for route, points in {
-		{ { -110, 60 }, { -110, -100 }, { -47, -100 }, { -47, 60 } },
-		{ { 62, 64 }, { 62, -78 }, { 110, -78 }, { 62, -78 } },
-		{ { -52, 84 }, { 52, 84 }, { 52, 103 }, { -52, 103 } },
+	spot("JailExit", CF(0, 1.2, -146))
+	for _, j in {
+		{ "Press plates", "Plate press", 80, 84.4, "PR_Works" },
+		{ "Press plates", "Plate press", 94, 84.4 },
+		{ "Sort plates", "Conveyor", 111, 86 },
+		{ "Fold laundry", "Laundry table", 82, 106.6 },
+		{ "Load washer", "Washers", 80, 120.6 },
+		{ "Load washer", "Dryers", 91, 120.6 },
+		{ "Serve food", "Serving line", -104, 110.6 },
+		{ "Scrub pots", "Stove", -110, 120.8 },
+		{ "Bus tables", "Cafeteria tables", -104.5, 86 },
+		{ "Lift weights", "Weight benches", 82, 8 },
 	} do
-		for n, p in points do
-			spot("Patrol", "JailPatrol", p[1], 0, p[2], { Route = route, Order = n })
+		spot("JailJob", CF(j[3], 3.4, j[4]), { Action = j[1], Label = j[2] }, V(2, 2, 2))
+	end
+	local rng = Random.new(3)
+	local function bundle(x, y, z, label)
+		local m = Instance.new("Model")
+		m.Name = "Stash"
+		for i = 1, 3 do
+			local c = ({ Color3.fromRGB(222, 124, 58), Color3.fromRGB(240, 236, 226), Color3.fromRGB(112, 126, 142) })[i]
+			part(m, "Cloth", V(2.2 - i * 0.3, 0.5, 1.7 - i * 0.2), Y * CF(x, y + 0.25 + (i - 1) * 0.45, z) * ANG(0, rng:NextNumber(-0.5, 0.5), rad(rng:NextNumber(-6, 6))), c, Enum.Material.Fabric)
+		end
+		m.Parent = lockup
+		spot("JailStash", CF(x, y + 1.2, z), { Label = label }, V(2, 2, 2), m)
+	end
+	bundle(-34, 0.3, 125.4, "Loose bundle")
+	bundle(22, 13.4, 125.4, "Loose bundle")
+	bundle(104, 0.3, 124.6, "Laundry pile")
+	bundle(74, 0.3, 100, "Laundry pile")
+	bundle(-73.4, 0.3, 110, "Old aprons")
+	bundle(103, 0.1, 22, "Gym towels")
+
+	-- Officers' rounds
+	for route, points in {
+		{ { -54, 101.6 }, { 54, 101.6 } },
+		{ { 10, -70 }, { 10, 36 }, { 45, 36 }, { 45, -66 } },
+		{ { 74, 76 }, { 98, 76 }, { 98, 100 }, { 98, 76 } },
+		{ { -104.5, 67 }, { -104.5, 103 } },
+		{ { -112, -76 }, { -18, -76 } },
+	} do
+		for order, p in points do
+			spot("JailPatrol", CF(p[1], 0.4, p[2]), { Route = route, Order = order }, V(1, 0.2, 1))
 		end
 	end
-	for _, p in { { -61, 20, 90, 0 }, { 61, 20, 90, 0 }, { 0, 23, 70.6, 0 }, { 74, 23, -88.2, 0 }, { -84.8, 11, 79, 0 } } do
-		tag(s:box("AlarmLamp", 1.4, 1.4, 1.4, p[1], p[2], p[3], Color3.fromRGB(110, 20, 20), M.SmoothPlastic, { solid = false, shape = Enum.PartType.Ball }), "JailAlarm")
-	end
 
-	s.decor.Name = "PrisonDecor"
-	s.decor.Parent = lockup
-	return s.count
+	-- Lamps --------------------------------------------------------------------------------------------------------
+	for x = -52, 52, 26 do
+		lamp(x, 20, 86, 34, 1.1)
+		lamp(x, 11, 108, 22, 0.8)
+		lamp(x, 23, 112, 24, 0.8)
+	end
+	for _, l in { { -113, 80 }, { -96, 92 }, { -80, 80 }, { -110, 118 }, { -86, 118 } } do
+		lamp(l[1], 13, l[2], 30, 1)
+	end
+	for _, l in { { 82, 78 }, { 110, 78 }, { 82, 110 }, { 108, 112 } } do
+		lamp(l[1], 13, l[2], 30, 1, Color3.fromRGB(226, 238, 255))
+	end
+	for _, l in { { 84, -110 }, { 108, -110 } } do
+		lamp(l[1], 10, l[2], 28, 0.9)
+	end
+	for _, x in { 113, 128, 142 } do
+		local b = part(lockup, "TunnelLamp", V(1.6, 0.4, 0.8), Y * CF(x, -2.5, 109.4), Color3.fromRGB(255, 190, 110), Enum.Material.Neon)
+		b.CanCollide = false
+		local l = Instance.new("PointLight")
+		l.Range, l.Brightness, l.Color, l.Shadows, l.Parent = 16, 1.2, Color3.fromRGB(255, 190, 110), false, b
+	end
+	for _, m in { { -112, -112 }, { 44, -78 }, { 116, 48 }, { -112, 52 } } do
+		local head = part(lockup, "Flood", V(1, 1, 1), Y * CF(m[1], 33, m[2]), Color3.fromRGB(255, 243, 214), Enum.Material.Neon)
+		head.CanCollide = false
+		local l = Instance.new("PointLight")
+		l.Range, l.Brightness, l.Color, l.Shadows, l.Enabled, l.Parent = 60, 1.6, Color3.fromRGB(255, 236, 205), false, false, head
+		CollectionService:AddTag(head, "NightLight")
+	end
+	for _, a in { { -66, 14, 69 }, { 66, 14, 69 }, { -124, 14, 61 }, { 124, 14, 61 }, { 12, 22, -124 }, { -12, 22, -124 }, { 62, 20, -87 }, { -7, 13, 72 }, { 7, 13, 72 } } do
+		local l = part(lockup, "AlarmLamp", V(1.5, 1.5, 1.5), Y * CF(a[1], a[2], a[3]), Color3.fromRGB(110, 20, 20))
+		l.Shape, l.CanCollide = Enum.PartType.Ball, false
+		tag(l, "JailAlarm")
+	end
+	BuildPrison.traffic()
+	return #lockup:GetDescendants()
+end
+
+-- The dead end in front of the gate: long lorries turned with their nose through it. Moves the turn 26 studs back in
+-- the finished traffic data (BuildTraffic writes it afresh; run this tool after it).
+function BuildPrison.traffic()
+	local moved = 0
+	for _, chunk in game:GetService("ReplicatedStorage").Shared.Traffic.LocalRoads:GetChildren() do
+		local text = chunk.Source
+		if string.find(text, "DPrisonRoad", 1, true) then
+			local new = string.gsub(text, "(\n%d+ )(%S+) (%S+) (%S+)([^\n]*DPrisonRoad[^\n]*)", function(id, x, y, z, rest)
+				local l = BuildPrison.FRAME:PointToObjectSpace(V(tonumber(x), 0, tonumber(z)))
+				if string.find(rest, "turn") and l.Z < -150 and l.Z > -160 and math.abs(l.X) < 6 then
+					return nil -- done before
+				end
+				if l.Z > -156 then
+					moved += 1
+					local p = BuildPrison.FRAME * V(l.X - 1, 0, l.Z - 26)
+					return id .. string.format("%.2f %s %.2f", p.X, y, p.Z) .. rest
+				end
+				return nil
+			end)
+			chunk.Source = new
+		end
+	end
+	return moved
 end
 
 return BuildPrison

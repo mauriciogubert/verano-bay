@@ -4,18 +4,23 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local GunModels = require(ReplicatedStorage.Shared.Config.GunModels)
 local Stance = require(ReplicatedStorage.Shared.Anim.Stance)
 local Weapons = require(ReplicatedStorage.Shared.Config.Weapons)
-local WornGear = require(script.Parent.WornGear)
+local WornGear = require(game:GetService("ReplicatedStorage").Shared.Util.WornGear)
 
 local Loadout = {}
 
 Loadout.KITS = {
-	officer = { guns = { "P9" }, worn = {} },
-	patrol = { guns = { "P9", "P9", "R12" }, worn = { armor = "vest1" } },
-	swat = { guns = { "K7", "MX", "R12" }, worn = { armor = "vest2", helmet = "helmet2" } },
-	soldier = { guns = { "K7" }, worn = { armor = "vest2", helmet = "helmet2" } },
+	officer = { guns = { "P9", "BR9" }, worn = { vest = "vest1" } },
+	patrol = { guns = { "P9", "M4", "R12" }, worn = { vest = "vest5", legs = "legs1" } },
+	swat = {
+		guns = { "M4", "MX", "BEN", "G36" },
+		worn = { vest = "vest2", helmet = "helmet6", arms = "arms2", legs = "legs2" },
+	},
+	soldier = {
+		guns = { "M4", "SCAR", "M249" },
+		worn = { vest = "vest9", helmet = "helmet2", arms = "arms2", legs = "legs2" },
+	},
 } :: { [string]: { guns: { string }, worn: { [string]: string } } }
 
 function Loadout.arm(rig: Model, id: string)
@@ -24,32 +29,31 @@ function Loadout.arm(rig: Model, id: string)
 		old:Destroy()
 	end
 	local arm = rig:FindFirstChild("Right Arm")
-	local shape, def = (GunModels :: any)[id], (Weapons.list :: any)[id]
-	if arm == nil or not arm:IsA("BasePart") or shape == nil or def == nil then
+	local def = (Weapons.list :: any)[id]
+	local skin = (ReplicatedStorage :: any).Assets.Weapons:FindFirstChild(id)
+	if arm == nil or not arm:IsA("BasePart") or skin == nil or def == nil then
 		return
 	end
 	local gun = Instance.new("Model")
 	gun.Name = "HeldGun"
 	gun:SetAttribute("WeaponId", id)
-	local scale = def.size.Z / shape.length
 	-- Where a Tool's handle would sit in this hand; a long gun rides on the arm so the left hand reaches it.
 	local handle = if Stance.isLong(def.class) then Stance.npcGun(def.size) else Stance.handAlong(def.size)
-	for _, box in shape.boxes do
-		local part = Instance.new("Part")
-		part.Name = box.name
-		part.Size = box.size * scale
-		part.Color = box.color
-		part.Material = if box.neon then Enum.Material.Neon else Enum.Material.Metal
+	for _, source in skin:GetChildren() do
+		if not source:IsA("BasePart") then
+			continue
+		end
+		local part = source:Clone()
+		part.Anchored = false
 		part.CanCollide = false
 		part.CanQuery = false
 		part.CanTouch = false
 		part.Massless = true
 		part.CastShadow = false
-		part.Anchored = false
 		local weld = Instance.new("Weld")
 		weld.Part0 = arm
 		weld.Part1 = part
-		weld.C0 = handle * CFrame.new(box.pos * scale) * CFrame.Angles(math.rad(box.pitch), 0, 0)
+		weld.C0 = handle * skin.WorldPivot:ToObjectSpace(source.CFrame)
 		weld.Parent = part
 		part.Parent = gun
 	end
