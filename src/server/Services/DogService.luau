@@ -20,6 +20,8 @@ local BITE = 13
 local BITE_EVERY = 2.6
 local FLEE_SPEED = 34
 local FLEE_LOOK = 45 -- studs it looks ahead for a way out
+local FLEE_TURN = 0.5 -- seconds between looks
+local FLEE_STUCK = 5 -- studs: having come less far than this since the last look, something is in the way
 local FLEE_LEAST = 1.5 -- seconds it runs before it may vanish
 local FLEE_MOST = 60 -- and at the latest, watched or not
 local SIGHT = 250
@@ -42,6 +44,7 @@ type Dog = {
 	fledAt: number?, -- shot: running away since
 	from: Vector3, -- what it runs from
 	turnAt: number, -- when it looks for a way again
+	was: Vector3?, -- where it was then
 }
 
 local DogService = {}
@@ -126,6 +129,7 @@ function DogService:Release(target: Player, at: Vector3, most: number)
 		fledAt = nil,
 		from = at,
 		turnAt = 0,
+		was = nil,
 	}
 end
 
@@ -144,9 +148,9 @@ local function wayOut(d: Dog): Vector3
 	params.FilterDescendantsInstances = { folder }
 	params.RespectCanCollide = true
 	local best, most = ahead, -math.huge
-	for _, degrees in { 0, 30, -30, 60, -60, 90, -90, 130, -130 } do
+	for _, degrees in { 0, 30, -30, 60, -60, 90, -90, 130, -130, 180 } do
 		local dir = CFrame.Angles(0, math.rad(degrees), 0):VectorToWorldSpace(ahead)
-		local hit = Workspace:Raycast(pos, dir * FLEE_LOOK, params)
+		local hit = Workspace:Spherecast(pos, 1.3, dir * FLEE_LOOK, params)
 		local score = (if hit then hit.Distance else FLEE_LOOK) - math.abs(degrees) * 0.2
 		if score > most then
 			best, most = dir, score
@@ -160,8 +164,14 @@ local function flee(d: Dog, now: number)
 	if since > FLEE_MOST or (since > FLEE_LEAST and not PlayerPositions.canAnyoneSee(d.root.Position, SIGHT)) then
 		remove(d)
 	elseif now >= d.turnAt then
-		d.turnAt = now + 0.6
-		d.humanoid:MoveTo(d.root.Position + wayOut(d) * FLEE_LOOK)
+		local pos = d.root.Position
+		if d.was and (pos - d.was).Magnitude < FLEE_STUCK then
+			-- Snagged on something the look ahead missed: over it, or else back and around.
+			d.humanoid.Jump = true
+			d.from = pos + d.root.CFrame.LookVector * 10 + d.root.CFrame.RightVector * math.random(-8, 8)
+		end
+		d.turnAt, d.was = now + FLEE_TURN, pos
+		d.humanoid:MoveTo(pos + wayOut(d) * FLEE_LOOK)
 	end
 end
 
@@ -183,7 +193,7 @@ local function think(d: Dog, now: number)
 	d.lostAt = nil
 	d.humanoid:MoveTo(s.pos + s.vel * 0.25)
 	local rel = s.pos - d.root.Position
-	if rel.Magnitude < REACH and now >= d.biteAt then
+	if rel.Magnitude < REACH and now >= d.biteAt and not PlayerPositions.walled(d.root.Position, s.pos) then
 		d.biteAt = now + BITE_EVERY
 		d.model:SetAttribute("BiteAt", Workspace:GetServerTimeNow())
 		HealthService:Damage(d.target, BITE, "police", nil, nil, if math.random() < 0.5 then "LeftLeg" else "RightLeg")
@@ -205,7 +215,7 @@ function DogService:Start()
 		end
 		local character = player.Character
 		d.from = if character then character:GetPivot().Position else d.root.Position + d.root.CFrame.LookVector
-		d.turnAt = 0
+		d.turnAt, d.was = 0, nil
 		if d.fledAt == nil then
 			d.fledAt = os.clock()
 			d.humanoid.WalkSpeed = FLEE_SPEED
