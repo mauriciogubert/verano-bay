@@ -113,7 +113,7 @@ local function open(page: Frame, _phone: any): () -> ()
 	)
 	hold.TextSize = 20
 	Kit.button(scan, "Stop", Kit.CARD, function()
-		Net.fireServer("KeyCopy", false)
+		Net.fireServer("KeyStop")
 		player:SetAttribute("KeyTargetOff", player:GetAttribute("KeyTarget"))
 	end, UDim2.new(1, -60, 0, 40), UDim2.fromOffset(30, 486))
 

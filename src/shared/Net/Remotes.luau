@@ -174,7 +174,7 @@ local Remotes: { [string]: RemoteDef } = {
 	BuyCar = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 20 } }, ratePerSec = 1, burst = 2 },
 	SpawnCar = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 40 } }, ratePerSec = 1, burst = 2 },
 	-- Locks (LockService). KeyScan(lock id): find the owner of a smart-key car. KeyCopy(on): the phone is held up to
-	-- them. KeyUnlock(lock id): open it from here with the copied key. ToggleLock: your own car's doors.
+	-- them. KeyStop: give up on that key. KeyUnlock(lock id): open it from here with the copied key. ToggleLock: your own car's doors.
 	KeyScan = {
 		dir = "c2s",
 		reliable = true,
@@ -183,6 +183,7 @@ local Remotes: { [string]: RemoteDef } = {
 		burst = 4,
 	},
 	KeyCopy = { dir = "c2s", reliable = true, args = { { type = "boolean" } }, ratePerSec = 6, burst = 10 },
+	KeyStop = { dir = "c2s", reliable = true, args = {}, ratePerSec = 2, burst = 4 },
 	KeyUnlock = {
 		dir = "c2s",
 		reliable = true,

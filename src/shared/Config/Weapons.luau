@@ -244,7 +244,8 @@ Weapons.aim = {
 	swayHurt = 2.4,
 	recoilHip = 1.2,
 	recoilAiming = 0.75,
-	ring = 3.5, -- diameter of the ring that shows where the barrel points, reference pixels
+	ring = 9, -- diameter of the ring that shows where the barrel points, reference pixels
+	ringBloom = 1.8, -- the ring opens this much wider than the shots really stray, so the kick is easy to see
 	-- Bloom: every shot opens the ring, and the bullets go anywhere inside it. Degrees off the barrel.
 	bloomPerRecoil = 0.42, -- added per degree of the shot's recoil
 	bloomAiming = 0.55, -- times this while aiming down the gun

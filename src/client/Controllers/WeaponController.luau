@@ -24,7 +24,6 @@
 -- space and written as Humanoid.CameraOffset just before the camera module runs, so it does not turn with the body.
 
 local CollectionService = game:GetService("CollectionService")
-local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -45,6 +44,7 @@ local Blood = require(ReplicatedStorage.Shared.Fx.Blood)
 local AimState = require(ReplicatedStorage.Shared.Util.AimState)
 local Limbs = require(ReplicatedStorage.Shared.Logic.Limbs)
 local AmbientCrowd = require(script.Parent.AmbientCrowdController)
+local MouseLock = require(ReplicatedStorage.Shared.Util.MouseLock)
 local Feedback = require(script.Parent.FeedbackController)
 
 local ASSIST_DEGREES = 6
@@ -108,7 +108,6 @@ local camActive = false
 local gunActive = false -- the barrel, crosshair and aim attributes are live (a gun is out)
 local camHumanoid: Humanoid? = nil
 local prevAutoRotate = true
-local prevMouseIcon = true
 local spring: Aim.Spring? = nil
 local recoil = Aim.newRecoil()
 local bloom = 0 -- degrees shots stray from the barrel; the ring is drawn this wide
@@ -189,10 +188,6 @@ end
 
 local function isTouch(): boolean
 	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
-end
-
-local function isMouse(): boolean
-	return UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse
 end
 
 local function isGrenade(d: Config.WeaponDef?): boolean
@@ -373,7 +368,7 @@ local function layoutHud(viewport: Vector2)
 	layoutScope(viewport)
 	local hitSize = math.floor(HIT_REF * Aim.refScale(viewport.X) + 0.5)
 	hitMarker.Size = UDim2.fromOffset(hitSize, hitSize)
-	ringStroke.Thickness = math.max(1, math.floor(viewport.Y / 1000 + 0.5))
+	ringStroke.Thickness = math.max(2, math.floor(viewport.Y / 480 + 0.5))
 end
 
 -- The scope's BlurEffect in Lighting: made on first use, sized, or removed with nil.
@@ -464,34 +459,7 @@ local function releaseCamera()
 	bodyYaw = nil
 	bodyYawVel = 0
 	setFaceYaw(nil)
-	if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
-		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-	end
-	UserInputService.MouseIconEnabled = prevMouseIcon
-end
-
--- True while a click-driven panel (shop, dealer, phone) is showing: the mouse must stay free for it.
-local PANEL_GUIS = { "ShopPanel", "Dealer", "Phone" }
-
-local function panelOpen(): boolean
-	if Modal.wantsMouse() then
-		return true
-	end
-	local playerGui = player:FindFirstChildOfClass("PlayerGui")
-	if playerGui == nil then
-		return false
-	end
-	for _, name in PANEL_GUIS do
-		local screen = playerGui:FindFirstChild(name)
-		if screen then
-			for _, child in screen:GetChildren() do
-				if child:IsA("Frame") and child.Visible then
-					return true
-				end
-			end
-		end
-	end
-	return false
+	MouseLock.release()
 end
 
 -- Once a frame on foot: the locked shoulder camera and body facing (always on), then, with a gun out, the
@@ -521,7 +489,6 @@ local function update(dt: number)
 		camActive = true
 		camHumanoid = humanoid
 		prevAutoRotate = humanoid.AutoRotate
-		prevMouseIcon = UserInputService.MouseIconEnabled
 	end
 	local armed = tool ~= nil and d ~= nil
 	if armed and not gunActive then
@@ -573,15 +540,7 @@ local function update(dt: number)
 	camX = CameraFeel.damp(camX, xTarget * side, dt, camXTau)
 	camY = CameraFeel.damp(camY, lowY or offset.y, dt, camYTau)
 	camZ = CameraFeel.damp(camZ, zTarget, dt, camYTau)
-	if isMouse() and UserInputService:GetFocusedTextBox() == nil and not GuiService.MenuIsOpen and not panelOpen() then
-		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		UserInputService.MouseIconEnabled = false
-	else
-		if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
-			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-		end
-		UserInputService.MouseIconEnabled = prevMouseIcon
-	end
+	MouseLock.hold()
 
 	-- Body facing: the camera yaw while aiming, firing, holding a grenade or sidestepping, with a gun that has
 	-- no carry pose (right arm broken, crawling), and standing still; otherwise the travel direction (back-pedalling
@@ -715,9 +674,9 @@ local function update(dt: number)
 	local showRing = hudShown and not scoped and scopeAlpha <= 0 and not reloading and onScreen and not Modal.any()
 	if showRing then
 		crosshair.Position = UDim2.fromOffset(ringAt.X, ringAt.Y)
-		-- As wide as the bloom covers on this screen, at this zoom.
+		-- As wide as the bloom covers on this screen, at this zoom, and then some (ringBloom).
 		local perDegree = viewport.Y / 2 * math.tan(math.rad(1)) / math.tan(math.rad(camera.FieldOfView) / 2)
-		local across = cfg.ring * Aim.refScale(viewport.X) + 2 * bloomShown * perDegree
+		local across = cfg.ring * Aim.refScale(viewport.X) + 2 * bloomShown * cfg.ringBloom * perDegree
 		crosshair.Size = UDim2.fromOffset(across, across)
 		ringStroke.Color = if flesh then RING_TARGET else RING_COLOR
 	end

@@ -29,6 +29,8 @@ local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
 local STEP = 0.2
 local SCAN_RANGE = 160
 local OWN_RANGE = 60
+local MAX_KEYS = 12 -- copied keys a player keeps, the newest ones
+local KEEP_SECONDS = 180 -- a car whose key was just copied waits this long for the player to walk back to it
 local FIRST_PING, PING = 18, 22 -- seconds
 
 local LockService = {}
@@ -37,6 +39,7 @@ local nextId = 0
 local locked: { [number]: Model } = {} -- lock id -> car
 local owners: { [number]: Model } = {}
 local copying: { [Player]: boolean } = {}
+local keptUntil: { [number]: number } = {}
 local tracked: { [Player]: { car: Model, nextAt: number, told: boolean } } = {}
 
 local function specOf(model: Model): Vehicles.VehicleSpec?
@@ -50,14 +53,23 @@ local function nameOf(model: Model): string
 end
 
 local function idOf(model: Model): number
-	local id = model:GetAttribute("LockId")
-	if type(id) ~= "number" then
+	local given = model:GetAttribute("LockId")
+	local id: number
+	if type(given) == "number" then
+		id = given -- a parked car that came back keeps its id, so a copied key still fits
+	else
 		nextId += 1
 		id = nextId
 		model:SetAttribute("LockId", id)
+	end
+	if locked[id] ~= model then
 		locked[id] = model
 		model.Destroying:Once(function()
+			if locked[id] ~= model then
+				return
+			end
 			locked[id] = nil
+			keptUntil[id] = nil
 			local owner = owners[id]
 			owners[id] = nil
 			if owner and owner.Parent then
@@ -65,7 +77,7 @@ local function idOf(model: Model): number
 			end
 		end)
 	end
-	return id :: number
+	return id
 end
 
 local function keysOf(player: Player): { [string]: boolean }
@@ -82,12 +94,16 @@ end
 
 local function give(player: Player, id: number)
 	local list = {}
-	for key in keysOf(player) do
-		if locked[tonumber(key) :: number] then -- keys of cars that are gone are thrown away
+	for key in string.gmatch((player:GetAttribute("Keys") :: string?) or "", "%d+") do
+		if tonumber(key) ~= id then
 			table.insert(list, key)
 		end
 	end
 	table.insert(list, tostring(id))
+	while #list > MAX_KEYS do
+		table.remove(list, 1)
+	end
+	keptUntil[id] = os.clock() + KEEP_SECONDS
 	player:SetAttribute("Keys", table.concat(list, ","))
 end
 
@@ -169,6 +185,30 @@ local function findOwner(_player: Player, id: number): Model?
 	owner = PedestrianService:Owner(root.Position, id)
 	owners[id] = owner :: Model
 	return owner
+end
+
+-- True while somebody is after this car's key, or has just copied it: owners wander off, so the car has to stay a real
+-- one however far away the player follows them. ParkedCarService and TrafficService ask before they take a car away.
+function LockService:Wanted(model: Model): boolean
+	local id = model:GetAttribute("LockId")
+	if type(id) ~= "number" or model:GetAttribute("Lock") ~= "key" then
+		return false
+	end
+	if os.clock() < (keptUntil[id] or 0) then
+		return true
+	end
+	for _, player in Players:GetPlayers() do
+		if player:GetAttribute("KeyTarget") == id then
+			return true
+		end
+	end
+	return false
+end
+
+local function onStop(player: Player)
+	copying[player] = nil
+	player:SetAttribute("KeyTarget", nil)
+	player:SetAttribute("KeyProgress", nil)
 end
 
 local function onScan(player: Player, id: number)
@@ -307,6 +347,7 @@ function LockService:Init()
 	Net.onServerEvent("KeyCopy", function(player: Player, on: boolean)
 		copying[player] = if on then true else nil
 	end)
+	Net.onServerEvent("KeyStop", onStop)
 	Net.onServerEvent("KeyUnlock", onUnlock)
 	Net.onServerEvent("ToggleLock", onToggle)
 	VehicleService.Locked:Connect(function(model: Model, player: Player)

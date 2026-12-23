@@ -86,7 +86,7 @@ return function(Shared: Instance): { [string]: () -> () }
 				expect.eq(#clip.keys, 9, name .. " key count")
 			end
 		end,
-		["NpcClips runs: Jog and Flee pump both arms, Chase holds the pistol forward"] = function()
+		["NpcClips runs: the arms pump beside the body, Chase swings the pistol raised"] = function()
 			local function range(name: string, joint: string, field: string): (number, number)
 				local low, high = math.huge, -math.huge
 				for _, k in clips[name].keys do
@@ -96,27 +96,20 @@ return function(Shared: Instance): { [string]: () -> () }
 				end
 				return low, high
 			end
-			-- The player's sprint arms: +130 / -50 on the keys, spread 15 forward and 30 at the back peak.
+			-- The player's sprint arms, never out to the side.
 			for _, name in { "Jog", "Chase", "Flee" } do
 				expect.truthy(NpcClips.RUN_CLIPS[name] == true, name .. " is a run clip")
 				local low, high = range(name, "leftArm", "pitch")
-				expect.truthy(near(low, -50) and near(high, 130), `{name} left arm swings from {low} to {high}`)
-				expect.truthy(near(clips[name].keys[1].pose.leftArm.roll, 15), name .. " the forward arm spreads 15")
-				expect.truthy(near(clips[name].keys[5].pose.leftArm.roll, 30), name .. " the back arm spreads 30")
+				expect.truthy(low <= -55 and high >= 75 and high <= 85, `{name} left arm swings from {low} to {high}`)
+				for i, k in clips[name].keys do
+					local right, left = k.pose.rightArm.roll or 0, k.pose.leftArm.roll or 0
+					expect.truthy(math.max(math.abs(right), math.abs(left)) <= 5, `{name} key {i} arms stay close`)
+				end
 				expect.truthy(clips[name].keys[1].pose.root.yaw < 0, name .. " the torso twists with the arms")
 			end
-			for _, name in { "Jog", "Flee" } do
-				local low, high = range(name, "rightArm", "pitch")
-				expect.truthy(near(low, -50) and near(high, 130), `{name} right arm swings from {low} to {high}`)
-				expect.truthy(near(clips[name].keys[1].pose.rightArm.roll, 30), name .. " the back arm spreads 30")
-			end
-			local held = Stance.PISTOL_SPRINT
 			local low, high = range("Chase", "rightArm", "pitch")
-			expect.truthy(
-				near(low, held.pitch - held.pump) and near(high, held.pitch + held.pump),
-				`Chase pistol pumps from {low} to {high}`
-			)
-			expect.eq(clips.Chase.keys[1].pose.rightArm.roll, held.roll, "Chase pistol adducted inward")
+			expect.eq(low, Stance.swingArm({ pitch = -55 }).pitch, "Chase pistol at the back of the swing")
+			expect.eq(high, Stance.swingArm({ pitch = 75 }).pitch, "and at the front")
 		end,
 		["NpcClips keys use the cubic ease"] = function()
 			for name, clip in clips do

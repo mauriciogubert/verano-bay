@@ -170,7 +170,11 @@ local function pass()
 	local viewers = PlayerPositions.all()
 	-- Back to copies.
 	for _, slot in real do
-		if PlayerPositions.nearestDistance(slot.cf.Position, viewers) > FAR then
+		local model = slot.real
+		if
+			PlayerPositions.nearestDistance(slot.cf.Position, viewers) > FAR
+			and not (model and LockService:Wanted(model))
+		then
 			putBack(slot)
 		end
 	end

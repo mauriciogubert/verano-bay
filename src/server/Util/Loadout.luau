@@ -5,6 +5,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local GunModels = require(ReplicatedStorage.Shared.Config.GunModels)
+local Stance = require(ReplicatedStorage.Shared.Anim.Stance)
 local Weapons = require(ReplicatedStorage.Shared.Config.Weapons)
 local WornGear = require(script.Parent.WornGear)
 
@@ -31,10 +32,8 @@ function Loadout.arm(rig: Model, id: string)
 	gun.Name = "HeldGun"
 	gun:SetAttribute("WeaponId", id)
 	local scale = def.size.Z / shape.length
-	-- Where a Tool's handle would sit in this hand.
-	local handle = CFrame.new(0, -1, 0)
-		* CFrame.Angles(-math.pi / 2, 0, 0)
-		* CFrame.new(0, -def.size.Y * 0.3, def.size.Z * 0.2):Inverse()
+	-- Where a Tool's handle would sit in this hand; a long gun rides on the arm so the left hand reaches it.
+	local handle = if Stance.isLong(def.class) then Stance.npcGun(def.size) else Stance.handAlong(def.size)
 	for _, box in shape.boxes do
 		local part = Instance.new("Part")
 		part.Name = box.name

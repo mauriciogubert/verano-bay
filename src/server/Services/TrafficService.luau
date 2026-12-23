@@ -1608,8 +1608,8 @@ local function board(a: Agent, now: number)
 			return -- the car is gone: they stroll on
 		end
 		a.walker = nil
-		if not arrived or a.carjacking then
-			a.stage = "parked" -- scared off, or lost: the car waits for the next one
+		if not arrived or a.carjacking or LockService:Wanted(model) then
+			a.stage = "parked" -- scared off, lost, or somebody is copying the key: the car waits for the next one
 			a.stageUntil = os.clock() + 12
 			return
 		end
@@ -1855,7 +1855,7 @@ local function updateTiers(now: number)
 			if nearest > 45 and a.glide == nil and a.stage == "drive" and healthy and not a.dead then
 				table.insert(spare, { agent = a, distance = nearest })
 			end
-			if nearest > Traffic.demoteRadius and a.glide == nil then
+			if nearest > Traffic.demoteRadius and a.glide == nil and not LockService:Wanted(model) then
 				a.farSince = a.farSince or now
 				if now - (a.farSince :: number) > Traffic.demoteSeconds and healthy and onLane(a) then
 					demote(a)
@@ -2093,7 +2093,9 @@ local function waitsAtKerb(a: Agent, now: number): boolean
 		a.stage = "leaving"
 		a.stageUntil = now
 	elseif a.stage == "parked" and now > a.stageUntil then
-		if a.tier == "physical" then
+		if a.model and LockService:Wanted(a.model) then
+			a.stageUntil = now + 10 -- somebody is copying its key: it does not drive off meanwhile
+		elseif a.tier == "physical" then
 			board(a, now)
 		else
 			a.stage = "leaving"

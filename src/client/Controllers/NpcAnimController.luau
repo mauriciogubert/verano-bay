@@ -33,6 +33,8 @@ local Injury = require(ReplicatedStorage.Shared.Anim.Injury)
 local Rig6 = require(ReplicatedStorage.Shared.Anim.Rig6)
 local NpcClips = require(ReplicatedStorage.Shared.Anim.NpcClips)
 local Sampler = require(ReplicatedStorage.Shared.Anim.Sampler)
+local Stance = require(ReplicatedStorage.Shared.Anim.Stance)
+local Weapons = require(ReplicatedStorage.Shared.Config.Weapons)
 
 type Pose = Sampler.Pose
 type Actor = {
@@ -79,6 +81,7 @@ type Actor = {
 	headDir: number,
 	-- Armed, firing and hit layers.
 	armW: number, -- 0..1, the low-ready arm pose
+	swingW: number, -- 0..1, how far that arm swings with the walk
 	shotW: number, -- 0..1, the firing pose
 	shotSeen: number, -- last NpcShotAt value handled
 	recoil: number, -- degrees on the right arm, decaying
@@ -116,10 +119,13 @@ local HEAD_TURN_DEG = 30
 local HEAD_TURN_EASE, HEAD_TURN_HOLD = 0.5, 1
 local BREATH_STUDS = 0.012 -- studs
 local BREATH_HZ = 0.28
--- Armed NPCs: the pistol class hold (the right arm straight forward, adducted a little inward, the left arm the
--- clip's own) while walking or standing, steadied on the target for a moment after each shot.
+-- Armed NPCs. A pistol: the right arm straight forward, a little inward, while standing; swinging with the walk
+-- (Stance.swingArm); steadied on the target for a moment after each shot; the left arm is the clip's own. A long gun
+-- is always in both hands: low across the body, raised to fire.
 local READY_RIGHT = { pitch = 90, roll = -10, yaw = 0 }
 local FIRE_RIGHT = { pitch = 88, roll = -4, yaw = 0 }
+local LONG_READY = { pitch = 62, roll = -20, yaw = 0 }
+local LONG_BOB = 0.06 -- share of the clip's arm swing the long gun moves with
 local READY_FADE = 0.2 -- seconds to raise or lower the held arm
 local FIRE_HOLD = 1.2 -- seconds the firing pose lasts after a shot
 local FIRE_IN, FIRE_OUT = 0.12, 0.25
@@ -141,6 +147,14 @@ local SEATED_STATES: { [string]: boolean } = { drive = true, sit = true, slump =
 local function numberAttr(inst: Instance, name: string): number
 	local value: any = inst:GetAttribute(name)
 	return if type(value) == "number" then value else 0
+end
+
+-- The long gun this rig holds in both hands, if any.
+local function longGunOf(rig: Model): Weapons.WeaponDef?
+	local gun = rig:FindFirstChild("HeldGun")
+	local id = gun and gun:GetAttribute("WeaponId")
+	local def = if type(id) == "string" then Weapons.list[id] else nil
+	return if def ~= nil and Weapons.longClasses[def.class] then def else nil
 end
 
 -- True for police officers (they carry a weapon without a Tool) or while the rig holds a weapon Tool.
@@ -230,6 +244,7 @@ local function buildActor(rig: Model, now: number): Actor?
 		headT = -1,
 		headDir = 0,
 		armW = 0,
+		swingW = 0,
 		shotW = 0,
 		shotSeen = numberAttr(rig, "NpcShotAt"),
 		recoil = 0,
@@ -518,10 +533,9 @@ end
 
 -- Frame -------------------------------------------------------------------------------------------
 
--- Armed layer: the pistol hold while standing or walking (Chase already holds it forward) and the arm steadied
--- on the target for FIRE_HOLD seconds after each NpcShotAt change, with a recoil flick. The left arm is never
--- held: it is the clip's own (the walk's swing, the idle's hang).
-local function applyArmed(actor: Actor, pose: Pose, state: string, armed: boolean, dt: number): Pose
+-- Armed layer: the pistol hold while standing or walking (Chase already carries it) and the arm steadied
+-- on the target for FIRE_HOLD seconds after each NpcShotAt change, with a recoil flick.
+local function applyArmed(actor: Actor, pose: Pose, state: string, armed: boolean, long: boolean, dt: number): Pose
 	local active = armed and state == ""
 	local shotAt = numberAttr(actor.rig, "NpcShotAt")
 	if shotAt ~= actor.shotSeen then
@@ -529,12 +543,23 @@ local function applyArmed(actor: Actor, pose: Pose, state: string, armed: boolea
 		actor.recoil = RECOIL_DEG
 	end
 	local firing = active and shotAt > 0 and Workspace:GetServerTimeNow() - shotAt < FIRE_HOLD
-	local ready = active and not NpcClips.RUN_CLIPS[actor.cur]
+	local ready = active and (long or not NpcClips.RUN_CLIPS[actor.cur])
 	actor.armW = Sampler.stepWeight(actor.armW, if ready then 1 else 0, dt, READY_FADE)
 	actor.shotW = Sampler.stepWeight(actor.shotW, if firing then 1 else 0, dt, if firing then FIRE_IN else FIRE_OUT)
 	actor.recoil *= 0.5 ^ (dt / RECOIL_HALF_LIFE)
 	if actor.armW > 0 then
-		pose = Sampler.overlay(pose, { rightArm = READY_RIGHT }, Sampler.ease("sine", actor.armW))
+		-- Walking, the pistol swings with the arm; standing, it is held forward.
+		local walking = NpcClips.clips[actor.cur].stride ~= nil
+		actor.swingW = Sampler.stepWeight(actor.swingW, if walking then 1 else 0, dt, READY_FADE)
+		local held: Pose = { rightArm = READY_RIGHT }
+		if long then
+			local swing = if pose.rightArm ~= nil then pose.rightArm.pitch or 0 else 0
+			held = { rightArm = { pitch = LONG_READY.pitch + LONG_BOB * swing, roll = LONG_READY.roll, yaw = 0 } }
+		elseif pose.rightArm ~= nil and actor.swingW > 0 then
+			local swung = { rightArm = Stance.swingArm(pose.rightArm) }
+			held = Sampler.blend(held, swung, Sampler.ease("sine", actor.swingW))
+		end
+		pose = Sampler.overlay(pose, held, Sampler.ease("sine", actor.armW))
 	end
 	if actor.shotW > 0 then
 		pose = Sampler.overlay(pose, { rightArm = FIRE_RIGHT }, Sampler.ease("sine", actor.shotW))
@@ -616,7 +641,8 @@ local function animate(actor: Actor, state: string, dt: number, now: number)
 	pose = updateFidget(actor, pose, state, dt, now)
 
 	-- Armed arms: low-ready, firing.
-	pose = applyArmed(actor, pose, state, armed, dt)
+	local long = if armed then longGunOf(actor.rig) else nil
+	pose = applyArmed(actor, pose, state, armed, long ~= nil, dt)
 
 	-- Additive offsets: look, lean, tremble, steering, breathing.
 	local leaning = updateLook(actor, state, dt)
@@ -681,6 +707,14 @@ local function animate(actor: Actor, state: string, dt: number, now: number)
 		if hurt.crawl then
 			actor.plantW = 0
 		end
+	end
+	local bothHands = hurt == nil or not (hurt.rightArm or hurt.leftArm or hurt.crawl)
+	if bothHands and long ~= nil and actor.armW > 0 and pose.rightArm ~= nil and pose.leftArm ~= nil then
+		-- The left hand goes on the gun, wherever the right arm has it this frame.
+		local arm = actor.joints.rightArm
+		local gun = arm.C0 * Rig6.toTransform("rightArm", pose.rightArm) * arm.C1:Inverse() * Stance.npcGun(long.size)
+		local support = Stance.supportArm(gun, long.size.Z, 0)
+		pose = Sampler.overlay(pose, { leftArm = support }, Sampler.ease("sine", actor.armW))
 	end
 	writePose(actor, pose)
 end

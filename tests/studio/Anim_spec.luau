@@ -344,14 +344,12 @@ return function(Shared: Instance): { [string]: () -> () }
 				Idle = { 2, true },
 				Walk = { 1, true },
 				Run = { 1, true },
-				PistolSprint = { 1, true },
-				RevolverSprint = { 1, true },
 				RifleSprint = { 1, true },
 				RunBack = { 1, true },
 				Air = { 0.7, false },
 				AirUp = { 0.7, false },
-				AirDown = { 0.6, true },
-				Fall = { 0.6, true },
+				AirDown = { 0.9, true },
+				Fall = { 0.9, true },
 				Land = { 0.25, false },
 				Slide = { 0.4, true },
 				DiveStart = { 0.2, false },
@@ -519,36 +517,29 @@ return function(Shared: Instance): { [string]: () -> () }
 			end
 			expect.eq(Clips.StrafeLeft.keys[1].pose.root.roll, -Clips.StrafeRight.keys[1].pose.root.roll)
 		end,
-		["air clips: the jump arms run from takeoff, a fall throws the arms out"] = function()
+		["air clips: both arms sweep up in one motion and stay up in a fall"] = function()
 			expect.truthy(Clips.Air == Clips.AirUp, "Air is AirUp")
-			local reach = Sampler.sample(Clips.AirUp, 0.15)
-			expect.eq(reach.rightArm.pitch, 120, "right arm forward-up, the hand just above the shoulder")
-			expect.eq(reach.rightArm.roll, 30)
-			expect.eq(reach.leftArm.pitch, -30, "left arm back")
-			expect.eq(reach.rightLeg.pitch, -30, "the right leg trails at takeoff")
-			expect.eq(reach.leftLeg.pitch, 0)
-			local held = Sampler.sample(Clips.AirUp, 0.2)
-			expect.eq(held.rightArm.pitch, 120, "the reach holds")
-			expect.eq(held.rightArm.roll, 30)
-			expect.truthy(near(held.leftArm.pitch, -30, 2), "left arm still back")
-			expect.truthy(held.rightLeg.pitch < -18, "the right leg still trails")
-			for _, t in { 0.34, 0.38, 0.42 } do
-				local apex = Sampler.sample(Clips.AirUp, t)
-				expect.eq(apex.rightArm.pitch, 80, `T at {t}: the right arm about 20 forward`)
-				expect.eq(apex.rightArm.roll, 70, `T at {t}`)
-				expect.eq(apex.leftArm.pitch, -30, `T at {t}: the left arm a little back`)
-				expect.eq(apex.leftArm.roll, 78, `T at {t}`)
-				expect.eq(apex.rightLeg.pitch, apex.leftLeg.pitch, "legs together")
+			local last = Sampler.sample(Clips.AirUp, 0)
+			expect.truthy(last.rightArm.pitch < 0 and last.leftArm.pitch < 0, "the arms start behind the body")
+			for i = 1, 42 do
+				local pose = Sampler.sample(Clips.AirUp, i / 60)
+				for _, arm in { "rightArm", "leftArm" } do
+					local step = (pose :: any)[arm].pitch - (last :: any)[arm].pitch
+					expect.truthy(step > -0.5 and step < 14, `{arm} frame {i}: {step} degrees, no stop and no snap`)
+				end
+				last = pose
 			end
-			local landing = Sampler.sample(Clips.AirUp, 0.6)
-			expect.eq(landing.rightArm.roll, 70, "touchdown: still spread, the landing fade lowers the arms")
-			expect.eq(landing.leftArm.roll, 62)
-			local down = Sampler.sample(Clips.AirDown, 0)
-			expect.eq(down.rightArm.roll, 70, "long air time: the arms stay spread")
-			expect.eq(down.leftArm.roll, 78)
-			local fall = Sampler.sample(Clips.Fall, 0)
-			expect.eq(fall.rightArm.pitch, 10, "stepping off a ledge: T arms")
-			expect.eq(fall.rightArm.roll, 80)
+			for i = 0, 18 do
+				local pose = Sampler.sample(Clips.Fall, i / 20)
+				for _, arm in { pose.rightArm, pose.leftArm } do
+					expect.truthy(arm.pitch > 140 and arm.pitch < 180, "falling: both arms up in the air")
+				end
+			end
+			-- A long jump runs straight on into the fall.
+			local top, fall = Sampler.sample(Clips.AirUp, 0.7), Sampler.sample(Clips.AirDown, 0)
+			for _, joint in { "rightArm", "leftArm", "rightLeg", "leftLeg" } do
+				expect.eq((top :: any)[joint].pitch, (fall :: any)[joint].pitch, joint)
+			end
 			for _, name in { "AirUp", "AirDown", "Fall" } do
 				for _, k in Clips[name].keys do
 					expect.truthy(k.pose.root.pitch >= 0 and k.pose.root.pitch <= 5, name .. " torso upright")
@@ -639,13 +630,13 @@ return function(Shared: Instance): { [string]: () -> () }
 			end
 		end,
 		["Stance twist follows the plan numbers"] = function()
-			expect.eq(Stance.twistFor("pistol", true, false), 12)
+			expect.eq(Stance.twistFor("pistol", true, false), 0, "square on, so the free arm swings straight")
 			expect.eq(Stance.twistFor("pistol", false, false), 24)
 			expect.eq(Stance.twistFor("pistol", true, true), 30)
 			expect.eq(Stance.twistFor("revolver", false, false), 12)
 			expect.eq(Stance.twistFor("rifle", true, false), -10)
 			expect.eq(Stance.twistFor("rifle", false, false), -12)
-			expect.eq(Stance.twistFor("rifle", true, true), -12)
+			expect.eq(Stance.twistFor("rifle", true, true), -36, "aimed side on")
 			expect.eq(Stance.twistFor("sniper", false, false), -12)
 			expect.eq(Stance.twistFor("shotgun", true, false), -10)
 			expect.eq(Stance.twistFor("grenade", false, false), 0)
@@ -690,28 +681,26 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.truthy(degreesBetween(upWorld, aimDir(0, 20)) < 1, "it follows the aim pitch")
 			expect.eq(Stance.offArm(swing, 30), swing, "a clip arm takes no tilt")
 			expect.eq(Stance.offArm(nil, 10).pitch, 10, "the rest takes the tilt")
-			-- revolver: up beside the head, the free left arm spread 15.
+			-- revolver: up beside the head, the free left arm close to the body.
 			local revRight, revLeft = Stance.lowArms("revolver", 0, 0, 24, swing)
 			expect.eq(revRight.pitch, 145)
 			expect.eq(revRight.roll, 9)
 			expect.eq(revLeft.pitch, swing.pitch, "the left arm swings")
-			expect.eq(revLeft.roll, 15, "spread")
-			-- rifle: low ready right arm, the left arm hangs free a little out and swings.
+			expect.eq(revLeft.roll, 4, "no spread")
+			-- rifle: low ready in both hands.
 			local rifleRight, rifleLeft = Stance.lowArms("rifle", 0, 0, -18, swing)
 			expect.eq(rifleRight.pitch, 80)
 			expect.eq(rifleRight.roll, -15)
-			expect.eq(rifleLeft.pitch, swing.pitch, "the rifle's left arm swings with the stride")
-			expect.eq(rifleLeft.roll, 8)
-			local _, hanging = Stance.lowArms("rifle", 0, 0, -18, nil)
-			expect.eq(hanging.pitch, 0, "and hangs with no clip arm")
+			expect.eq(rifleLeft.pitch, 78, "the left arm holds the gun too")
+			expect.eq(rifleLeft.roll, -30)
 			-- sniper, shotgun: two-handed carries.
 			local sniperRight, sniperLeft = Stance.lowArms("sniper", 0, 0, -18, swing)
-			expect.eq(sniperRight.pitch, 70)
-			expect.eq(sniperRight.roll, -10)
+			expect.eq(sniperRight.pitch, 72)
+			expect.eq(sniperRight.roll, -12)
 			expect.eq(sniperLeft.pitch, 75)
 			expect.eq(sniperLeft.roll, -35)
 			local shotgunRight, shotgunLeft = Stance.lowArms("shotgun", 0, 0, -18, swing)
-			expect.eq(shotgunRight.pitch, 100)
+			expect.eq(shotgunRight.pitch, 76)
 			expect.eq(shotgunRight.roll, -15)
 			expect.eq(shotgunLeft.pitch, 95)
 			expect.eq(shotgunLeft.roll, -30)
@@ -723,7 +712,7 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(aimRight.pitch, 130, "the grenade never aims")
 			-- the tilt raises the held arms with the body.
 			local tilted = Stance.lowArms("sniper", 0, 10, -18, swing)
-			expect.eq(tilted.pitch, 80)
+			expect.eq(tilted.pitch, 82)
 			-- rifle jump: high port, gun at head height.
 			local airRight = Stance.airArms("rifle", 0)
 			expect.eq(airRight.pitch, 110)
@@ -780,8 +769,8 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.truthy(rifle.Z < 0, "in front")
 			local carry = Stance.gripDir("rifle", 1, 0, 0)
 			expect.truthy(math.abs(carry.Y) < 0.05 and carry.Z < 0 and carry.X < 0, "sprint: level, across the chest")
-			expect.truthy(near(elevation(Stance.gripDir("sniper", 0, 0, 0)), 12, 1), "sniper 12 above")
-			expect.truthy(near(elevation(Stance.gripDir("shotgun", 0, 0, 0)), 55, 1), "shotgun 55 above")
+			expect.truthy(near(elevation(Stance.gripDir("sniper", 0, 0, 0)), 7, 1), "sniper 7 above")
+			expect.truthy(near(elevation(Stance.gripDir("shotgun", 0, 0, 0)), 25, 1), "shotgun 25 above")
 			local pumped = Stance.gripDir("shotgun", 0, 0, 1)
 			expect.truthy(pumped.X < -0.5, "the pump turns the shotgun across the body")
 			for _, dir in { rifle, carry, pumped, Stance.gripDir("rifle", 0.5, 0.3, 0) } do
@@ -816,11 +805,16 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.truthy(legLow >= -28 and legHigh <= 28, "legs +-28")
 			expect.eq(Clips.Run.keys[1].pose.root.pitch, 12)
 			expect.eq(Clips.Run.keys[1].pose.neck.pitch, 12)
-			-- t = 0: the right arm is back (spread 30), the left forward (spread 15).
-			expect.truthy(near(Clips.Run.keys[1].pose.rightArm.roll, 30, 1e-9), "the back arm spreads 30")
-			expect.truthy(near(Clips.Run.keys[1].pose.leftArm.roll, 15, 1e-9), "the forward arm spreads 15")
+			-- The arms pump fore and aft beside the body, never out to the side.
+			for _, name in { "Run", "RunBack", "Walk", "WalkBack" } do
+				for i, k in Clips[name].keys do
+					for _, arm in { "rightArm", "leftArm" } do
+						expect.truthy(math.abs((k.pose :: any)[arm].roll or 0) <= 5, `{name} key {i} {arm} stays close`)
+					end
+				end
+			end
 			local runLow, runHigh = armRange(Clips.Run, "rightArm", "pitch")
-			expect.truthy(near(runLow, -50, 1e-9) and near(runHigh, 130, 1e-9), `sprint arms {runLow} to {runHigh}`)
+			expect.truthy(near(runLow, -55, 1e-9) and near(runHigh, 75, 1e-9), `sprint arms {runLow} to {runHigh}`)
 			-- The twist follows the arms: with the right arm back (t = 0) the root turns right (negative yaw).
 			expect.truthy(Clips.Run.keys[1].pose.root.yaw < 0, "the back arm's shoulder comes back")
 			expect.eq(Clips.WalkBack.keys[1].pose.root.pitch, 0)
@@ -831,39 +825,45 @@ return function(Shared: Instance): { [string]: () -> () }
 				expect.truthy(first.rightLeg.pitch < 0 and first.rightArm.pitch > 0, name .. ": arm opposite its leg")
 			end
 			local runBackLow, runBackHigh = armRange(Clips.RunBack, "rightArm", "pitch")
-			expect.truthy(near(runBackLow, -50, 1e-9) and near(runBackHigh, 115, 1e-9), "back sprint: the full pump")
-			expect.truthy(near(Clips.RunBack.keys[5].pose.rightArm.roll, 30, 1e-9), "the arm swung back spreads 30")
+			expect.truthy(near(runBackLow, -50, 1e-9) and near(runBackHigh, 70, 1e-9), "back sprint: the full pump")
 			expect.eq(Clips.StrafeLeft.keys[1].pose.root.pitch, 0)
 			expect.eq(Clips.StrafeRight.keys[5].pose.root.pitch, 0)
 		end,
-		["sprint holds: the pistol pumps forward, the revolver stays up, the rifle carries high"] = function()
-			local pistol = Stance.PISTOL_SPRINT
-			local keys = Clips.PistolSprint.keys
-			expect.eq(keys[1].pose.rightArm.pitch, pistol.pitch - pistol.pump, "bobbing down")
-			expect.eq(keys[2].pose.rightArm.pitch, pistol.pitch + pistol.pump, "and up with the steps")
-			expect.eq(keys[1].pose.rightArm.roll, pistol.roll)
-			-- The free left arm swings small and low (never the run's full pump), forward while the right leg is.
-			local leftLow, leftHigh = armRange(Clips.PistolSprint, "leftArm", "pitch")
-			expect.eq(leftLow, -22, "the free arm swings back to -22")
-			expect.eq(leftHigh, 20, "and forward to 20")
-			expect.eq(keys[1].pose.leftArm.pitch, 20, "forward at t = 0")
-			for _, k in keys do
-				expect.eq(k.pose.leftArm.roll, 8, "spread 8")
+		["a handgun swings with the arms on the move, the rifle sprints in both hands"] = function()
+			for _, name in { "Walk", "Run" } do
+				local clipLow, clipHigh = armRange(Clips[name], "rightArm", "pitch")
+				local low = Stance.swingArm({ pitch = clipLow, roll = 2 })
+				local high = Stance.swingArm({ pitch = clipHigh, roll = 2 })
+				expect.truthy(high.pitch - low.pitch > 50, name .. ": the pistol really moves")
+				expect.truthy(low.pitch > -10 and high.pitch <= 100, name .. ": and stays in front")
+				expect.eq(low.roll, 2, "beside the body, as the clip has it")
 			end
-			local revLow, revHigh = armRange(Clips.RevolverSprint, "rightArm", "pitch")
-			expect.eq(revLow, Stance.REVOLVER_SPRINT.pitch - Stance.REVOLVER_SPRINT.rock)
-			expect.eq(revHigh, Stance.REVOLVER_SPRINT.pitch + Stance.REVOLVER_SPRINT.rock)
-			-- The revolver run's free arm hangs as low as the pistol's (never the run's full pump).
-			local revLeftLow, revLeftHigh = armRange(Clips.RevolverSprint, "leftArm", "pitch")
-			expect.truthy(math.max(-revLeftLow, revLeftHigh) <= 25, "the revolver free arm stays low")
-			for _, k in Clips.RevolverSprint.keys do
-				expect.eq(k.pose.leftArm.roll, 8, "revolver spread 8")
+			expect.truthy(Stance.isHandgun("pistol") and Stance.isHandgun("revolver"))
+			expect.truthy(not Stance.isHandgun("rifle"))
+			for _, k in Clips.RifleSprint.keys do
+				local right, left = k.pose.rightArm, k.pose.leftArm
+				expect.truthy(right.pitch > 60 and left.pitch > 60, "both arms up on the gun")
+				expect.truthy(left.roll < -20, "the left one reaches across")
 			end
-			local rifle = Clips.RifleSprint.keys
-			expect.eq(rifle[1].pose.rightArm.roll, Stance.RIFLE_SPRINT.roll, "across the chest")
-			local rifleLow, rifleHigh = armRange(Clips.RifleSprint, "leftArm", "pitch")
-			expect.eq(rifleLow, Stance.RIFLE_SPRINT.leftBack, "the left arm pumps")
-			expect.eq(rifleHigh, Stance.RIFLE_SPRINT.leftFwd)
+		end,
+		["the left hand goes on a long gun"] = function()
+			for id, def in Weapons.list do
+				if not Stance.isLong(def.class) then
+					continue
+				end
+				-- Carried across the chest, where the game holds it.
+				local at = Vector3.new(0.2, 0.9, -0.85)
+				local gun = CFrame.lookAt(at, at + Stance.gripDir(def.class, 0, 0, 0))
+				local arm = Stance.supportArm(gun, def.size.Z, 0)
+				-- The palm: the arm hangs half a stud outside its shoulder joint.
+				local palm = placed(LEFT_C0, Rig6.toTransform("leftArm", arm), LEFT_C1) * Vector3.new(0, -0.9, 0)
+				local held = gun:PointToObjectSpace(palm)
+				expect.truthy(math.abs(held.X) < 0.4 and math.abs(held.Y + 0.2) < 0.4, `{id} palm at {held}`)
+				expect.truthy(-held.Z > 0 and -held.Z < def.size.Z / 2, `{id} on the front of the gun ({held})`)
+				-- Aimed from the right shoulder it reaches forward and across.
+				local aimed = Stance.supportArm(CFrame.new(1, 0.9, -1.2), def.size.Z, 0)
+				expect.truthy(aimed.roll < -10 and aimed.pitch > 60 and aimed.pitch < 130, id .. " aimed")
+			end
 		end,
 		["draws end on the hold and the revolver idle wobbles"] = function()
 			-- The pistol rises low and forward to just past level; the arm never goes up beside the head.

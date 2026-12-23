@@ -15,6 +15,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local HudLayout = require(ReplicatedStorage.Shared.Logic.HudLayout)
 local Caption = require(ReplicatedStorage.Shared.Util.Caption)
 local HudText = require(ReplicatedStorage.Shared.Util.HudText)
+local MouseLock = require(ReplicatedStorage.Shared.Util.MouseLock)
 local Vehicles = require(Shared:WaitForChild("Config"):WaitForChild("Vehicles") :: ModuleScript)
 local CarMods = require(Shared:WaitForChild("Logic"):WaitForChild("CarMods") :: ModuleScript)
 local VehicleMath = require(Shared:WaitForChild("Logic"):WaitForChild("VehicleMath") :: ModuleScript)
@@ -23,7 +24,9 @@ local Net = require(Shared:WaitForChild("Net"):WaitForChild("Net") :: ModuleScri
 
 local FOV_MIN, FOV_MAX, FOV_SPEED = 70, 85, 160 -- studs/s for full FOV
 local ORBIT_RATE = 2.5 -- rad/s at full thumbstick
-local ORBIT_RECENTER_DELAY = 1.5
+local ORBIT_RECENTER_DELAY = 2.5 -- seconds with the mouse still before the view swings back behind the car
+local ORBIT_RECENTER_SPEED = 12 -- studs/s: slower than this the view stays where it was put
+local ORBIT_LOW, ORBIT_HIGH = -0.35, 1.1 -- radians from the resting pitch: a look up at the sky, a look from above
 local BASE_PITCH = math.rad(12)
 local SHAKE_PER_DAMAGE = 1 / 40
 local CAMERA_RENDER = "VeranoVehicleCamera"
@@ -404,16 +407,20 @@ local function updateCamera(a: Active, dt: number)
 	local target = headingOf(root.CFrame)
 	a.yaw += wrapAngle(target - a.yaw) * (1 - math.exp(-5 * dt))
 
-	-- Player orbit: thumbstick rate, mouse/touch drag deltas; recenters when idle.
+	-- Player orbit: thumbstick rate, mouse moves, touch drags; swings back behind the car after a while.
 	local stick = actions.orbit:GetState() :: Vector2
-	local drag = actions.drag:GetState() :: Vector2
+	-- With a panel open the mouse is for the panel, not for the view.
+	local drag = if MouseLock.panelOpen() then Vector2.zero else actions.drag:GetState() :: Vector2
 	local dYaw = -stick.X * ORBIT_RATE * dt - drag.X
 	local dPitch = stick.Y * ORBIT_RATE * dt * 0.5 + drag.Y
 	if math.abs(dYaw) + math.abs(dPitch) > 1e-4 then
 		a.orbitYaw = wrapAngle(a.orbitYaw + dYaw)
-		a.orbitPitch = math.clamp(a.orbitPitch + dPitch, -0.15, 0.9)
+		a.orbitPitch = math.clamp(a.orbitPitch + dPitch, ORBIT_LOW, ORBIT_HIGH)
 		a.lastOrbitAt = now
-	elseif now - a.lastOrbitAt > ORBIT_RECENTER_DELAY then
+	elseif
+		now - a.lastOrbitAt > ORBIT_RECENTER_DELAY
+		and root.AssemblyLinearVelocity.Magnitude > ORBIT_RECENTER_SPEED
+	then
 		local k = 1 - math.exp(-3 * dt)
 		a.orbitYaw -= a.orbitYaw * k
 		a.orbitPitch -= a.orbitPitch * k
@@ -465,6 +472,7 @@ local function leave()
 		c:Disconnect()
 	end
 	RunService:UnbindFromRenderStep(CAMERA_RENDER)
+	MouseLock.release()
 	a.hud:Destroy()
 	driving.Enabled = false
 	onFoot.Enabled = true
@@ -545,8 +553,10 @@ enter = function(model: Model)
 	RunService:BindToRenderStep(CAMERA_RENDER, Enum.RenderPriority.Camera.Value + 1, function(dt: number)
 		if active == a then
 			if model:GetAttribute("InShop") ~= nil then
+				MouseLock.release()
 				return -- ModShopController has the camera
 			end
+			MouseLock.hold()
 			updateCamera(a, dt)
 			updateHud(a, dt)
 		end
@@ -578,6 +588,12 @@ local function watchCharacter(character: Model)
 end
 
 function VehicleController:Init()
+	-- The mouse turns the view on its own, with no button held.
+	for _, binding in actions.drag:GetChildren() do
+		if binding:IsA("InputBinding") and binding.KeyCode == Enum.KeyCode.MouseDelta then
+			binding.PrimaryModifier = Enum.KeyCode.None
+		end
+	end
 	driving.Enabled = false
 	onFoot.Enabled = true
 	actions.exit.Pressed:Connect(function()
