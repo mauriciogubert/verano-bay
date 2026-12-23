@@ -18,7 +18,18 @@ local function makeTests(): { [string]: () -> () }
 
 	tests["light cycle is 20 green, 3 yellow, 2 all-red per direction"] = function()
 		expect.eq(TrafficLogic.CYCLE, 50, "cycle")
-		local expected = { { 0, "EWG" }, { 19.9, "EWG" }, { 20, "EWY" }, { 22.9, "EWY" }, { 23, "AR" }, { 24.9, "AR" }, { 25, "NSG" }, { 45, "NSY" }, { 48, "AR" }, { 50, "EWG" } }
+		local expected = {
+			{ 0, "EWG" },
+			{ 19.9, "EWG" },
+			{ 20, "EWY" },
+			{ 22.9, "EWY" },
+			{ 23, "AR" },
+			{ 24.9, "AR" },
+			{ 25, "NSG" },
+			{ 45, "NSY" },
+			{ 48, "AR" },
+			{ 50, "EWG" },
+		}
 		for _, e in expected do
 			local phase = TrafficLogic.phaseAt(e[1], 0)
 			expect.eq(phase, e[2], `t={e[1]}`)
@@ -37,7 +48,9 @@ local function makeTests(): { [string]: () -> () }
 	end
 
 	tests["conflict: people and cars in the way"] = function()
-		local function c(along, side, vside, mine, reach) return TrafficLogic.conflict(along, side, vside, mine, reach, 2.4) end
+		local function c(along, side, vside, mine, reach)
+			return TrafficLogic.conflict(along, side, vside, mine, reach, 2.4)
+		end
 		expect.eq(c(40, 0, 0, 40, 5), true, "standing in the lane")
 		expect.eq(c(40, 9, 0, 40, 5), false, "standing on the pavement")
 		expect.eq(c(-3, 0, 0, 40, 5), false, "behind")
@@ -134,7 +147,8 @@ local function makeTests(): { [string]: () -> () }
 			expect.eq(back[i].speed, math.round(car.speed), "speed")
 		end
 		-- Out-of-range values clamp instead of wrapping.
-		local clamped = TrafficLogic.unpack(TrafficLogic.pack({ { id = 70000, edge = -3, fraction = 1.5, speed = 400 } }))[1]
+		local clamped =
+			TrafficLogic.unpack(TrafficLogic.pack({ { id = 70000, edge = -3, fraction = 1.5, speed = 400 } }))[1]
 		expect.eq(clamped.id, 65535, "id clamps")
 		expect.eq(clamped.edge, 0, "edge clamps")
 		expect.eq(clamped.fraction, 1, "fraction clamps")

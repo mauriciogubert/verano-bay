@@ -146,7 +146,9 @@ end
 -- True for police officers (they carry a weapon without a Tool) or while the rig holds a weapon Tool.
 local function isArmed(rig: Model): boolean
 	local tool = rig:FindFirstChildOfClass("Tool")
-	return CollectionService:HasTag(rig, "PoliceOfficer") or rig:FindFirstChild("HeldGun") ~= nil or (tool ~= nil and tool:GetAttribute("WeaponId") ~= nil)
+	return CollectionService:HasTag(rig, "PoliceOfficer")
+		or rig:FindFirstChild("HeldGun") ~= nil
+		or (tool ~= nil and tool:GetAttribute("WeaponId") ~= nil)
 end
 
 local NpcAnimController = {}
@@ -573,7 +575,9 @@ local function animate(actor: Actor, state: string, dt: number, now: number)
 	actor.released = false -- the clips start afresh (cur is "" after a release)
 	-- An anchored crowd figure has no velocity of its own: its controller writes the speed.
 	local given: any = actor.rig:GetAttribute("NpcSpeed")
-	local v = if type(given) == "number" then actor.root.CFrame.LookVector * given else actor.root.AssemblyLinearVelocity
+	local v = if type(given) == "number"
+		then actor.root.CFrame.LookVector * given
+		else actor.root.AssemblyLinearVelocity
 	local speed = math.sqrt(v.X * v.X + v.Z * v.Z)
 
 	-- Base layer.

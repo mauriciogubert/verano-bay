@@ -87,7 +87,8 @@ local function picture(spec: Vehicles.VehicleSpec, parent: Instance)
 		local camera = Instance.new("Camera")
 		camera.FieldOfView = 19
 		local far = spec.size.Z * 1.72
-		camera.CFrame = CFrame.lookAt(Vector3.new(far * 0.66, far * 0.36, -far * 0.75), Vector3.new(0, spec.size.Y * 0.42, 0))
+		camera.CFrame =
+			CFrame.lookAt(Vector3.new(far * 0.66, far * 0.36, -far * 0.75), Vector3.new(0, spec.size.Y * 0.42, 0))
 		camera.Parent = view
 		view.CurrentCamera = camera
 	end

@@ -133,7 +133,13 @@ function BandageController:Step()
 	end
 	local character = player.Character
 	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
-	if character == nil or humanoid == nil or humanoid.Health <= 0 or held == nil or player:GetAttribute("Downed") == true then
+	if
+		character == nil
+		or humanoid == nil
+		or humanoid.Health <= 0
+		or held == nil
+		or player:GetAttribute("Downed") == true
+	then
 		BandageController:Close()
 		return
 	end
@@ -168,7 +174,10 @@ local function build()
 	catcher.Parent = gui
 	catcher.InputBegan:Connect(function(input: InputObject)
 		local kind = input.UserInputType
-		if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch or os.clock() - since < GUARD then
+		if
+			kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch
+			or os.clock() - since < GUARD
+		then
 			return
 		end
 		local limb = limbAt(Vector2.new(input.Position.X, input.Position.Y) - catcher.AbsolutePosition)

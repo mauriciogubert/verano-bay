@@ -316,7 +316,15 @@ local function update(fx: CarFx, dt: number, wheelsDue: boolean)
 
 	-- The engine: smoking, then burning. A wreck that has blown up (attribute Wreck) smoulders.
 	local share = health / spec.health
-	burn(fx, if fx.model:GetAttribute("Wreck") == true then "black" elseif health <= 0 then "fire" elseif share < 0.22 then "black" elseif share < 0.45 then "smoke" else "")
+	burn(
+		fx,
+		if fx.model:GetAttribute("Wreck") == true
+			then "black"
+			elseif health <= 0 then "fire"
+			elseif share < 0.22 then "black"
+			elseif share < 0.45 then "smoke"
+			else ""
+	)
 
 	-- Engine: two loops crossfaded by rpm, louder under load; silent when dead.
 	local players = fx.players
@@ -367,7 +375,12 @@ function VehicleFxController:Start()
 		-- Drop cars that left, lost their root, or drove out of range.
 		for model, fx in tracked do
 			local root = model.PrimaryPart
-			if model.Parent ~= vehicles or root ~= fx.root or (model:GetAttribute("ModsPreview") or model:GetAttribute("Mods")) ~= fx.mods or (root.Position - eye).Magnitude > FAR then
+			if
+				model.Parent ~= vehicles
+				or root ~= fx.root
+				or (model:GetAttribute("ModsPreview") or model:GetAttribute("Mods")) ~= fx.mods
+				or (root.Position - eye).Magnitude > FAR
+			then
 				detach(fx)
 				tracked[model] = nil
 			end

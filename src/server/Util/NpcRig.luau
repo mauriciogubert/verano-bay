@@ -229,7 +229,8 @@ function NpcRig.build(look: Look, name: string, clothes: string?): Model
 		rig.PrimaryPart = rig:FindFirstChild("HumanoidRootPart") :: BasePart?
 	end
 	-- Clothes for clerks and guards; everyone else keeps the uniform colors above and gets a face and hair.
-	local role = clothes or ({ Clerk = "vendor", Guard = "guard", Officer = "police", ["Correctional Officer"] = "guard" } :: any)[name]
+	local role = clothes
+		or ({ Clerk = "vendor", Guard = "guard", Officer = "police", ["Correctional Officer"] = "guard" } :: any)[name]
 	if role then
 		Outfit.dress(rig, math.random(1, 1000000), role)
 	else
@@ -312,7 +313,9 @@ function NpcRig.seat(rig: Model, seatCFrame: CFrame, carModel: Model, place: Cab
 		end
 	elseif spec and (rig.Name == "NpcDriver" or front:Dot(carRoot.CFrame.LookVector) > -1.5) then
 		-- The front seats are where the car model has them; a driver holds the wheel (DriverController moves it from there).
-		rig:PivotTo(carRoot.CFrame * Cabin.root(spec, rig.Name ~= "NpcDriver") * hrp.CFrame:ToObjectSpace(rig:GetPivot()))
+		rig:PivotTo(
+			carRoot.CFrame * Cabin.root(spec, rig.Name ~= "NpcDriver") * hrp.CFrame:ToObjectSpace(rig:GetPivot())
+		)
 		if rig.Name == "NpcDriver" then
 			for name, rel in Cabin.pose(spec, { angle = 0 }) do
 				local joint = jointOf(rig, name)

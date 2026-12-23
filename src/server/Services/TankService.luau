@@ -73,7 +73,8 @@ function TankService:AimAt(car: Model, pos: Vector3, vel: Vector3)
 	if root == nil then
 		return
 	end
-	local rel = root.CFrame:PointToObjectSpace(pos + vel * 0.35 + Vector3.new(rng:NextNumber(-7, 7), -2, rng:NextNumber(-7, 7)))
+	local rel =
+		root.CFrame:PointToObjectSpace(pos + vel * 0.35 + Vector3.new(rng:NextNumber(-7, 7), -2, rng:NextNumber(-7, 7)))
 	local spec = Vehicles[car:GetAttribute("VehicleId") :: string]
 	rel -= PIVOT - Vector3.new(0, Graybox.rideHeight(spec), 0)
 	car:SetAttribute("TurretYaw", math.atan2(-rel.X, -rel.Z))

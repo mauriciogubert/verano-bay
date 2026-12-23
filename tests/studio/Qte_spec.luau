@@ -126,18 +126,20 @@ return function(Shared: Instance): { [string]: () -> () }
 		end,
 		["garbage is refused"] = function()
 			local plan = rings(1, 2)
-			for i, junk: any in {
-				"x",
-				5,
-				{ 1, 2 },
-				{ { t = "1", key = "E", down = true } },
-				{ { t = 0 / 0, key = "E", down = true } },
-				{ { t = math.huge, key = "E", down = true } },
-				{ { t = -1, key = "E", down = true } },
-				{ { t = 1, key = "Z", down = true } },
-				{ { t = 1, key = "E" } },
-				{ { t = 2, key = "E", down = true }, { t = 1, key = "E", down = false } },
-			} do
+			for i, junk: any in
+				{
+					"x",
+					5,
+					{ 1, 2 },
+					{ { t = "1", key = "E", down = true } },
+					{ { t = 0 / 0, key = "E", down = true } },
+					{ { t = math.huge, key = "E", down = true } },
+					{ { t = -1, key = "E", down = true } },
+					{ { t = 1, key = "Z", down = true } },
+					{ { t = 1, key = "E" } },
+					{ { t = 2, key = "E", down = true }, { t = 1, key = "E", down = false } },
+				}
+			do
 				local verdict = Qte.judge(plan, junk)
 				expect.eq(verdict.ok, false, `junk {i}`)
 				expect.eq(verdict.valid, false, `junk {i} valid`)
@@ -168,7 +170,11 @@ return function(Shared: Instance): { [string]: () -> () }
 					expect.truthy(bar.c * bar.sweep >= 0.45, "bar")
 					local ring = Qte.build({ { kind = "rings", n = { 2, 2 } } }, seed, 2, level).stages[1].list
 					expect.truthy(ring[1].due >= 0.45, "ring")
-					expect.truthy(ring[2].due - ring[1].due >= 2 * Qte.build({ { kind = "rings", n = { 2, 2 } } }, seed, 2, level).stages[1].good, "windows do not overlap")
+					expect.truthy(
+						ring[2].due - ring[1].due
+							>= 2 * Qte.build({ { kind = "rings", n = { 2, 2 } } }, seed, 2, level).stages[1].good,
+						"windows do not overlap"
+					)
 				end
 			end
 		end,

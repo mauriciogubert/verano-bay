@@ -47,7 +47,19 @@ local sightProvider: ((player: Player, pos: Vector3) -> boolean)? = nil
 local function stateOf(player: Player): State
 	local s = states[player]
 	if s == nil then
-		s = { level = 0, seen = false, evadeLeft = 0, lastSeen = nil, clothes = false, face = false, car = nil, watched = 0, atLevel = 0, officers = 0, carnage = 0 }
+		s = {
+			level = 0,
+			seen = false,
+			evadeLeft = 0,
+			lastSeen = nil,
+			clothes = false,
+			face = false,
+			car = nil,
+			watched = 0,
+			atLevel = 0,
+			officers = 0,
+			carnage = 0,
+		}
 		states[player] = s
 	end
 	return s
@@ -128,7 +140,14 @@ function HeatService:Crime(player: Player, kind: string, pos: Vector3?, told: To
 		if level > HeatConfig.shownLevel then
 			Notify.send(player, "There is no turning back now.", "doom")
 		else
-			Notify.send(player, if told then "The police are on their way." elseif kind == "Fleeing" then "You didn't stop. They're done asking." else "The police saw that.", "heat")
+			Notify.send(
+				player,
+				if told
+					then "The police are on their way."
+					elseif kind == "Fleeing" then "You didn't stop. They're done asking."
+					else "The police saw that.",
+				"heat"
+			)
 		end
 	else
 		s.evadeLeft = HeatLogic.evadeSeconds(s.level, false)

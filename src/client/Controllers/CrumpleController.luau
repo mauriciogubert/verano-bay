@@ -314,7 +314,9 @@ function CrumpleController:Wheel(model: Model, mount: Vector3): (Vector3, CFrame
 	local lean = math.rad((along * 9 + across * 20) * (0.6 + 0.4 * math.abs(Crumple.jitter(seed, 4))))
 	local toe = math.rad((along * 16 + across * 7) * Crumple.jitter(seed, 5))
 	local gone = math.max(along, across) >= WHEEL_OFF and Crumple.jitter(seed, 6) > -0.2
-	return Vector3.new((x - mount.X) * 0.85, across * 0.18, (z - mount.Z) * 0.85), CFrame.Angles(0, toe, lean * out), gone
+	return Vector3.new((x - mount.X) * 0.85, across * 0.18, (z - mount.Z) * 0.85),
+		CFrame.Angles(0, toe, lean * out),
+		gone
 end
 
 -- quiet: the car was already wrecked when first seen, so nothing falls off in front of the player.

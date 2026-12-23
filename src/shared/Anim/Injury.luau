@@ -38,12 +38,12 @@ function Injury.read(value: any): Injury?
 end
 
 -- A dead arm: hangs, and swings a little after the body.
-function Injury.dangle(swing: Angles?, tilt: number): Angles
+function Injury.dangle(swing: Angles?, _tilt: number): Angles
 	return { pitch = (if swing then (swing.pitch or 0) * 0.25 else 0) + 3, roll = 2, yaw = 12 }
 end
 
--- The legs and the body. `phase` 0..1 is the stride cycle, `speed` in studs/s, `now` seconds.
-function Injury.walk(pose: Pose, hurt: Injury, phase: number, speed: number, now: number): Pose
+-- The legs and the body. `phase` 0..1 is the stride cycle, `speed` in studs/s, `_now` seconds.
+function Injury.walk(pose: Pose, hurt: Injury, phase: number, speed: number, _now: number): Pose
 	local out = table.clone(pose)
 	local cycle = math.sin(2 * math.pi * phase)
 	local going = math.clamp(speed / 3, 0, 1)
@@ -52,8 +52,12 @@ function Injury.walk(pose: Pose, hurt: Injury, phase: number, speed: number, now
 		local neck = pose.neck or {}
 		out.root = { pitch = 0, roll = 0, yaw = 7 * cycle * going, pos = Vector3.new(0, 0, 0) }
 		out.neck = { pitch = (neck.pitch or 0) + 48, roll = 0, yaw = neck.yaw }
-		out.rightArm = if hurt.rightArm then { pitch = 14, roll = 10 } else { pitch = 138 + reach, roll = 14 - 8 * cycle * going }
-		out.leftArm = if hurt.leftArm then { pitch = 14, roll = 10 } else { pitch = 138 - reach, roll = 14 + 8 * cycle * going }
+		out.rightArm = if hurt.rightArm
+			then { pitch = 14, roll = 10 }
+			else { pitch = 138 + reach, roll = 14 - 8 * cycle * going }
+		out.leftArm = if hurt.leftArm
+			then { pitch = 14, roll = 10 }
+			else { pitch = 138 - reach, roll = 14 + 8 * cycle * going }
 		out.rightLeg = { pitch = -4 + 3 * cycle * going, roll = 7 }
 		out.leftLeg = { pitch = -4 - 3 * cycle * going, roll = 7 }
 		return out
@@ -76,7 +80,7 @@ function Injury.walk(pose: Pose, hurt: Injury, phase: number, speed: number, now
 			roll = (r.roll or 0) - side * (4 + 9 * on),
 			yaw = (r.yaw or 0) + side * 8,
 			pos = ((r :: any).pos or Vector3.zero) + Vector3.new(-side * 0.12 * on, -0.06 - 0.2 * on, 0),
-		};
+		}
 		(out :: any)[key] = {
 			pitch = (bad.pitch or 0) * 0.3 + (if going < 0.2 then 12 else -6),
 			roll = 7,

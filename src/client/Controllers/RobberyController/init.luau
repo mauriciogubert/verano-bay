@@ -160,7 +160,11 @@ local function nearbySite(): Instance?
 	for _, blip in folder:GetChildren() do
 		local state = blip:GetAttribute("State")
 		local at = blip:GetAttribute("Position")
-		if blip:GetAttribute("RobberyId") and (state == "OPEN" or state == "IN_PROGRESS") and typeof(at) == "Vector3" then
+		if
+			blip:GetAttribute("RobberyId")
+			and (state == "OPEN" or state == "IN_PROGRESS")
+			and typeof(at) == "Vector3"
+		then
 			local d = Vector2.new(at.X - root.Position.X, at.Z - root.Position.Z).Magnitude
 			if d < bestDistance then
 				best, bestDistance = blip, d
@@ -243,7 +247,9 @@ local function refresh()
 
 	if current == nil then
 		clearRows()
-		local blip = if player:GetAttribute("Police") == true or player:GetAttribute("Jailed") == true then nil else nearbySite()
+		local blip = if player:GetAttribute("Police") == true or player:GetAttribute("Jailed") == true
+			then nil
+			else nearbySite()
 		if blip == nil then
 			told = ""
 			return

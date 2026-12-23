@@ -145,7 +145,12 @@ function BusService:Serve(model: Model, place: Trips.Place)
 			local door = root.CFrame * Vector3.new(6, 0, -16.4)
 			local floor = place.door.Y
 			PedestrianService:Walk(rig, { Vector3.new(door.X, floor, door.Z) }, 9, function(arrived: boolean)
-				if not arrived or rig.Parent == nil or model.PrimaryPart == nil or model:GetAttribute("AtStop") ~= true then
+				if
+					not arrived
+					or rig.Parent == nil
+					or model.PrimaryPart == nil
+					or model:GetAttribute("AtStop") ~= true
+				then
 					return
 				end
 				PedestrianService:Leave(rig)

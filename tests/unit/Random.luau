@@ -6,6 +6,9 @@ local Random = {}
 
 function Random.new(seed: number)
 	local state = math.floor(math.abs(seed)) % 2147483646 + 1
+	for _ = 1, 4 do
+		state = (state * 16807) % 2147483647 -- small seeds start out close together
+	end
 	local self = {}
 	function self.NextNumber(_self, low: number?, high: number?): number
 		state = (state * 16807) % 2147483647

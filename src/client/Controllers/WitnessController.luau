@@ -57,7 +57,10 @@ local function add(rig: Instance)
 			part.Color = RED
 			part.Material = Enum.Material.Neon
 			part.Transparency = 0.35
-			table.insert(boxes, { limb = limb, part = part, size = (if name == "Head" then HEAD else limb.Size) + GROW })
+			table.insert(
+				boxes,
+				{ limb = limb, part = part, size = (if name == "Head" then HEAD else limb.Size) + GROW }
+			)
 		end
 	end
 	local outline = highlight(rig, rig)

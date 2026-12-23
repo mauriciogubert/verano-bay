@@ -364,7 +364,14 @@ function Inventory.copy(model: Model): Model
 end
 
 -- What the worn gear adds up to.
-function Inventory.effects(model: Model): { armor: number, reload: number, speed: number, quiet: number, qteWindow: number, qteForgive: number }
+function Inventory.effects(model: Model): {
+	armor: number,
+	reload: number,
+	speed: number,
+	quiet: number,
+	qteWindow: number,
+	qteForgive: number,
+}
 	local sum = { armor = 0, reload = 1, speed = 1, quiet = 0, qteWindow = 1, qteForgive = 0 }
 	for _, slot in Inventory.WORN do
 		local stack = model[slot]

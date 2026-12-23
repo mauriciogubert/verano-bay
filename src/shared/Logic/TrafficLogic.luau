@@ -61,7 +61,14 @@ end
 -- Is something in, or about to be in, the way? along, side: where it is from here, down the lane and across it (0 = the
 -- middle of the lane). valong, vside: its speed the same ways. mine: own speed. reach: half of both widths plus room.
 -- soonest: movement further ahead than this many seconds is a guess, so it doesn't count.
-function TrafficLogic.conflict(along: number, side: number, vside: number, mine: number, reach: number, soonest: number): boolean
+function TrafficLogic.conflict(
+	along: number,
+	side: number,
+	vside: number,
+	mine: number,
+	reach: number,
+	soonest: number
+): boolean
 	if along <= 0 then
 		return false
 	end

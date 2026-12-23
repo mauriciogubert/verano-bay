@@ -78,7 +78,12 @@ local function tick(pad: BasePart?)
 			continue
 		end
 		local player = driverOf(car)
-		if pad and player and Zones.contains(pad, root.Position) and root.AssemblyLinearVelocity.Magnitude < DELIVERY_SPEED then
+		if
+			pad
+			and player
+			and Zones.contains(pad, root.Position)
+			and root.AssemblyLinearVelocity.Magnitude < DELIVERY_SPEED
+		then
 			local condition = health / ((car:GetAttribute("MaxHealth") :: number?) or 700)
 			local pay = math.floor(PAY_MIN + (PAY_MAX - PAY_MIN) * condition * condition)
 			live[site] = nil

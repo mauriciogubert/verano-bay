@@ -76,21 +76,6 @@ end
 
 -- HUD ------------------------------------------------------------------------
 
-local function label(parent: Instance, name: string, text: string, size: UDim2, pos: UDim2, textSize: number): TextLabel
-	local l = Instance.new("TextLabel")
-	l.Name = name
-	l.Text = text
-	l.Size = size
-	l.Position = pos
-	l.BackgroundTransparency = 1
-	l.TextColor3 = Color3.new(1, 1, 1)
-	l.TextStrokeTransparency = 0.5
-	l.Font = Enum.Font.GothamBold
-	l.TextSize = textSize
-	l.Parent = parent
-	return l
-end
-
 local function touchButton(parent: Instance, name: string, text: string, size: UDim2, pos: UDim2): TextButton
 	local b = Instance.new("TextButton")
 	b.Name = name
@@ -289,7 +274,13 @@ local function buildHud(spec: Vehicles.VehicleSpec, conns: { RBXScriptConnection
 		local fraction = mph / top
 		local major = mph % 40 == 0
 		local tick = spoke("Tick", HudLayout.needle(fraction))
-		bit(tick, 0.03, if major then 0.016 else 0.008, if major then 0.075 else 0.045, if fraction > 0.85 then red else white)
+		bit(
+			tick,
+			0.03,
+			if major then 0.016 else 0.008,
+			if major then 0.075 else 0.045,
+			if fraction > 0.85 then red else white
+		)
 		if major then
 			local a = math.rad(HudLayout.needle(fraction))
 			local number = HudText.new("Mark", panel, 14, HudText.NUMBERS, 8)

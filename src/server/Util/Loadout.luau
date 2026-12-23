@@ -32,7 +32,9 @@ function Loadout.arm(rig: Model, id: string)
 	gun:SetAttribute("WeaponId", id)
 	local scale = def.size.Z / shape.length
 	-- Where a Tool's handle would sit in this hand.
-	local handle = CFrame.new(0, -1, 0) * CFrame.Angles(-math.pi / 2, 0, 0) * CFrame.new(0, -def.size.Y * 0.3, def.size.Z * 0.2):Inverse()
+	local handle = CFrame.new(0, -1, 0)
+		* CFrame.Angles(-math.pi / 2, 0, 0)
+		* CFrame.new(0, -def.size.Y * 0.3, def.size.Z * 0.2):Inverse()
 	for _, box in shape.boxes do
 		local part = Instance.new("Part")
 		part.Name = box.name

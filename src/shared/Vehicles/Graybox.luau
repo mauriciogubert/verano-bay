@@ -291,7 +291,11 @@ function Graybox.buildProxy(spec: Vehicles.VehicleSpec, paint: Color3?, seed: nu
 	local root = model.PrimaryPart :: BasePart
 	for _, list in { model:GetChildren(), root:GetChildren() } do
 		for _, child in list do
-			if child:IsA("Seat") or child.Name == "Engine" or string.sub(child.Name, 1, 4) == "Door" and child:IsA("Attachment") then
+			if
+				child:IsA("Seat")
+				or child.Name == "Engine"
+				or string.sub(child.Name, 1, 4) == "Door" and child:IsA("Attachment")
+			then
 				child:Destroy()
 			end
 		end
@@ -313,7 +317,8 @@ function Graybox.buildProxy(spec: Vehicles.VehicleSpec, paint: Color3?, seed: nu
 		end
 		local wheel = Wheels.make(spec)
 		wheel.Name = `Wheel{i}`
-		wheel.CFrame = CFrame.new((if spec.bike then Vector3.new(0, offset.Y, offset.Z) else offset) - Vector3.new(0, drop, 0))
+		wheel.CFrame =
+			CFrame.new((if spec.bike then Vector3.new(0, offset.Y, offset.Z) else offset) - Vector3.new(0, drop, 0))
 		wheel.Anchored = false
 		wheel.CastShadow = false
 		wheel.Parent = model
@@ -331,7 +336,10 @@ function Graybox.buildProxy(spec: Vehicles.VehicleSpec, paint: Color3?, seed: nu
 		local isHead = name == "Head"
 		local part = makePart(
 			name,
-			if isHead then Vector3.new(1.2, 1.2, 1.2) elseif name == "Torso" then Vector3.new(2, 2, 1) else Vector3.new(0.96, 2, 0.96),
+			if isHead
+				then Vector3.new(1.2, 1.2, 1.2)
+				elseif name == "Torso" then Vector3.new(2, 2, 1)
+				else Vector3.new(0.96, 2, 0.96),
 			root.CFrame * cf,
 			if isHead then skin elseif string.find(name, "Leg") then Color3.fromRGB(44, 50, 70) else shirt,
 			Enum.Material.SmoothPlastic

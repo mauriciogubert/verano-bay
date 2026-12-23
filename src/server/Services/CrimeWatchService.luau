@@ -37,7 +37,9 @@ end
 local function watchZones(now: number)
 	for _, player in Players:GetPlayers() do
 		local pos = PlayerPositions.of(player)
-		local exempt = player:GetAttribute("Police") == true or player:GetAttribute("Jailed") == true or player:GetAttribute("Downed") == true
+		local exempt = player:GetAttribute("Police") == true
+			or player:GetAttribute("Jailed") == true
+			or player:GetAttribute("Downed") == true
 		local zone = if pos and not exempt then zoneAt(pos) else nil
 		local visit = inside[player]
 		if zone == nil then

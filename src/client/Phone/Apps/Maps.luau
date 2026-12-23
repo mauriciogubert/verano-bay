@@ -133,10 +133,20 @@ local function open(page: Frame, phone: any): () -> ()
 	end
 
 	-- Cards over the map ----------------------------------------------------------------------------------------------
-	local card = Kit.frame(page, UDim2.new(0, 12, 0, 12), UDim2.new(1, -24, 0, 58), Kit.BACK, 16)
+	local card = Kit.frame(page, UDim2.fromOffset(12, 12), UDim2.new(1, -24, 0, 58), Kit.BACK, 16)
 	card.ZIndex = 10
-	local cardTitle = Kit.text(card, "", 16, { font = Kit.BOLD, at = UDim2.fromOffset(16, 9), size = UDim2.new(1, -110, 0, 20), z = 11 })
-	local cardSub = Kit.text(card, "", 13, { color = Kit.SOFT, at = UDim2.fromOffset(16, 30), size = UDim2.new(1, -110, 0, 18), z = 11 })
+	local cardTitle = Kit.text(
+		card,
+		"",
+		16,
+		{ font = Kit.BOLD, at = UDim2.fromOffset(16, 9), size = UDim2.new(1, -110, 0, 20), z = 11 }
+	)
+	local cardSub = Kit.text(
+		card,
+		"",
+		13,
+		{ color = Kit.SOFT, at = UDim2.fromOffset(16, 30), size = UDim2.new(1, -110, 0, 18), z = 11 }
+	)
 	local stop = Kit.button(card, "End", Kit.RED, function()
 		mark(nil)
 	end, UDim2.fromOffset(62, 34), UDim2.new(1, -74, 0.5, -17))
@@ -171,9 +181,26 @@ local function open(page: Frame, phone: any): () -> ()
 	sheet.ZIndex = 20
 	local grip = Kit.frame(sheet, UDim2.new(0.5, -20, 0, 7), UDim2.fromOffset(40, 4), Kit.LINE, 2)
 	grip.ZIndex = 21
-	local head = Kit.text(sheet, "Open robberies", 18, { font = Kit.HEAVY, at = UDim2.fromOffset(18, 20), size = UDim2.new(1, -90, 0, 24), z = 21 })
+	local head = Kit.text(
+		sheet,
+		"Open robberies",
+		18,
+		{ font = Kit.HEAVY, at = UDim2.fromOffset(18, 20), size = UDim2.new(1, -90, 0, 24), z = 21 }
+	)
 	head.Name = "Head"
-	local count = Kit.text(sheet, "", 16, { font = Kit.BOLD, color = Kit.ORANGE, at = UDim2.new(1, -78, 0, 20), size = UDim2.fromOffset(60, 24), align = Enum.TextXAlignment.Right, z = 21 })
+	local count = Kit.text(
+		sheet,
+		"",
+		16,
+		{
+			font = Kit.BOLD,
+			color = Kit.ORANGE,
+			at = UDim2.new(1, -78, 0, 20),
+			size = UDim2.fromOffset(60, 24),
+			align = Enum.TextXAlignment.Right,
+			z = 21,
+		}
+	)
 	local list = Kit.list(sheet, 56, 12)
 	list.ZIndex = 21
 	list.Visible = false
@@ -187,7 +214,11 @@ local function open(page: Frame, phone: any): () -> ()
 	local function setRaised(on: boolean)
 		raised = on
 		list.Visible = on
-		TweenService:Create(sheet, TweenInfo.new(0.22, Enum.EasingStyle.Quad), { Position = UDim2.new(0, 0, 1, if on then -HIGH else -LOW) }):Play()
+		TweenService:Create(
+			sheet,
+			TweenInfo.new(0.22, Enum.EasingStyle.Quad),
+			{ Position = UDim2.new(0, 0, 1, if on then -HIGH else -LOW) }
+		):Play()
 	end
 	raise.Activated:Connect(function()
 		setRaised(not raised)
@@ -216,16 +247,18 @@ local function open(page: Frame, phone: any): () -> ()
 					title = job.name,
 					sub = "",
 					subColor = if job.open then Kit.GREEN else Kit.SOFT,
-					buttons = { {
-						text = "Go",
-						color = if job.open then Kit.BLUE else Kit.LINE,
-						tap = function()
-							mark(nil, nil, job.id)
-							setRaised(false)
-							follow = false
-							look(job.at)
-						end,
-					} },
+					buttons = {
+						{
+							text = "Go",
+							color = if job.open then Kit.BLUE else Kit.LINE,
+							tap = function()
+								mark(nil, nil, job.id)
+								setRaised(false)
+								follow = false
+								look(job.at)
+							end,
+						},
+					},
 					tap = function()
 						follow = false
 						look(job.at)
@@ -264,16 +297,18 @@ local function open(page: Frame, phone: any): () -> ()
 						iconColor = COLOR[place[1]],
 						title = place[2],
 						sub = `{cfg:GetAttribute("Label")}, {Route.distance(away)}`,
-						buttons = { {
-							text = "Go",
-							tap = function()
-								local at = cfg:GetAttribute("Position") :: Vector3
-								mark(at, tostring(cfg:GetAttribute("Label")))
-								setRaised(false)
-								follow = false
-								look(at)
-							end,
-						} },
+						buttons = {
+							{
+								text = "Go",
+								tap = function()
+									local at = cfg:GetAttribute("Position") :: Vector3
+									mark(at, tostring(cfg:GetAttribute("Label")))
+									setRaised(false)
+									follow = false
+									look(at)
+								end,
+							},
+						},
 					})
 				end
 			end
@@ -316,102 +351,135 @@ local function open(page: Frame, phone: any): () -> ()
 		end
 		mark(toWorld(at), "Marker")
 	end
-	table.insert(connections, touchpad.InputBegan:Connect(function(input: InputObject)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			held, moved = Vector2.new(input.Position.X, input.Position.Y), 0
-		end
-	end))
-	table.insert(connections, UserInputService.InputChanged:Connect(function(input: InputObject)
-		if held and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-			local at = Vector2.new(input.Position.X, input.Position.Y)
-			local by = at - (held :: Vector2)
-			held = at
-			moved += by.Magnitude
-			if moved > 6 then
-				follow = false
-				look(centre - Vector3.new(by.X, 0, by.Y) / phone.scale() / scale)
+	table.insert(
+		connections,
+		touchpad.InputBegan:Connect(function(input: InputObject)
+			if
+				input.UserInputType == Enum.UserInputType.MouseButton1
+				or input.UserInputType == Enum.UserInputType.Touch
+			then
+				held, moved = Vector2.new(input.Position.X, input.Position.Y), 0
 			end
-		end
-	end))
-	table.insert(connections, UserInputService.InputEnded:Connect(function(input: InputObject)
-		if held and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-			local at = held :: Vector2
-			held = nil
-			if moved <= 6 then
-				tap(at)
+		end)
+	)
+	table.insert(
+		connections,
+		UserInputService.InputChanged:Connect(function(input: InputObject)
+			if
+				held
+				and (
+					input.UserInputType == Enum.UserInputType.MouseMovement
+					or input.UserInputType == Enum.UserInputType.Touch
+				)
+			then
+				local at = Vector2.new(input.Position.X, input.Position.Y)
+				local by = at - (held :: Vector2)
+				held = at
+				moved += by.Magnitude
+				if moved > 6 then
+					follow = false
+					look(centre - Vector3.new(by.X, 0, by.Y) / phone.scale() / scale)
+				end
 			end
-		end
-	end))
-	table.insert(connections, touchpad.InputChanged:Connect(function(input: InputObject)
-		if input.UserInputType == Enum.UserInputType.MouseWheel then
-			zoom(1.25 ^ input.Position.Z, Vector2.new(input.Position.X, input.Position.Y))
-		end
-	end))
+		end)
+	)
+	table.insert(
+		connections,
+		UserInputService.InputEnded:Connect(function(input: InputObject)
+			if
+				held
+				and (
+					input.UserInputType == Enum.UserInputType.MouseButton1
+					or input.UserInputType == Enum.UserInputType.Touch
+				)
+			then
+				local at = held :: Vector2
+				held = nil
+				if moved <= 6 then
+					tap(at)
+				end
+			end
+		end)
+	)
+	table.insert(
+		connections,
+		touchpad.InputChanged:Connect(function(input: InputObject)
+			if input.UserInputType == Enum.UserInputType.MouseWheel then
+				zoom(1.25 ^ input.Position.Z, Vector2.new(input.Position.X, input.Position.Y))
+			end
+		end)
+	)
 	local pinched = 1
-	table.insert(connections, touchpad.TouchPinch:Connect(function(_, factor: number, _, state: Enum.UserInputState)
-		if state == Enum.UserInputState.Begin then
-			pinched = 1
-		end
-		held = nil
-		zoom(factor / pinched)
-		pinched = factor
-	end))
+	table.insert(
+		connections,
+		touchpad.TouchPinch:Connect(function(_, factor: number, _, state: Enum.UserInputState)
+			if state == Enum.UserInputState.Begin then
+				pinched = 1
+			end
+			held = nil
+			zoom(factor / pinched)
+			pinched = factor
+		end)
+	)
 
 	-- Drawing ----------------------------------------------------------------------------------------------------------
 	local due = 0
-	table.insert(connections, RunService.RenderStepped:Connect(function(dt: number)
-		local character = player.Character
-		local pivot = if character then character:GetPivot() else CFrame.identity
-		if follow then
-			look(pivot.Position)
-		end
-		local s = size()
-		local tile = Art.MAP.tile * scale
-		for _, t in tiles do
-			local x, y = toMap(Vector3.new(Art.MAP.x + t.x * Art.MAP.tile, 0, Art.MAP.z + t.z * Art.MAP.tile))
-			local on = x < s.X and y < s.Y and x + tile > 0 and y + tile > 0
-			t.label.Visible = on
-			if on then
-				t.label.Position = UDim2.fromOffset(x, y)
-				t.label.Size = UDim2.fromOffset(tile + 1, tile + 1)
+	table.insert(
+		connections,
+		RunService.RenderStepped:Connect(function(dt: number)
+			local character = player.Character
+			local pivot = if character then character:GetPivot() else CFrame.identity
+			if follow then
+				look(pivot.Position)
 			end
-		end
-		local px = math.clamp(15 + scale * 45, 17, 26)
-		for _, b in blips do
-			local x, y = toMap(b.cfg:GetAttribute("Position") :: Vector3)
-			-- Zoomed far out only the jobs stay.
-			local on = x > -10 and y > -10 and x < s.X + 10 and y < s.Y + 10 and (b.job ~= nil or scale > 0.055)
-			b.icon.Visible = on
-			if on then
-				b.icon.Position = UDim2.fromOffset(x, y)
-				b.icon.Size = UDim2.fromOffset(px, px)
-				if b.job then
-					local state = b.cfg:GetAttribute("State")
-					b.icon.ImageColor3 = if state == "COOLDOWN" or state == "CLOSED" then SHUT else Kit.ORANGE
+			local s = size()
+			local tile = Art.MAP.tile * scale
+			for _, t in tiles do
+				local x, y = toMap(Vector3.new(Art.MAP.x + t.x * Art.MAP.tile, 0, Art.MAP.z + t.z * Art.MAP.tile))
+				local on = x < s.X and y < s.Y and x + tile > 0 and y + tile > 0
+				t.label.Visible = on
+				if on then
+					t.label.Position = UDim2.fromOffset(x, y)
+					t.label.Size = UDim2.fromOffset(tile + 1, tile + 1)
 				end
 			end
-		end
-		local x, y = toMap(pivot.Position)
-		me.Position = UDim2.fromOffset(x, y)
-		local ahead = pivot.LookVector
-		me.Rotation = math.deg(math.atan2(ahead.X, -ahead.Z))
-		local target = RouteStore.target
-		pin.Visible = target ~= nil
-		card.Visible = target ~= nil
-		if target then
-			local tx, ty = toMap(target)
-			pin.Position = UDim2.fromOffset(tx, ty)
-			cardTitle.Text = RouteStore.label
-			local left = if RouteStore.left > 0 then RouteStore.left else (target - pivot.Position).Magnitude
-			cardSub.Text = `{Route.distance(left)} by road`
-		end
-		line:draw(RouteStore.line, toMap, math.clamp(2.5 + scale * 12, 3.5, 8), 0, 0, s.X, s.Y)
-		due += dt
-		if due > 0.5 then
-			due = 0
-			fill()
-		end
-	end))
+			local px = math.clamp(15 + scale * 45, 17, 26)
+			for _, b in blips do
+				local x, y = toMap(b.cfg:GetAttribute("Position") :: Vector3)
+				-- Zoomed far out only the jobs stay.
+				local on = x > -10 and y > -10 and x < s.X + 10 and y < s.Y + 10 and (b.job ~= nil or scale > 0.055)
+				b.icon.Visible = on
+				if on then
+					b.icon.Position = UDim2.fromOffset(x, y)
+					b.icon.Size = UDim2.fromOffset(px, px)
+					if b.job then
+						local state = b.cfg:GetAttribute("State")
+						b.icon.ImageColor3 = if state == "COOLDOWN" or state == "CLOSED" then SHUT else Kit.ORANGE
+					end
+				end
+			end
+			local x, y = toMap(pivot.Position)
+			me.Position = UDim2.fromOffset(x, y)
+			local ahead = pivot.LookVector
+			me.Rotation = math.deg(math.atan2(ahead.X, -ahead.Z))
+			local target = RouteStore.target
+			pin.Visible = target ~= nil
+			card.Visible = target ~= nil
+			if target then
+				local tx, ty = toMap(target)
+				pin.Position = UDim2.fromOffset(tx, ty)
+				cardTitle.Text = RouteStore.label
+				local left = if RouteStore.left > 0 then RouteStore.left else (target - pivot.Position).Magnitude
+				cardSub.Text = `{Route.distance(left)} by road`
+			end
+			line:draw(RouteStore.line, toMap, math.clamp(2.5 + scale * 12, 3.5, 8), 0, 0, s.X, s.Y)
+			due += dt
+			if due > 0.5 then
+				due = 0
+				fill()
+			end
+		end)
+	)
 
 	return function()
 		for _, c in connections do

@@ -168,14 +168,21 @@ local function buildHelicopter(at: Vector3): (Model, BasePart, BasePart)
 		part("Skid", Vector3.new(0.5, 0.5, 17), CFrame.new(side * 4, -5.6, -1), DARK, Enum.Material.Metal)
 		part("SkidLeg", Vector3.new(0.4, 2.6, 0.4), CFrame.new(side * 4, -4.4, -6), DARK, Enum.Material.Metal)
 		part("SkidLeg", Vector3.new(0.4, 2.6, 0.4), CFrame.new(side * 4, -4.4, 4), DARK, Enum.Material.Metal)
-		part("LadderRail", Vector3.new(0.2, HOVER, 0.2), CFrame.new(5.4, -5 - HOVER / 2, 1 + side * 1), Color3.fromRGB(214, 160, 44))
+		part(
+			"LadderRail",
+			Vector3.new(0.2, HOVER, 0.2),
+			CFrame.new(5.4, -5 - HOVER / 2, 1 + side * 1),
+			Color3.fromRGB(214, 160, 44)
+		)
 	end
 	for k = 0, 9 do
 		part("LadderRung", Vector3.new(0.2, 0.25, 2), CFrame.new(5.4, -7 - k * 3, 1), Color3.fromRGB(214, 160, 44))
 	end
-	local rung = part("GrabRung", Vector3.new(0.6, 0.6, 2.4), CFrame.new(5.4, -4 - HOVER + 3, 1), Color3.fromRGB(214, 160, 44))
+	local rung =
+		part("GrabRung", Vector3.new(0.6, 0.6, 2.4), CFrame.new(5.4, -4 - HOVER + 3, 1), Color3.fromRGB(214, 160, 44))
 	for k = 0, 1 do
-		local blade = part("Rotor", Vector3.new(40, 0.3, 1.8), CFrame.new(0, 6.6, 0) * CFrame.Angles(0, k * math.pi / 2, 0), DARK)
+		local blade =
+			part("Rotor", Vector3.new(40, 0.3, 1.8), CFrame.new(0, 6.6, 0) * CFrame.Angles(0, k * math.pi / 2, 0), DARK)
 		blade:SetAttribute("Spin", k)
 	end
 	part("RotorMast", Vector3.new(0.8, 1.6, 0.8), CFrame.new(0, 6, 0), DARK)
@@ -325,7 +332,11 @@ local function stepHelicopter(dt: number)
 		local flat = Vector3.new(pad.Position.X - l.pos.X, 0, pad.Position.Z - l.pos.Z).Magnitude
 		local goal = if flat > 500 and l.pos.Y < high - 5
 			then Vector3.new(l.pos.X + (pad.Position.X - l.pos.X) * 0.02, high, l.pos.Z - 30)
-			else Vector3.new(pad.Position.X, if flat > 260 then high else pad.Position.Y + HOVER + 6, pad.Position.Z)
+			else Vector3.new(
+				pad.Position.X,
+				if flat > 260 then high else pad.Position.Y + HOVER + 6,
+				pad.Position.Z
+			)
 		if moveTowards(l, goal, HELI_SPEED, dt) < 1 and flat < 5 then
 			setPhase(l, "land")
 		end

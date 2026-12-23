@@ -2,7 +2,6 @@
 -- CarLockController: L locks and unlocks your car (and opens a car whose key you copied), and E gets a passenger out
 -- again. The driver's keys are VehicleController's.
 
-local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 

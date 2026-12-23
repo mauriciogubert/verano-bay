@@ -23,7 +23,13 @@ local Remotes: { [string]: RemoteDef } = {
 	-- Carjacking uses the car's ProximityPrompt, so it needs no remote.
 	TrafficSnapshot = { dir = "s2c", reliable = false },
 	-- Where this client's own crowd is on foot nearby, "x z vx vz;..." in whole studs, so that cars brake for them too.
-	CrowdOnFoot = { dir = "c2s", reliable = false, args = { { type = "string", maxLen = 700 } }, ratePerSec = 6, burst = 9 },
+	CrowdOnFoot = {
+		dir = "c2s",
+		reliable = false,
+		args = { { type = "string", maxLen = 700 } },
+		ratePerSec = 6,
+		burst = 9,
+	},
 	-- Studio-only: a fake gunshot at the player's position (no handler on live servers).
 	DebugGunshot = { dir = "c2s", reliable = true, args = {}, ratePerSec = 2, burst = 3 },
 	-- Phase 3. Notify(text, kind) shows a toast; kind is "info" | "good" | "bad" | "heat" | "doom" (red).
@@ -115,7 +121,13 @@ local Remotes: { [string]: RemoteDef } = {
 	-- BlastFx(pos, radius, mine): an explosion that is not a grenade; mine: this player set it off.
 	BlastFx = { dir = "s2c", reliable = true },
 	-- Tanks. TankAim(yaw, pitch) in radians from the hull, TankFire(aim point); ShellFx(from, to, seconds).
-	TankAim = { dir = "c2s", reliable = false, args = { { type = "number", min = -10, max = 10 }, { type = "number", min = -2, max = 2 } }, ratePerSec = 12, burst = 18 },
+	TankAim = {
+		dir = "c2s",
+		reliable = false,
+		args = { { type = "number", min = -10, max = 10 }, { type = "number", min = -2, max = 2 } },
+		ratePerSec = 12,
+		burst = 18,
+	},
 	TankFire = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
 	ShellFx = { dir = "s2c", reliable = true },
 	-- Quick-time events. QteStart({ id, seed, stages, windowMul, difficulty, title, subtitle, part }): both sides build
@@ -163,13 +175,31 @@ local Remotes: { [string]: RemoteDef } = {
 	SpawnCar = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 40 } }, ratePerSec = 1, burst = 2 },
 	-- Locks (LockService). KeyScan(lock id): find the owner of a smart-key car. KeyCopy(on): the phone is held up to
 	-- them. KeyUnlock(lock id): open it from here with the copied key. ToggleLock: your own car's doors.
-	KeyScan = { dir = "c2s", reliable = true, args = { { type = "number", integer = true, min = 1, max = 1e9 } }, ratePerSec = 2, burst = 4 },
+	KeyScan = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "number", integer = true, min = 1, max = 1e9 } },
+		ratePerSec = 2,
+		burst = 4,
+	},
 	KeyCopy = { dir = "c2s", reliable = true, args = { { type = "boolean" } }, ratePerSec = 6, burst = 10 },
-	KeyUnlock = { dir = "c2s", reliable = true, args = { { type = "number", integer = true, min = 1, max = 1e9 } }, ratePerSec = 2, burst = 4 },
+	KeyUnlock = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "number", integer = true, min = 1, max = 1e9 } },
+		ratePerSec = 2,
+		burst = 4,
+	},
 	ToggleLock = { dir = "c2s", reliable = true, args = {}, ratePerSec = 2, burst = 4 },
 	-- Garages (ModShopService): in the bay, buy (Logic/CarMods kind and value, or "repair" | "tracker" | "register"), out.
 	ModOpen = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 3 },
-	ModBuy = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 10 }, { type = "string", maxLen = 14 } }, ratePerSec = 4, burst = 8 },
+	ModBuy = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "string", maxLen = 10 }, { type = "string", maxLen = 14 } },
+		ratePerSec = 4,
+		burst = 8,
+	},
 	ModClose = { dir = "c2s", reliable = true, args = {}, ratePerSec = 2, burst = 4 },
 	BuyBagTier = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
 	-- Combat and movement rework. MoveState is one of Walk Sprint Slide Dive Prone Roll Vault Crouch

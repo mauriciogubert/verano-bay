@@ -320,7 +320,14 @@ function HealthService:Tumble(player: Player, velocity: Vector3, spin: number, s
 	local s = stateOf(player)
 	local character = player.Character
 	local humanoid = humanoidOf(player)
-	if character == nil or humanoid == nil or humanoid.Health <= 0 or s.downed or s.respawning or Ragdoll.isLimp(character) then
+	if
+		character == nil
+		or humanoid == nil
+		or humanoid.Health <= 0
+		or s.downed
+		or s.respawning
+		or Ragdoll.isLimp(character)
+	then
 		return
 	end
 	player:SetAttribute("StunnedUntil", Workspace:GetServerTimeNow() + seconds)

@@ -188,9 +188,7 @@ local function press(key: string, pad: boolean)
 		if not e.run.held[as] then
 			feed(e, as, true)
 		end
-	elseif pad and key == "Q" then
-		cancel()
-	elseif MOVES[key] and not uses.A and os.clock() - e.stageAt > MOVE_GRACE then
+	elseif (pad and key == "Q") or (MOVES[key] and not uses.A and os.clock() - e.stageAt > MOVE_GRACE) then
 		cancel()
 	end
 end
@@ -283,7 +281,11 @@ local function buildInput()
 	stick.Parent = context
 	local side = ""
 	stick.StateChanged:Connect(function(value: Vector2)
-		local now = if value.X > STICK then "D" elseif value.X < -STICK then "A" elseif math.abs(value.Y) > STICK then "W" else ""
+		local now = if value.X > STICK
+			then "D"
+			elseif value.X < -STICK then "A"
+			elseif math.abs(value.Y) > STICK then "W"
+			else ""
 		if now ~= side then
 			local before = side
 			side = now

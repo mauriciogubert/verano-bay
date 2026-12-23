@@ -220,6 +220,7 @@ local DRAW_IN = 0.05 -- the draw one-shot eases in from the hold over its first 
 local DRAW_OUT = 0.1 -- and fades into the hold over its last DRAW_OUT seconds
 local THROW_IN = 0.08 -- the throw one-shot fades in this fast (other players start it at the release)
 local MASTER_FADE = 0.18
+local UP = Vector3.yAxis
 local HEAD_YAW, HEAD_PITCH = 78, 62 -- degrees the head can turn
 local HEAD_TAU = 0.05
 local RECENT_SHOT_SECONDS = 0.4
@@ -556,7 +557,16 @@ end
 -- ASSUMPTION: the flip's sign (positive raises the muzzle with the arm forward) is unverified in Studio.
 -- `up` is torso space too. `left`: the right arm is broken, so the gun sits mirrored in the left hand; the weld stays on
 -- the right arm and its C0 bridges the two.
-local function writeGrip(actor: Actor, char: Model, dir: Vector3?, up: Vector3, mix: number, shoulder: Vector3?, flip: number, left: boolean)
+local function writeGrip(
+	actor: Actor,
+	char: Model,
+	dir: Vector3?,
+	up: Vector3,
+	mix: number,
+	shoulder: Vector3?,
+	flip: number,
+	left: boolean
+)
 	local arm = char:FindFirstChild("Right Arm")
 	local found = if arm ~= nil then arm:FindFirstChild("RightGrip") else nil
 	local weld: Weld? = if found ~= nil and found:IsA("Weld") then found :: Weld else nil
@@ -1593,7 +1603,10 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number, d
 	end
 	actor.upperW = Sampler.stepWeight(actor.upperW, upperTarget, dt, upperFade)
 	-- A Prone body that has stood up (the get-up) is upright again.
-	local tiltTarget = if crawling then Injury.CRAWL_TILT elseif state == "Prone" and actor.standUpAt ~= nil then 0 else TILT[state] or 0
+	local tiltTarget = if crawling
+		then Injury.CRAWL_TILT
+		elseif state == "Prone" and actor.standUpAt ~= nil then 0
+		else TILT[state] or 0
 	actor.tilt += (tiltTarget - actor.tilt) * (1 - math.exp(-dt / TILT_TAU))
 	-- The upright clips and the travel lean pitch the whole body forward. The held arms are aimed in world terms,
 	-- so they come up by the same amount: the gun stays where it was however the body leans.
@@ -1848,7 +1861,8 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number, d
 			if isLong and not (hurt ~= nil and hurt.leftArm) and not crawling then
 				-- The free hand on the fore-end.
 				local across = if upperClass == "shotgun" then Stance.SHOTGUN_AIM_LEFT else Stance.RIFLE_AIM_LEFT
-				local reach = CFrame.fromEulerAnglesYXZ(pitch + math.rad(across.lift), yaw + math.rad(across.yaw), 0).LookVector
+				local reach =
+					CFrame.fromEulerAnglesYXZ(pitch + math.rad(across.lift), yaw + math.rad(across.yaw), 0).LookVector
 				local support = Stance.armAlong("left", torso:VectorToObjectSpace(reach))
 				support.pitch = (support.pitch or 0) - Stance.SHOTGUN_PUMP_PULL * pumpW
 				local supportW = barrelW
@@ -1867,13 +1881,17 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number, d
 		local turned = actor.rootYawOff + actor.twist -- the neck turns from the torso, not from the root
 		local offMax = math.clamp(off, turned - HEAD_YAW, turned + HEAD_YAW)
 		actor.lookYawW = Sampler.damp(actor.lookYawW, offMax, dt, HEAD_TAU)
-		local up = math.clamp(if actor.owner == player and not actor.dummy then actor.camPitch else math.deg(inputs.aimPitch), -HEAD_PITCH, HEAD_PITCH)
+		local up = math.clamp(
+			if actor.owner == player and not actor.dummy then actor.camPitch else math.deg(inputs.aimPitch),
+			-HEAD_PITCH,
+			HEAD_PITCH
+		)
 		local look = CFrame.fromEulerAnglesYXZ(math.rad(up), math.rad(inputs.yawDeg + actor.lookYawW), 0).LookVector
 		local d = torso:VectorToObjectSpace(look)
 		if d.Z < 0.2 then
 			-- Level with the ground however an upright body leans; along with the body once it lies down.
 			local worldUp = torso:VectorToObjectSpace(Vector3.yAxis)
-			local crown = Vector3.yAxis:Lerp(worldUp, math.clamp((worldUp.Y - 0.5) / 0.35, 0, 1))
+			local crown = UP:Lerp(worldUp, math.clamp((worldUp.Y - 0.5) / 0.35, 0, 1))
 			pose.neck = mixAngles(pose.neck or REST, Stance.neckAlong(d, crown), upperW)
 		end
 	end
@@ -1921,7 +1939,7 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number, d
 		if gripDir ~= nil and share < 1 then
 			local mixed = gripDir:Lerp(barrelTorso, share)
 			gripDir = if mixed.Magnitude > 1e-3 then mixed.Unit else barrelTorso
-			gripUp = Vector3.yAxis:Lerp(barrelUp, share)
+			gripUp = UP:Lerp(barrelUp, share)
 		else
 			gripDir, gripUp = barrelTorso, barrelUp
 		end

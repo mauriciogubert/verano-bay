@@ -43,8 +43,20 @@ local function open(page: Frame): () -> ()
 				title = invite.name,
 				sub = "wants you in their crew",
 				buttons = {
-					{ text = "Join", color = Kit.GREEN, tap = function() answer(invite, true) end },
-					{ text = "No", color = Kit.LINE, tap = function() answer(invite, false) end },
+					{
+						text = "Join",
+						color = Kit.GREEN,
+						tap = function()
+							answer(invite, true)
+						end,
+					},
+					{
+						text = "No",
+						color = Kit.LINE,
+						tap = function()
+							answer(invite, false)
+						end,
+					},
 				},
 			})
 		end
@@ -53,12 +65,16 @@ local function open(page: Frame): () -> ()
 			Kit.heading(list, "Your crew")
 			for _, p in Players:GetPlayers() do
 				if p:GetAttribute("Crew") == crew then
-					Kit.row(list, { title = p.DisplayName, sub = if tostring(p.UserId) == crew then "Leader" else "Member" })
+					Kit.row(
+						list,
+						{ title = p.DisplayName, sub = if tostring(p.UserId) == crew then "Leader" else "Member" }
+					)
 				end
 			end
 			Kit.button(list, "Leave the crew", Kit.RED, function()
 				Net.fireServer("CrewLeave")
-			end, UDim2.new(1, 0, 0, 40)).LayoutOrder = 500
+			end, UDim2.new(1, 0, 0, 40)).LayoutOrder =
+				500
 		end
 		Kit.heading(list, "Online now")
 		local any = false
@@ -68,12 +84,14 @@ local function open(page: Frame): () -> ()
 				Kit.row(list, {
 					title = p.DisplayName,
 					sub = "Free",
-					buttons = { {
-						text = "Invite",
-						tap = function()
-							Net.fireServer("CrewInvite", p.UserId)
-						end,
-					} },
+					buttons = {
+						{
+							text = "Invite",
+							tap = function()
+								Net.fireServer("CrewInvite", p.UserId)
+							end,
+						},
+					},
 				})
 			end
 		end
@@ -89,7 +107,8 @@ local function open(page: Frame): () -> ()
 					SocialService:PromptGameInvite(player)
 				end
 			end)
-		end, UDim2.new(1, 0, 0, 40)).LayoutOrder = 501
+		end, UDim2.new(1, 0, 0, 40)).LayoutOrder =
+			501
 	end
 	fill()
 	local connections = {

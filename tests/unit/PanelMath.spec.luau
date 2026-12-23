@@ -106,14 +106,24 @@ local function makeTests(): { [string]: () -> () }
 			table.insert(rects, { "close", l.close })
 			for i, a in rects do
 				local r = a[2]
-				assert(r.x >= 4 and r.y >= 4 and r.x + r.w <= l.width - 4 and r.y + r.h <= l.height - 4, `{a[1]} leaves the panel`)
+				assert(
+					r.x >= 4 and r.y >= 4 and r.x + r.w <= l.width - 4 and r.y + r.h <= l.height - 4,
+					`{a[1]} leaves the panel`
+				)
 				for j = i + 1, #rects do
 					assert(not P.overlap(r, rects[j][2]), `{a[1]} overlaps {rects[j][1]}`)
 				end
 			end
 		end,
 		["the inventory is drawn in whole pixels and fits"] = function()
-			for viewport, k in { [Vector2.new(1920, 1080)] = 5, [Vector2.new(1280, 720)] = 3, [Vector2.new(844, 390)] = 2, [Vector2.new(800, 360)] = 2 } do
+			for viewport, k in
+				{
+					[Vector2.new(1920, 1080)] = 5,
+					[Vector2.new(1280, 720)] = 3,
+					[Vector2.new(844, 390)] = 2,
+					[Vector2.new(800, 360)] = 2,
+				}
+			do
 				expect.eq(P.pixel(viewport), k, tostring(viewport))
 				assert(166 * k <= viewport.Y, "too tall")
 			end

@@ -40,7 +40,8 @@ local shapes: { [string]: (parent: Instance) -> () } = {
 			part(
 				parent,
 				Vector3.one * big,
-				CFrame.new(math.cos(a + math.pi / 2) * r, math.sin(a + math.pi / 2) * r * 1.15 + 0.35, 0) * CFrame.Angles(0, 0, math.rad(45)),
+				CFrame.new(math.cos(a + math.pi / 2) * r, math.sin(a + math.pi / 2) * r * 1.15 + 0.35, 0)
+					* CFrame.Angles(0, 0, math.rad(45)),
 				if i == 7 then Color3.fromRGB(90, 200, 255) else SILVER
 			)
 		end
@@ -49,15 +50,35 @@ local shapes: { [string]: (parent: Instance) -> () } = {
 		local color = Color3.fromRGB(150, 226, 255)
 		for i = 0, 3 do
 			part(parent, Vector3.new(1.1, 0.42, 1.1), CFrame.Angles(0, math.rad(i * 22.5), 0), color)
-			part(parent, Vector3.new(0.72, 0.4, 0.72), CFrame.new(0, 0.38, 0) * CFrame.Angles(0, math.rad(i * 22.5), 0), color:Lerp(Color3.new(1, 1, 1), 0.4))
-			part(parent, Vector3.new(0.6, 0.5, 0.6), CFrame.new(0, -0.42, 0) * CFrame.Angles(0, math.rad(i * 22.5), 0), color:Lerp(Color3.new(0, 0.3, 0.6), 0.3))
+			part(
+				parent,
+				Vector3.new(0.72, 0.4, 0.72),
+				CFrame.new(0, 0.38, 0) * CFrame.Angles(0, math.rad(i * 22.5), 0),
+				color:Lerp(Color3.new(1, 1, 1), 0.4)
+			)
+			part(
+				parent,
+				Vector3.new(0.6, 0.5, 0.6),
+				CFrame.new(0, -0.42, 0) * CFrame.Angles(0, math.rad(i * 22.5), 0),
+				color:Lerp(Color3.new(0, 0.3, 0.6), 0.3)
+			)
 		end
 	end,
 	cash = function(parent)
 		for i = 0, 2 do
 			local y = -0.4 + i * 0.36
-			part(parent, Vector3.new(1.7, 0.32, 0.85), CFrame.new(0, y, 0) * CFrame.Angles(0, math.rad(i * 7 - 7), 0), Color3.fromRGB(112, 168, 108))
-			part(parent, Vector3.new(0.4, 0.34, 0.88), CFrame.new(0, y, 0) * CFrame.Angles(0, math.rad(i * 7 - 7), 0), Color3.fromRGB(236, 226, 196))
+			part(
+				parent,
+				Vector3.new(1.7, 0.32, 0.85),
+				CFrame.new(0, y, 0) * CFrame.Angles(0, math.rad(i * 7 - 7), 0),
+				Color3.fromRGB(112, 168, 108)
+			)
+			part(
+				parent,
+				Vector3.new(0.4, 0.34, 0.88),
+				CFrame.new(0, y, 0) * CFrame.Angles(0, math.rad(i * 7 - 7), 0),
+				Color3.fromRGB(236, 226, 196)
+			)
 		end
 	end,
 	watch = function(parent)
@@ -68,7 +89,12 @@ local shapes: { [string]: (parent: Instance) -> () } = {
 		part(parent, Vector3.new(0.14, 0.14, 0.14), CFrame.new(0.56, 0, 0), GOLD)
 		for _, side in { 1, -1 } do
 			for i = 1, 3 do
-				part(parent, Vector3.new(0.52, 0.26, 0.14), CFrame.new(0, side * (0.4 + i * 0.27), -0.04 * i * i), if i % 2 == 0 then SILVER else GOLD)
+				part(
+					parent,
+					Vector3.new(0.52, 0.26, 0.14),
+					CFrame.new(0, side * (0.4 + i * 0.27), -0.04 * i * i),
+					if i % 2 == 0 then SILVER else GOLD
+				)
 			end
 		end
 	end,
@@ -79,7 +105,8 @@ local shapes: { [string]: (parent: Instance) -> () } = {
 				part(
 					parent,
 					Vector3.new(0.17, 0.72, 0.72),
-					CFrame.new(-0.62 + stack * 0.62, -0.6 + i * 0.18, (stack % 2) * 0.35) * CFrame.Angles(0, 0, math.rad(90)),
+					CFrame.new(-0.62 + stack * 0.62, -0.6 + i * 0.18, (stack % 2) * 0.35)
+						* CFrame.Angles(0, 0, math.rad(90)),
 					if i % 2 == 0 then colors[stack + 1] else Color3.fromRGB(240, 236, 224),
 					Enum.PartType.Cylinder
 				)
@@ -103,7 +130,7 @@ local shapes: { [string]: (parent: Instance) -> () } = {
 local function label(parent: Instance, y: number, size: number, color: Color3, font: Enum.Font, content: string)
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
-	l.Position = UDim2.new(0, 0, 0, y)
+	l.Position = UDim2.fromOffset(0, y)
 	l.Size = UDim2.new(1, 0, 0, size + 8)
 	l.Font = font
 	l.TextSize = size

@@ -22,44 +22,124 @@ local HeistLines = {
 
 	objectives = {
 		CornerStore = {
-			{ id = "register", steps = { "register" }, title = "Empty the register", hint = "A gun on the clerk makes it quicker." },
-			{ id = "shelves", steps = { "grab" }, title = "Grab the cash", hint = "Three piles around the shop floor." },
+			{
+				id = "register",
+				steps = { "register" },
+				title = "Empty the register",
+				hint = "A gun on the clerk makes it quicker.",
+			},
+			{
+				id = "shelves",
+				steps = { "grab" },
+				title = "Grab the cash",
+				hint = "Three piles around the shop floor.",
+			},
 		},
 		Jewelry = {
-			{ id = "entry", steps = { "glass", "lockpick" }, title = "Get inside", hint = "Smash the front, or pick the back door and stay quiet." },
+			{
+				id = "entry",
+				steps = { "glass", "lockpick" },
+				title = "Get inside",
+				hint = "Smash the front, or pick the back door and stay quiet.",
+			},
 			{ id = "cases", steps = { "case" }, title = "Clear the cases", hint = "Take what the bag holds." },
 			{ id = "safe", steps = { "safe" }, title = "Crack the safe", hint = "Back room, past the turning lasers." },
 		},
 		Bank = {
 			{ id = "keypad", steps = { "keypad" }, title = "Hack the keypad", hint = "Beside the vault door." },
-			{ id = "drill", steps = { "drill" }, title = "Set the drill", hint = "It goes on the vault door. It is loud." },
-			{ id = "carts", steps = { "cart" }, title = "Load the cash", hint = "Twenty carts in the vault. Take what the bag holds." },
+			{
+				id = "drill",
+				steps = { "drill" },
+				title = "Set the drill",
+				hint = "It goes on the vault door. It is loud.",
+			},
+			{
+				id = "carts",
+				steps = { "cart" },
+				title = "Load the cash",
+				hint = "Twenty carts in the vault. Take what the bag holds.",
+			},
 		},
 		Watches = {
-			{ id = "entry", steps = { "cut", "kick" }, title = "Open a window", hint = "Rappel from the roof. Cut it quietly or kick it in." },
-			{ id = "cabinets", steps = { "watch" }, title = "Empty the cabinets", hint = "Twelve watches along the two walls." },
+			{
+				id = "entry",
+				steps = { "cut", "kick" },
+				title = "Open a window",
+				hint = "Rappel from the roof. Cut it quietly or kick it in.",
+			},
+			{
+				id = "cabinets",
+				steps = { "watch" },
+				title = "Empty the cabinets",
+				hint = "Twelve watches along the two walls.",
+			},
 			{ id = "safe", steps = { "safe" }, title = "Crack the collector's safe", hint = "Far end of the floor." },
 		},
 		Casino = {
-			{ id = "card", steps = { "keycard" }, title = "Lift the keycard", hint = "The manager's office, behind the guard." },
-			{ id = "vault", steps = { "keypad" }, title = "Hack the vault door", hint = "The keypad needs the card first." },
-			{ id = "count", steps = { "cart" }, title = "Empty the count room", hint = "Mind the lasers between the tables." },
-			{ id = "cage", steps = { "cage" }, title = "Clear the cashier's cage", hint = "Five trays of chips. It trips the alarm." },
+			{
+				id = "card",
+				steps = { "keycard" },
+				title = "Lift the keycard",
+				hint = "The manager's office, behind the guard.",
+			},
+			{
+				id = "vault",
+				steps = { "keypad" },
+				title = "Hack the vault door",
+				hint = "The keypad needs the card first.",
+			},
+			{
+				id = "count",
+				steps = { "cart" },
+				title = "Empty the count room",
+				hint = "Mind the lasers between the tables.",
+			},
+			{
+				id = "cage",
+				steps = { "cage" },
+				title = "Clear the cashier's cage",
+				hint = "Five trays of chips. It trips the alarm.",
+			},
 		},
 		Airport = {
-			{ id = "entry", steps = { "fence", "barrier" }, title = "Get on the field", hint = "Cut the west fence, or lift the gate and be seen." },
+			{
+				id = "entry",
+				steps = { "fence", "barrier" },
+				title = "Get on the field",
+				hint = "Cut the west fence, or lift the gate and be seen.",
+			},
 			{ id = "manifest", steps = { "manifest" }, title = "Pull the manifest", hint = "The hangar office." },
 			{ id = "hold", steps = { "crate" }, title = "Unload the gold", hint = "Six crates in the plane's hold." },
 		},
 		Exotic = {
-			{ id = "entry", steps = { "glass", "lockpick" }, title = "Get into the showroom", hint = "Smash the glass, or pick the side door." },
-			{ id = "keys", steps = { "keys" }, title = "Open the key cabinet", hint = "The office at the back. It lifts the shutter." },
+			{
+				id = "entry",
+				steps = { "glass", "lockpick" },
+				title = "Get into the showroom",
+				hint = "Smash the glass, or pick the side door.",
+			},
+			{
+				id = "keys",
+				steps = { "keys" },
+				title = "Open the key cabinet",
+				hint = "The office at the back. It lifts the shutter.",
+			},
 			{ id = "car", steps = { "car" }, title = "Take the Corso Vento", hint = "Centre of the showroom." },
 		},
 		Train = {
-			{ id = "hatch", steps = { "hatchA", "hatchB" }, title = "Cut into the vault car", hint = "Board from a ramp bike. Either hatch will do." },
+			{
+				id = "hatch",
+				steps = { "hatchA", "hatchB" },
+				title = "Cut into the vault car",
+				hint = "Board from a ramp bike. Either hatch will do.",
+			},
 			{ id = "bullion", steps = { "bullion" }, title = "Grab the bullion", hint = "Six stacks inside." },
-			{ id = "flare", steps = { "flare" }, title = "Signal the helicopter", hint = "The flare box on the flat car." },
+			{
+				id = "flare",
+				steps = { "flare" },
+				title = "Signal the helicopter",
+				hint = "The flare box on the flat car.",
+			},
 		},
 	} :: { [string]: { Objective } },
 
@@ -74,7 +154,10 @@ local HeistLines = {
 			busted = { "Over a corner shop. I will tell nobody.", "They got you by the crisps, didn't they." },
 		},
 		Jewelry = {
-			approach = { "Marisol shuts her eyes for eight minutes. Use them.", "Front is glass, back is a lock. Your pick." },
+			approach = {
+				"Marisol shuts her eyes for eight minutes. Use them.",
+				"Front is glass, back is a lock. Your pick.",
+			},
 			first = { "You're in. Mind the light show in the back.", "Good. Cases first, safe if you feel lucky." },
 			alarm = { "Every phone on the street just rang.", "Alarm. Take the good ones and leave the rest." },
 			last = { "One left. It is always the shiny one.", "Last piece. Walk, do not run. Actually, run." },
@@ -83,16 +166,25 @@ local HeistLines = {
 			busted = { "Diamonds are for ever. So is this sentence.", "They want the stones back. Funny, that." },
 		},
 		Bank = {
-			approach = { "Quiet lobby, loud vault. Start with the keypad.", "Guards change at the hour. We are not waiting." },
+			approach = {
+				"Quiet lobby, loud vault. Start with the keypad.",
+				"Guards change at the hour. We are not waiting.",
+			},
 			first = { "First lock's done. It gets noisier.", "Good hands. Now the heavy part." },
-			alarm = { "That's the silent alarm. It is not very silent.", "They know. The drill does not care, so neither do you." },
+			alarm = {
+				"That's the silent alarm. It is not very silent.",
+				"They know. The drill does not care, so neither do you.",
+			},
 			last = { "One cart left. Greedy, but I respect it.", "Last cart. My back hurts just listening." },
 			police = { "They are at the doors. Pick a side exit.", "Units outside. Vault's a bad place to be." },
 			escaped = { "You robbed a bank. Go somewhere boring.", "Clear. Bank it. Not at that bank." },
 			busted = { "So close I had picked a boat.", "Say nothing. You are good at the other thing." },
 		},
 		Watches = {
-			approach = { "Forty floors up. Do not look at the street.", "Rope first, window second. That order matters." },
+			approach = {
+				"Forty floors up. Do not look at the street.",
+				"Rope first, window second. That order matters.",
+			},
 			first = { "You're inside. Shoes off, figuratively.", "Nice entry. The cabinets are on both walls." },
 			alarm = { "Tower security is awake. All of it.", "Time's up on quiet. Speed will have to do." },
 			last = { "One more. He won't miss it. He will, though.", "Last cabinet. Then find a way down." },
@@ -110,7 +202,10 @@ local HeistLines = {
 			busted = { "Bad beat.", "The house got its money back. And you." },
 		},
 		Airport = {
-			approach = { "Night freight. Two fences, five guards, one plane.", "Cut or crash the gate. The gate is faster." },
+			approach = {
+				"Night freight. Two fences, five guards, one plane.",
+				"Cut or crash the gate. The gate is faster.",
+			},
 			first = { "You are on the field. Find the paperwork.", "Good. Keep off the runway lights." },
 			alarm = { "Tower called it in. Clock's running.", "They stopped the traffic for you. Flattering." },
 			last = { "One crate left. Lift with your knees.", "Last crate. The plane will fly lighter." },
@@ -149,10 +244,20 @@ local HeistLines = {
 					{ title = "Harbour Light", sub = "Yellow diamond collar" },
 				},
 			},
-			safe = { shape = "gem", every = true, list = { { title = "The Verano Star", sub = "Uncut, uninsured, unbelievable" } } },
+			safe = {
+				shape = "gem",
+				every = true,
+				list = { { title = "The Verano Star", sub = "Uncut, uninsured, unbelievable" } },
+			},
 		},
 		Bank = {
-			cart = { shape = "cash", list = { { title = "Vault Cash", sub = "Banded, unmarked, still warm" }, { title = "Payroll", sub = "Somebody's Friday" } } },
+			cart = {
+				shape = "cash",
+				list = {
+					{ title = "Vault Cash", sub = "Banded, unmarked, still warm" },
+					{ title = "Payroll", sub = "Somebody's Friday" },
+				},
+			},
 		},
 		Watches = {
 			watch = {
@@ -163,20 +268,40 @@ local HeistLines = {
 					{ title = "Aldmoor Diver", sub = "Good to 300 metres" },
 				},
 			},
-			safe = { shape = "watch", every = true, list = { { title = "Halcyon Prototype", sub = "Only one was ever made" } } },
+			safe = {
+				shape = "watch",
+				every = true,
+				list = { { title = "Halcyon Prototype", sub = "Only one was ever made" } },
+			},
 		},
 		Casino = {
 			cage = { shape = "chips", list = { { title = "House Chips", sub = "Golden Tern, high table" } } },
 			cart = { shape = "cash", list = { { title = "Count Room Cash", sub = "Tonight's losses. Theirs" } } },
 		},
 		Airport = {
-			crate = { shape = "bar", list = { { title = "Pelican Gold", sub = "Twelve kilos, no paperwork" }, { title = "Transit Bullion", sub = "Declared as machine parts" } } },
+			crate = {
+				shape = "bar",
+				list = {
+					{ title = "Pelican Gold", sub = "Twelve kilos, no paperwork" },
+					{ title = "Transit Bullion", sub = "Declared as machine parts" },
+				},
+			},
 		},
 		Exotic = {
-			keys = { shape = "key", every = true, list = { { title = "Vento Key", sub = "Weighs more than it should" } } },
+			keys = {
+				shape = "key",
+				every = true,
+				list = { { title = "Vento Key", sub = "Weighs more than it should" } },
+			},
 		},
 		Train = {
-			bullion = { shape = "bar", list = { { title = "South Shore Bullion", sub = "Stamped, numbered, gone" }, { title = "Reserve Bar", sub = "Not in reserve any more" } } },
+			bullion = {
+				shape = "bar",
+				list = {
+					{ title = "South Shore Bullion", sub = "Stamped, numbered, gone" },
+					{ title = "Reserve Bar", sub = "Not in reserve any more" },
+				},
+			},
 		},
 	} :: { [string]: { [string]: Showcase } },
 }

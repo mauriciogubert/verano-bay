@@ -113,11 +113,16 @@ local function inCar(player: Player): boolean
 	return humanoid ~= nil and humanoid.SeatPart ~= nil
 end
 
-local function gather(pos: Vector3, radius: number, sight: boolean, about: Player): { Candidate }
+local function gather(pos: Vector3, radius: number, sight: boolean, _about: Player): { Candidate }
 	local list: { Candidate } = {}
 	for _, source in sources do
 		for _, c in source(pos, radius) do
-			if c.model:GetAttribute("Calling") or CollectionService:HasTag(c.model, "Witness") or not c.ok() or Limbs.armsLeft(tostring(c.model:GetAttribute("Broken") or "")) == 0 then
+			if
+				c.model:GetAttribute("Calling")
+				or CollectionService:HasTag(c.model, "Witness")
+				or not c.ok()
+				or Limbs.armsLeft(tostring(c.model:GetAttribute("Broken") or "")) == 0
+			then
 				continue
 			end
 			if not sight or PlayerPositions.hasSight(c.pos, pos) then

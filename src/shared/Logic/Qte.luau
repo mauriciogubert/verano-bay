@@ -74,7 +74,15 @@ local function count(spec: any, rng: Random, least: number): number
 end
 
 -- Marks a sweeping marker has to be stopped on. centre is a range of track positions, sweep of crossing times.
-local function sweeps(kind: string, n: number, rng: Random, good: number, perfect: number, centre: { number }, sweep: { number }): Stage
+local function sweeps(
+	kind: string,
+	n: number,
+	rng: Random,
+	good: number,
+	perfect: number,
+	centre: { number },
+	sweep: { number }
+): Stage
 	local marks = {}
 	local limit, min = 0, 0
 	for i = 1, n do
@@ -119,7 +127,8 @@ function builders.rings(spec, rng, good, perfect, level)
 			end
 		end
 		lastX, lastY = x, y
-		rings[i] = { key = RING_KEYS[rng:NextInteger(1, #RING_KEYS)], x = x, y = y, due = due, show = due - Qte.RING_APPROACH }
+		rings[i] =
+			{ key = RING_KEYS[rng:NextInteger(1, #RING_KEYS)], x = x, y = y, due = due, show = due - Qte.RING_APPROACH }
 	end
 	return {
 		kind = "rings",
@@ -180,7 +189,15 @@ function builders.wires(spec, rng, _good, _perfect, level)
 	end
 	rng:Shuffle(order)
 	local flash = 0.42 - 0.03 * (level - 1)
-	return { kind = "wires", order = order, flash = flash, show = flash * n, limit = flash * n + 2 + n * 0.9, min = flash * n, marks = 1 }
+	return {
+		kind = "wires",
+		order = order,
+		flash = flash,
+		show = flash * n,
+		limit = flash * n + 2 + n * 0.9,
+		min = flash * n,
+		marks = 1,
+	}
 end
 
 function builders.heat(spec, rng, good, _perfect, level)
@@ -222,7 +239,12 @@ function builders.steady(spec, rng, good, _perfect, level)
 	}
 end
 
-function Qte.build(kindOrStages: string | { Config.StageSpec }, seed: number, windowMul: number?, difficulty: number?): Plan
+function Qte.build(
+	kindOrStages: string | { Config.StageSpec },
+	seed: number,
+	windowMul: number?,
+	difficulty: number?
+): Plan
 	local specs = if type(kindOrStages) == "string" then Config.kinds[kindOrStages] else kindOrStages
 	assert(specs, `no quick-time event for {tostring(kindOrStages)}`)
 	local rng = Random.new(seed)
@@ -254,7 +276,13 @@ function Qte.build(kindOrStages: string | { Config.StageSpec }, seed: number, wi
 		min += stage.min + gap
 		marks += stage.marks
 	end
-	return { stages = stages, lives = if marks >= 4 or #stages >= 2 then 2 else 1, limit = limit, min = min, marks = marks }
+	return {
+		stages = stages,
+		lives = if marks >= 4 or #stages >= 2 then 2 else 1,
+		limit = limit,
+		min = min,
+		marks = marks,
+	}
 end
 
 -- Playing ----------------------------------------------------------------------------------------
@@ -436,7 +464,11 @@ local mashKind: Kind = {
 }
 
 -- Keys in an order: the combo row and the wires.
-local function sequence(keysOf: (stage: Stage) -> { any }, opensAfter: (stage: Stage) -> number, allowed: (key: string) -> boolean): Kind
+local function sequence(
+	keysOf: (stage: Stage) -> { any },
+	opensAfter: (stage: Stage) -> number,
+	allowed: (key: string) -> boolean
+): Kind
 	return {
 		open = function(_stage, _at)
 			return { i = 1, lock = 0, clean = true }
@@ -455,7 +487,12 @@ local function sequence(keysOf: (stage: Stage) -> { any }, opensAfter: (stage: S
 			end
 			s.i += 1
 			if s.i > #keys then
-				hit(run, t, #keys, s.clean and t - run.at <= opensAfter(stage) + (stage.limit - opensAfter(stage)) * 0.7)
+				hit(
+					run,
+					t,
+					#keys,
+					s.clean and t - run.at <= opensAfter(stage) + (stage.limit - opensAfter(stage)) * 0.7
+				)
 				endStage(run, t)
 			end
 		end,
@@ -682,7 +719,12 @@ end
 function Qte.encode(inputs: { Input }): string
 	local out = {}
 	for i, input in inputs do
-		out[i] = string.format("%d%s%s", math.round(input.t * 1000), if tonumber(input.key) then `#{input.key}` else input.key, if input.down then "+" else "-")
+		out[i] = string.format(
+			"%d%s%s",
+			math.round(input.t * 1000),
+			if tonumber(input.key) then `#{input.key}` else input.key,
+			if input.down then "+" else "-"
+		)
 	end
 	return table.concat(out, " ")
 end

@@ -106,7 +106,13 @@ function Limbs.split(source: string, damage: number, roll: number): { [string]: 
 	if source == "fall" then
 		return { RightLeg = damage * 0.9, LeftLeg = damage * 0.9, Chest = math.max(0, (damage - 45) * 1.82) }
 	elseif source == "car" or source == "crash" then
-		return { Chest = damage, RightLeg = damage * 0.7, LeftLeg = damage * 0.6, RightArm = damage * 0.3, LeftArm = damage * 0.2 }
+		return {
+			Chest = damage,
+			RightLeg = damage * 0.7,
+			LeftLeg = damage * 0.6,
+			RightArm = damage * 0.3,
+			LeftArm = damage * 0.2,
+		}
 	elseif source == "blast" or source == "grenade" then
 		return {
 			Head = damage * 0.3,

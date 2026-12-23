@@ -7,7 +7,16 @@ local Workspace = game:GetService("Workspace")
 
 local Kit = require(script.Parent.Kit)
 
-export type Job = { id: string, name: string, kind: string, at: Vector3, state: string, open: boolean, status: string, away: number }
+export type Job = {
+	id: string,
+	name: string,
+	kind: string,
+	at: Vector3,
+	state: string,
+	open: boolean,
+	status: string,
+	away: number,
+}
 
 local Jobs = {}
 

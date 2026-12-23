@@ -12,7 +12,12 @@ local WIDTH = 0.95 -- studs, at a wheel radius of 1.2
 
 -- mods: other rims from a garage.
 function Wheels.make(spec: Vehicles.VehicleSpec, mods: CarMods.Mods?): BasePart
-	local kind = if spec.bike then "WheelBike" elseif mods and mods.wheels ~= "Stock" then mods.wheels elseif spec.wheel then spec.wheel elseif spec.size.Y > 6 then "WheelTruck" else "WheelSport"
+	local kind = if spec.bike
+		then "WheelBike"
+		elseif mods and mods.wheels ~= "Stock" then mods.wheels
+		elseif spec.wheel then spec.wheel
+		elseif spec.size.Y > 6 then "WheelTruck"
+		else "WheelSport"
 	local assets = ReplicatedStorage:FindFirstChild("Assets")
 	local folder = assets and assets:FindFirstChild("Wheels")
 	local template = folder and folder:FindFirstChild(kind)

@@ -612,7 +612,12 @@ end
 
 -- Input ------------------------------------------------------------------------------------------------------------
 
-local function newAction(context: InputContext, name: string, kind: Enum.InputActionType, keys: { Enum.KeyCode }): InputAction
+local function newAction(
+	context: InputContext,
+	name: string,
+	kind: Enum.InputActionType,
+	keys: { Enum.KeyCode }
+): InputAction
 	local action = Instance.new("InputAction")
 	action.Name = name
 	action.Type = kind
@@ -637,11 +642,13 @@ end
 
 local function buildInput()
 	local keys = newContext("InventoryOpen", 400, false, true)
-	newAction(keys, "Open", Enum.InputActionType.Bool, { Enum.KeyCode.I, Enum.KeyCode.ButtonSelect }).Pressed:Connect(function()
-		if not isOpen then
-			InventoryController:Open()
+	newAction(keys, "Open", Enum.InputActionType.Bool, { Enum.KeyCode.I, Enum.KeyCode.ButtonSelect }).Pressed:Connect(
+		function()
+			if not isOpen then
+				InventoryController:Open()
+			end
 		end
-	end)
+	)
 
 	openContext = newContext("Inventory", 2100, true, false)
 	local function on(name: string, keyCodes: { Enum.KeyCode }, run: () -> ())
@@ -752,9 +759,9 @@ local function buildGui()
 	button.BackgroundTransparency = 0.25
 	button.ResampleMode = Enum.ResamplerMode.Pixelated
 	Art.set(button, Art.items.bag1)
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.5, 0)
-	corner.Parent = button
+	local round = Instance.new("UICorner")
+	round.CornerRadius = UDim.new(0.5, 0)
+	round.Parent = button
 	button.Parent = touchGui
 	button.Activated:Connect(function()
 		InventoryController:Toggle()

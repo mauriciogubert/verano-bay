@@ -5,7 +5,17 @@ local Mannequin = {}
 
 export type Doll = { view: ViewportFrame, world: WorldModel, model: Model?, root: BasePart?, neck: Motor6D? }
 
-local DROP = { "LuaSourceContainer", "Sound", "AudioEmitter", "LayerCollector", "ParticleEmitter", "Highlight", "ProximityPrompt", "Light", "ForceField" }
+local DROP = {
+	"LuaSourceContainer",
+	"Sound",
+	"AudioEmitter",
+	"LayerCollector",
+	"ParticleEmitter",
+	"Highlight",
+	"ProximityPrompt",
+	"Light",
+	"ForceField",
+}
 local FOV = 28
 
 function Mannequin.new(parent: Instance): Doll

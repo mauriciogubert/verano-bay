@@ -66,9 +66,25 @@ local function track(model: Model): Driver?
 		end
 	end
 	return {
-		model = model, root = root, seat = model:FindFirstChild("DriverSeat") :: Seat?, spec = spec, rig = nil, joints = {},
-		npc = false, seed = if type(traffic) == "number" then traffic else 0, angle = 0, sway = 0, rest = 0, straight = 0,
-		look = 0, blend = 1, start = {}, wheel = nil, dist = 0, owed = 0, riders = riders,
+		model = model,
+		root = root,
+		seat = model:FindFirstChild("DriverSeat") :: Seat?,
+		spec = spec,
+		rig = nil,
+		joints = {},
+		npc = false,
+		seed = if type(traffic) == "number" then traffic else 0,
+		angle = 0,
+		sway = 0,
+		rest = 0,
+		straight = 0,
+		look = 0,
+		blend = 1,
+		start = {},
+		wheel = nil,
+		dist = 0,
+		owed = 0,
+		riders = riders,
 	}
 end
 
@@ -201,7 +217,11 @@ local function step(dt: number)
 	local eye = camera.CFrame.Position
 	local now = os.clock()
 	for _, d in drivers do
-		if d.model.Parent ~= vehicles or d.model.PrimaryPart ~= d.root or (d.root.Position - eye).Magnitude > RANGE + 20 then
+		if
+			d.model.Parent ~= vehicles
+			or d.model.PrimaryPart ~= d.root
+			or (d.root.Position - eye).Magnitude > RANGE + 20
+		then
 			untrack(d)
 		end
 	end

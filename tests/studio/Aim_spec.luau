@@ -134,7 +134,7 @@ return function(Shared: Instance): { [string]: () -> () }
 			end
 			expect.truthy(b < 0.01, "closed after two seconds")
 		end,
-		["every weapon has a recoil"]  = function()
+		["every weapon has a recoil"] = function()
 			for _, def in Config.list do
 				expect.truthy(type(def.recoilDeg) == "number" and def.recoilDeg > 0, def.id)
 			end

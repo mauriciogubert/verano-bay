@@ -273,7 +273,11 @@ local function heal(player: Player, amount: number, seconds: number)
 	task.spawn(function()
 		for _ = 1, steps do
 			task.wait(HEAL_STEP)
-			if s.healing ~= token or player.Character ~= character or not HealthService:Heal(player, amount / steps) then
+			if
+				s.healing ~= token
+				or player.Character ~= character
+				or not HealthService:Heal(player, amount / steps)
+			then
 				return
 			end
 		end

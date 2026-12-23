@@ -96,7 +96,9 @@ function Route.locate(route: Route, pos: Vector3, last: number?, reach: number?)
 	for i = from, to do
 		local a, b = points[i], points[i + 1]
 		local d = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
-		local t = if d.Magnitude > 0.01 then math.clamp((pos.X - a.X) * d.X + (pos.Z - a.Z) * d.Z, 0, d.Magnitude ^ 2) / d.Magnitude ^ 2 else 0
+		local t = if d.Magnitude > 0.01
+			then math.clamp((pos.X - a.X) * d.X + (pos.Z - a.Z) * d.Z, 0, d.Magnitude ^ 2) / d.Magnitude ^ 2
+			else 0
 		local p = a:Lerp(b, t)
 		local away = Vector3.new(pos.X - p.X, 0, pos.Z - p.Z).Magnitude
 		if away < best - 0.01 then

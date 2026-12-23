@@ -120,7 +120,7 @@ local function occupied(model: Model): boolean
 	return false
 end
 
-local function touched(slot: Slot, model: Model): boolean
+local function touched(_slot: Slot, model: Model): boolean
 	return model.Parent == nil
 		or model.PrimaryPart == nil
 		or model:GetAttribute("Wreck") == true
@@ -169,7 +169,7 @@ end
 local function pass()
 	local viewers = PlayerPositions.all()
 	-- Back to copies.
-	for model, slot in real do
+	for _, slot in real do
 		if PlayerPositions.nearestDistance(slot.cf.Position, viewers) > FAR then
 			putBack(slot)
 		end
@@ -191,7 +191,10 @@ local function pass()
 				for j = -1, 1 do
 					for _, slot in grid[key(ahead.X + i * CELL, ahead.Z + j * CELL)] or {} do
 						if slot.real == nil and slot.goneAt == nil then
-							local d = math.min((slot.cf.Position - ahead).Magnitude, (slot.cf.Position - v.position).Magnitude)
+							local d = math.min(
+								(slot.cf.Position - ahead).Magnitude,
+								(slot.cf.Position - v.position).Magnitude
+							)
 							if d < bestD then
 								best, bestD = slot, d
 							end
@@ -213,7 +216,10 @@ local function refill()
 	local now = os.clock()
 	local viewers = PlayerPositions.all()
 	for slot in gone do
-		if now - (slot.goneAt :: number) > BACK_SECONDS and PlayerPositions.nearestDistance(slot.cf.Position, viewers) > BACK_FAR then
+		if
+			now - (slot.goneAt :: number) > BACK_SECONDS
+			and PlayerPositions.nearestDistance(slot.cf.Position, viewers) > BACK_FAR
+		then
 			gone[slot] = nil
 			slot.goneAt = nil
 			slot.copy.Parent = slot.home

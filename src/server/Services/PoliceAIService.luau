@@ -497,7 +497,9 @@ local function seatCFrame(unit: Unit, seatIndex: number): CFrame?
 	end
 	local rel = root.CFrame:ToObjectSpace(seat.CFrame)
 	local row = math.floor((seatIndex - 1) / 2)
-	return root.CFrame * CFrame.new(if seatIndex % 2 == 0 then -rel.X else rel.X, rel.Y, rel.Z + row * 3.6) * rel.Rotation
+	return root.CFrame
+		* CFrame.new(if seatIndex % 2 == 0 then -rel.X else rel.X, rel.Y, rel.Z + row * 3.6)
+		* rel.Rotation
 end
 
 local function enterPrompt(model: Model): ProximityPrompt?
@@ -732,7 +734,12 @@ local function fromStation(s: Suspect, tag: string): (CFrame?, boolean)
 		if left > JOIN_MAX then
 			break
 		end
-		if left > JOIN_MIN and flat(e.a - s.pos).Magnitude > Police.spawnMin * 0.8 and not taken(e.a, 24) and not PlayerPositions.canAnyoneSee(e.a, JOIN_MAX) then
+		if
+			left > JOIN_MIN
+			and flat(e.a - s.pos).Magnitude > Police.spawnMin * 0.8
+			and not taken(e.a, 24)
+			and not PlayerPositions.canAnyoneSee(e.a, JOIN_MAX)
+		then
 			return CFrame.lookAt(e.a, e.a + flat(e.dir)), false
 		end
 	end
@@ -1255,7 +1262,10 @@ local function driveBy(unit: Unit, s: Suspect, player: Player, now: number)
 	NpcShot.show(from, s.pos, hit)
 	if hit and s.car then
 		local grip = s.car:GetAttribute("TireGrip")
-		s.car:SetAttribute("TireGrip", math.max(Police.tireFloor, (if type(grip) == "number" then grip else 1) - Police.tireHit))
+		s.car:SetAttribute(
+			"TireGrip",
+			math.max(Police.tireFloor, (if type(grip) == "number" then grip else 1) - Police.tireHit)
+		)
 		VehicleService:Damage(s.car, 14, "police fire")
 	elseif hit then
 		damagePlayer(player, Police.footDamage, "police")
@@ -1372,7 +1382,11 @@ local function brain(now: number)
 		elseif now - unit.markAt > 16 then
 			unit.markAt = now
 			local s = suspectOf(t)
-			if s and flat(s.pos - root.Position).Magnitude > Police.directRadius and not PlayerPositions.canAnyoneSee(root.Position, 400) then
+			if
+				s
+				and flat(s.pos - root.Position).Magnitude > Police.directRadius
+				and not PlayerPositions.canAnyoneSee(root.Position, 400)
+			then
 				local cf = spawnPoint(s)
 				if cf then
 					unit.model:PivotTo(cf + Vector3.new(0, 3, 0))
@@ -1434,7 +1448,11 @@ local function brain(now: number)
 				continue
 			end
 			if unit.kind == "tank" then
-				if now - unit.lastShot > Police.tankEvery and (s.pos - root.Position).Magnitude < TANK_RANGE and PlayerPositions.hasSight(root.Position + Vector3.new(0, 4, 0), s.pos) then
+				if
+					now - unit.lastShot > Police.tankEvery
+					and (s.pos - root.Position).Magnitude < TANK_RANGE
+					and PlayerPositions.hasSight(root.Position + Vector3.new(0, 4, 0), s.pos)
+				then
 					unit.lastShot = now
 					service("TankService"):AimAt(unit.model, s.pos, s.vel)
 				end
@@ -1442,7 +1460,13 @@ local function brain(now: number)
 				driveBy(unit, s, player, now)
 			end
 			-- Everyone aboard gets out at once; nobody is ever sent to replace a downed officer.
-			if s.car == nil and unit.kind ~= "roadblock" and unit.crewState == "ready" and #unit.crew.out == 0 and unit.kind ~= "tank" then
+			if
+				s.car == nil
+				and unit.kind ~= "roadblock"
+				and unit.crewState == "ready"
+				and #unit.crew.out == 0
+				and unit.kind ~= "tank"
+			then
 				local speed = root.AssemblyLinearVelocity.Magnitude
 				unit.slowSince = if speed < 7 then unit.slowSince or now else nil
 				local away = flat(root.Position - s.pos).Magnitude
@@ -1544,8 +1568,18 @@ end
 
 -- Debug and tests: unit counts by kind, props and helicopters.
 function PoliceAIService:GetStats(): { [string]: number }
-	local stats: { [string]: number } =
-		{ car = 0, swat = 0, humvee = 0, tank = 0, roadblock = 0, leaving = 0, officers = 0, props = #props, helis = 0, spikes = 0 }
+	local stats: { [string]: number } = {
+		car = 0,
+		swat = 0,
+		humvee = 0,
+		tank = 0,
+		roadblock = 0,
+		leaving = 0,
+		officers = 0,
+		props = #props,
+		helis = 0,
+		spikes = 0,
+	}
 	for _, unit in units do
 		if unit.leaving then
 			stats.leaving += 1
@@ -1701,7 +1735,10 @@ function PoliceAIService:Start()
 		if fight >= 0.2 then
 			fight = 0
 			for _, member in roster do
-				local player = if member.state == "orphan" then member.target elseif member.state == "out" and member.unit then member.unit.target else nil
+				local player = if member.state == "orphan"
+					then member.target
+					elseif member.state == "out" and member.unit then member.unit.target
+					else nil
 				local s = suspectOf(player)
 				if s and s.heat > 0 then
 					engage(member, s, player :: Player, now)

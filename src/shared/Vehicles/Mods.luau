@@ -3,7 +3,6 @@
 -- VehicleFxController reads the same attribute.) The server does it for everybody; a garage's preview does it on one
 -- screen with its own holder name.
 
-local Config = require("../Config/CarMods")
 local CarMods = require("../Logic/CarMods")
 local Graybox = require("./Graybox")
 local Vehicles = require("../Config/Vehicles")
@@ -19,7 +18,14 @@ local function stock(part: BasePart)
 	end
 end
 
-local function piece(holder: Model, root: BasePart, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?): Part
+local function piece(
+	holder: Model,
+	root: BasePart,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material?
+): Part
 	local part = Instance.new("Part")
 	part.Size = size
 	part.Color = color
@@ -42,7 +48,14 @@ local function neon(holder: Model, root: BasePart, spec: Vehicles.VehicleSpec, g
 		piece(holder, root, Vector3.new(0.14, 0.14, l), CFrame.new(side * w / 2, y, 0), color, Enum.Material.Neon)
 	end
 	for _, side in { -1, 1 } do
-		piece(holder, root, Vector3.new(w * 0.7, 0.14, 0.14), CFrame.new(0, y, side * (spec.size.Z / 2 - 1.3)), color, Enum.Material.Neon)
+		piece(
+			holder,
+			root,
+			Vector3.new(w * 0.7, 0.14, 0.14),
+			CFrame.new(0, y, side * (spec.size.Z / 2 - 1.3)),
+			color,
+			Enum.Material.Neon
+		)
 	end
 	local middle = piece(holder, root, Vector3.new(w * 0.6, 0.05, l), CFrame.new(0, y, 0), color)
 	middle.Transparency = 1
@@ -60,7 +73,15 @@ local function neon(holder: Model, root: BasePart, spec: Vehicles.VehicleSpec, g
 	spill.Parent = middle
 end
 
-local function spoiler(holder: Model, root: BasePart, skin: Model, spec: Vehicles.VehicleSpec, ground: number, kind: string, paint: Color3)
+local function spoiler(
+	holder: Model,
+	root: BasePart,
+	skin: Model,
+	spec: Vehicles.VehicleSpec,
+	ground: number,
+	kind: string,
+	paint: Color3
+)
 	local deckY, deckZ = skin:GetAttribute("DeckY"), skin:GetAttribute("DeckZ")
 	if type(deckY) ~= "number" or type(deckZ) ~= "number" then
 		deckY, deckZ = spec.size.Y * 0.62, spec.size.Z / 2 - 0.9
@@ -68,22 +89,58 @@ local function spoiler(holder: Model, root: BasePart, skin: Model, spec: Vehicle
 	local w = spec.size.X
 	local at = CFrame.new(0, ground + (deckY :: number), deckZ :: number)
 	if kind == "Lip" then
-		piece(holder, root, Vector3.new(w * 0.76, 0.12, 0.6), at * CFrame.new(0, 0.12, 0.1) * CFrame.Angles(math.rad(14), 0, 0), paint)
+		piece(
+			holder,
+			root,
+			Vector3.new(w * 0.76, 0.12, 0.6),
+			at * CFrame.new(0, 0.12, 0.1) * CFrame.Angles(math.rad(14), 0, 0),
+			paint
+		)
 	elseif kind == "Duck" then
-		piece(holder, root, Vector3.new(w * 0.78, 0.16, 1), at * CFrame.new(0, 0.22, 0.12) * CFrame.Angles(math.rad(27), 0, 0), paint)
+		piece(
+			holder,
+			root,
+			Vector3.new(w * 0.78, 0.16, 1),
+			at * CFrame.new(0, 0.22, 0.12) * CFrame.Angles(math.rad(27), 0, 0),
+			paint
+		)
 		piece(holder, root, Vector3.new(w * 0.78, 0.36, 0.16), at * CFrame.new(0, 0.2, 0.52), CARBON)
 	elseif kind == "Street" then
 		for _, side in { -1, 1 } do
 			piece(holder, root, Vector3.new(0.18, 0.72, 0.55), at * CFrame.new(side * w * 0.27, 0.34, 0.05), paint)
 		end
-		piece(holder, root, Vector3.new(w * 0.8, 0.14, 0.95), at * CFrame.new(0, 0.74, 0.18) * CFrame.Angles(math.rad(7), 0, 0), paint)
+		piece(
+			holder,
+			root,
+			Vector3.new(w * 0.8, 0.14, 0.95),
+			at * CFrame.new(0, 0.74, 0.18) * CFrame.Angles(math.rad(7), 0, 0),
+			paint
+		)
 	elseif kind == "GT" then
 		for _, side in { -1, 1 } do
-			piece(holder, root, Vector3.new(0.12, 1.45, 0.4), at * CFrame.new(side * w * 0.2, 0.68, 0.05) * CFrame.Angles(math.rad(-9), 0, 0), CARBON)
+			piece(
+				holder,
+				root,
+				Vector3.new(0.12, 1.45, 0.4),
+				at * CFrame.new(side * w * 0.2, 0.68, 0.05) * CFrame.Angles(math.rad(-9), 0, 0),
+				CARBON
+			)
 			piece(holder, root, Vector3.new(0.12, 0.62, 1.25), at * CFrame.new(side * w * 0.46, 1.36, 0.25), CARBON)
 		end
-		piece(holder, root, Vector3.new(w * 0.92, 0.14, 1.05), at * CFrame.new(0, 1.42, 0.22) * CFrame.Angles(math.rad(9), 0, 0), CARBON)
-		piece(holder, root, Vector3.new(w * 0.92, 0.1, 0.34), at * CFrame.new(0, 1.68, 0.74) * CFrame.Angles(math.rad(24), 0, 0), paint)
+		piece(
+			holder,
+			root,
+			Vector3.new(w * 0.92, 0.14, 1.05),
+			at * CFrame.new(0, 1.42, 0.22) * CFrame.Angles(math.rad(9), 0, 0),
+			CARBON
+		)
+		piece(
+			holder,
+			root,
+			Vector3.new(w * 0.92, 0.1, 0.34),
+			at * CFrame.new(0, 1.68, 0.74) * CFrame.Angles(math.rad(24), 0, 0),
+			paint
+		)
 	end
 end
 

@@ -14,7 +14,16 @@ BlockPanel.FONT = Enum.Font.Arcade
 
 local BLACK = Color3.new(0, 0, 0)
 
-function BlockPanel.box(parent: Instance, name: string, k: number, x: number, y: number, w: number, h: number, color: Color3): Frame
+function BlockPanel.box(
+	parent: Instance,
+	name: string,
+	k: number,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	color: Color3
+): Frame
 	local f = Instance.new("Frame")
 	f.Name = name
 	f.Position = UDim2.fromOffset(x * k, y * k)
@@ -55,7 +64,16 @@ function BlockPanel.panel(parent: Instance, name: string, k: number, w: number, 
 end
 
 -- A sunken field: dark from the top left, white from the bottom right.
-function BlockPanel.well(parent: Instance, name: string, k: number, x: number, y: number, w: number, h: number, color: Color3?): Frame
+function BlockPanel.well(
+	parent: Instance,
+	name: string,
+	k: number,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	color: Color3?
+): Frame
 	local C = BlockPanel
 	local f = box(parent, name, k, x, y, w, h, color or C.SUNK)
 	box(f, "Top", k, 0, 0, w - 1, 1, C.DEEP)

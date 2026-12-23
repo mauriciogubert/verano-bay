@@ -274,9 +274,7 @@ local function draw()
 		local key, image = keyText(prompt)
 		local hold = prompt.HoldDuration > 0
 		local says, about = wording(prompt)
-		row.action.Text = if image
-			then ` - {says}`
-			else `{if hold and not touch then "Hold " else ""}{key} - {says}`
+		row.action.Text = if image then ` - {says}` else `{if hold and not touch then "Hold " else ""}{key} - {says}`
 		row.object.Text = about
 		local barH = if hold then math.max(3, 5 * k) else 0
 		row.action.Size = UDim2.fromOffset(0, line)
@@ -292,7 +290,8 @@ local function draw()
 		end
 		row.bar.Visible = hold
 		row.bar.Size = UDim2.fromOffset(170 * k, barH)
-		local width = math.max(170 * k, row.action.AbsoluteSize.X + (if image then line else 0), row.object.AbsoluteSize.X)
+		local width =
+			math.max(170 * k, row.action.AbsoluteSize.X + (if image then line else 0), row.object.AbsoluteSize.X)
 		row.frame.Size = UDim2.fromOffset(width, line * 1.62 + barH + 4)
 		row.frame.Position = UDim2.new(1, right, 1 + bottom, lift - (i - 1) * (line * 1.75 + 8))
 		local since = row.heldSince

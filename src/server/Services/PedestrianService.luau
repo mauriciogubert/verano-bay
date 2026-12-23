@@ -464,11 +464,21 @@ local function checkCars(p: Ped, cars: { CarInfo }, now: number)
 				end
 			end
 			if car.driver then
-				WitnessService:Report(car.driver, if speed >= Impact.CAR_DEADLY then "KnockdownCivilian" else "HitPedestrian", pos)
+				WitnessService:Report(
+					car.driver,
+					if speed >= Impact.CAR_DEADLY then "KnockdownCivilian" else "HitPedestrian",
+					pos
+				)
 			end
 			return
 		end
-		if p.state ~= "call" and p.state ~= "hide" and dist < 30 and rel.Unit:Dot(car.vel.Unit) > 0.85 and p.state ~= "flee" then
+		if
+			p.state ~= "call"
+			and p.state ~= "hide"
+			and dist < 30
+			and rel.Unit:Dot(car.vel.Unit) > 0.85
+			and p.state ~= "flee"
+		then
 			-- Dive to whichever side is away from the car's path.
 			local side = Vector3.new(-car.vel.Z, 0, car.vel.X).Unit
 			if rel:Dot(side) < 0 then
@@ -666,7 +676,12 @@ end
 
 -- Sends a rig that is already standing somewhere along a path of floor points; done(true) when it gets there. It counts
 -- as a pedestrian on the way (it runs from gunfire, sees crimes, can be hit) and after it, unless Leave takes it away.
-function PedestrianService:Walk(model: Model, path: { Vector3 }, seconds: number, done: (arrived: boolean) -> ()): boolean
+function PedestrianService:Walk(
+	model: Model,
+	path: { Vector3 },
+	seconds: number,
+	done: (arrived: boolean) -> ()
+): boolean
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if graph == nil or humanoid == nil or root == nil or #path == 0 then
@@ -681,8 +696,20 @@ function PedestrianService:Walk(model: Model, path: { Vector3 }, seconds: number
 	local node = nearestNode(path[#path])
 	local now = os.clock()
 	local p: Ped = {
-		model = model, humanoid = humanoid, root = root, state = "trip", node = node, prev = node, until_ = now + seconds,
-		threat = nil, lastOrder = now, orderedTo = path[1], persistent = true, path = table.clone(path), done = done, guest = true,
+		model = model,
+		humanoid = humanoid,
+		root = root,
+		state = "trip",
+		node = node,
+		prev = node,
+		until_ = now + seconds,
+		threat = nil,
+		lastOrder = now,
+		orderedTo = path[1],
+		persistent = true,
+		path = table.clone(path),
+		done = done,
+		guest = true,
 	}
 	setAnim(model, "")
 	peds[model] = p
@@ -709,7 +736,12 @@ end
 -- Somebody strolling past within `radius` who can be sent elsewhere (Walk).
 function PedestrianService:Passerby(pos: Vector3, radius: number): Model?
 	for _, p in peds do
-		if p.state == "walk" and not p.guest and p.model:GetAttribute("KeyFor") == nil and (p.root.Position - pos).Magnitude < radius then
+		if
+			p.state == "walk"
+			and not p.guest
+			and p.model:GetAttribute("KeyFor") == nil
+			and (p.root.Position - pos).Magnitude < radius
+		then
 			peds[p.model] = nil
 			local index = rng:NextInteger(2000, 9999)
 			task.spawn(function() -- the pool gets somebody new
@@ -736,7 +768,13 @@ function PedestrianService:Owner(pos: Vector3, lockId: number): Model?
 	local best, score = nil :: Ped?, math.huge
 	for _, p in peds do
 		local d = (p.root.Position - pos).Magnitude
-		if (p.state == "walk" or p.state == "wait") and not p.guest and p.model:GetAttribute("KeyFor") == nil and d > 25 and d < 240 then
+		if
+			(p.state == "walk" or p.state == "wait")
+			and not p.guest
+			and p.model:GetAttribute("KeyFor") == nil
+			and d > 25
+			and d < 240
+		then
 			local s = math.abs(d - 70)
 			if s < score then
 				best, score = p, s

@@ -67,7 +67,10 @@ function Heist.status(sites: { any }, now: number): { text: string, ready: boole
 	end
 	if open > 0 then
 		local text = if #sites > 1 then `Ready, {open} of {#sites} places` else "Ready"
-		return { text = text .. (if closing > now then `, closes in {Heist.clock(closing - now)}` else ""), ready = true }
+		return {
+			text = text .. (if closing > now then `, closes in {Heist.clock(closing - now)}` else ""),
+			ready = true,
+		}
 	elseif busy > 0 then
 		return { text = "In progress", ready = false }
 	elseif soonest < math.huge then
@@ -102,11 +105,12 @@ end
 function Heist.closeUp(head: Vector3, part: CFrame, size: Vector3): (Vector3, Vector3)
 	local at = part:PointToObjectSpace(head)
 	local half = size / 2
-	local aim = part * Vector3.new(
-		math.clamp(at.X, -half.X * 0.7, half.X * 0.7),
-		math.clamp(at.Y, -half.Y * 0.7, half.Y * 0.7),
-		math.clamp(at.Z, -half.Z, half.Z)
-	)
+	local aim = part
+		* Vector3.new(
+			math.clamp(at.X, -half.X * 0.7, half.X * 0.7),
+			math.clamp(at.Y, -half.Y * 0.7, half.Y * 0.7),
+			math.clamp(at.Z, -half.Z, half.Z)
+		)
 	local away = head - aim
 	if away.Magnitude < 0.5 then
 		away = Vector3.new(0, 1, 0.5)

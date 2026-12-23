@@ -44,16 +44,48 @@ end
 
 -- us / vs: street centre lines along the grid's own two axes. Intersection ids are prefix .. column .. "_" .. row.
 City.GRIDS = {
-	{ prefix = "I", district = "Downtown", x = 0, z = 0, yaw = 0, us = range(-1188, 396, 6), vs = { -1188, -792, -396, 0, 396, 792, 1188, 1452, 1716, 1980, 2244 } },
-	{ prefix = "E", district = "Eastside", x = 2772, z = -12, yaw = 16, us = range(-720, 360, 4), vs = range(-720, 360, 4) },
-	{ prefix = "H", district = "Harborside", x = 0, z = 0, yaw = 0, us = range(-3168, 396, 3), vs = range(-1188, 396, 3) },
+	{
+		prefix = "I",
+		district = "Downtown",
+		x = 0,
+		z = 0,
+		yaw = 0,
+		us = range(-1188, 396, 6),
+		vs = { -1188, -792, -396, 0, 396, 792, 1188, 1452, 1716, 1980, 2244 },
+	},
+	{
+		prefix = "E",
+		district = "Eastside",
+		x = 2772,
+		z = -12,
+		yaw = 16,
+		us = range(-720, 360, 4),
+		vs = range(-720, 360, 4),
+	},
+	{
+		prefix = "H",
+		district = "Harborside",
+		x = 0,
+		z = 0,
+		yaw = 0,
+		us = range(-3168, 396, 3),
+		vs = range(-1188, 396, 3),
+	},
 }
 City.UPTOWN_ROW = 6 -- Downtown grid rows from here north are Uptown
 
 -- Headings at the two ends: 0 +u, 1 +v, 2 -u, 3 -v (the grid's own axes); da leaves a, db is the heading on arrival at b.
 City.LINKS = {
 	{ a = "I6_3", da = 0, b = "E0_1", db = 0, via = { { 1740, 0 }, { 1850, -45 } }, speed = 64, road = "Route9" },
-	{ a = "I6_1", da = 0, b = "E1_0", db = 1, via = { { 1930, -792 }, { 2160, -790 }, { 2203, -690 } }, speed = 48, road = "" },
+	{
+		a = "I6_1",
+		da = 0,
+		b = "E1_0",
+		db = 1,
+		via = { { 1930, -792 }, { 2160, -790 }, { 2203, -690 } },
+		speed = 48,
+		road = "",
+	},
 	{ a = "H3_0", da = 0, b = "I0_0", db = 0, via = {}, speed = 48, road = "" },
 	{ a = "H3_1", da = 0, b = "I0_1", db = 0, via = {}, speed = 48, road = "" },
 	{ a = "H3_2", da = 0, b = "I0_2", db = 0, via = {}, speed = 48, road = "" },
@@ -61,7 +93,11 @@ City.LINKS = {
 }
 
 -- The grand diagonal: Meridian Avenue cuts these downtown blocks corner to corner (south-west to north-east).
-City.DIAGONAL = { from = { -1188, -396 }, to = { 396, 1188 }, blocks = { ["0_2"] = true, ["1_3"] = true, ["2_4"] = true, ["3_5"] = true } }
+City.DIAGONAL = {
+	from = { -1188, -396 },
+	to = { 396, 1188 },
+	blocks = { ["0_2"] = true, ["1_3"] = true, ["2_4"] = true, ["3_5"] = true },
+}
 
 -- Where a street crosses the railway: { x, z } on the track, direction along the street.
 City.CROSSINGS = { { -1188, -1372 }, { 396, -1372 } }
@@ -201,47 +237,165 @@ end
 
 -- Small-street grids: 42 studs: a lane each way and parked cars on both sides, with flush pavements.
 City.LOCAL_GRIDS = {
-	{ name = "Chinatown", x = 1800, z = 1370, yaw = 10, us = { -435, -145, 145, 435 }, vs = { -650, -390, -130, 130, 390, 650 }, w = 42, s = 7 },
-	{ name = "Southport", x = -1330, z = -2230, yaw = 24, us = { -495, -165, 165, 495 }, vs = { -600, -300, 0, 300, 600 }, w = 42, s = 7 },
-	{ name = "Palmera", x = 5440, z = -1920, yaw = -6, us = { -930, -620, -310, 0, 310, 620, 930 }, vs = { -330, -60, 210 }, w = 42, s = 7 },
+	{
+		name = "Chinatown",
+		x = 1800,
+		z = 1370,
+		yaw = 10,
+		us = { -435, -145, 145, 435 },
+		vs = { -650, -390, -130, 130, 390, 650 },
+		w = 42,
+		s = 7,
+	},
+	{
+		name = "Southport",
+		x = -1330,
+		z = -2230,
+		yaw = 24,
+		us = { -495, -165, 165, 495 },
+		vs = { -600, -300, 0, 300, 600 },
+		w = 42,
+		s = 7,
+	},
+	{
+		name = "Palmera",
+		x = 5440,
+		z = -1920,
+		yaw = -6,
+		us = { -930, -620, -310, 0, 310, 620, 930 },
+		vs = { -330, -60, 210 },
+		w = 42,
+		s = 7,
+	},
 }
 
 -- Suburbs: the pad they stand on and their collector streets; cul-de-sacs are grown off the collectors.
 City.SUBURBS = {
-	{ pad = "Westbrook", seed = 3, spines = {
-		{ { -2440, 700 }, { -2700, 680 }, { -3050, 760 }, { -3480, 700 } },
-	} },
-	{ pad = "Northridge", seed = 4, spines = {
-		{ { -1400, 3130 }, { -1100, 3060 }, { -700, 3190 }, { -300, 3080 }, { 260, 3130 } },
-		{ { -700, 2560 }, { -640, 2800 }, { -700, 3190 } },
-	} },
-	{ pad = "Sunfield", seed = 9, spines = {
-		{ { 3360, 2410 }, { 3700, 2480 }, { 4150, 2340 }, { 4600, 2460 }, { 5060, 2400 } },
-		{ { 4600, 1760 }, { 4560, 2060 }, { 4600, 2460 } },
-		{ { 3900, 3060 }, { 3960, 2750 }, { 3900, 2430 } },
-	} },
-	{ pad = "Eastvale", seed = 14, spines = {
-		{ { 4830, -1080 }, { 4770, -700 }, { 4900, -330 }, { 4830, 0 }, { 4760, 380 }, { 4890, 780 }, { 4830, 1180 } },
-		{ { 4830, 0 }, { 5150, 50 }, { 5480, 0 } },
-	} },
-	{ pad = "Baywood", seed = 21, spines = {
-		{ { 1700, -1760 }, { 1640, -2050 }, { 1790, -2400 }, { 1700, -2780 }, { 1800, -3160 } },
-		{ { 2460, -2260 }, { 2150, -2300 }, { 1740, -2280 } },
-	} },
+	{
+		pad = "Westbrook",
+		seed = 3,
+		spines = {
+			{ { -2440, 700 }, { -2700, 680 }, { -3050, 760 }, { -3480, 700 } },
+		},
+	},
+	{
+		pad = "Northridge",
+		seed = 4,
+		spines = {
+			{ { -1400, 3130 }, { -1100, 3060 }, { -700, 3190 }, { -300, 3080 }, { 260, 3130 } },
+			{ { -700, 2560 }, { -640, 2800 }, { -700, 3190 } },
+		},
+	},
+	{
+		pad = "Sunfield",
+		seed = 9,
+		spines = {
+			{ { 3360, 2410 }, { 3700, 2480 }, { 4150, 2340 }, { 4600, 2460 }, { 5060, 2400 } },
+			{ { 4600, 1760 }, { 4560, 2060 }, { 4600, 2460 } },
+			{ { 3900, 3060 }, { 3960, 2750 }, { 3900, 2430 } },
+		},
+	},
+	{
+		pad = "Eastvale",
+		seed = 14,
+		spines = {
+			{
+				{ 4830, -1080 },
+				{ 4770, -700 },
+				{ 4900, -330 },
+				{ 4830, 0 },
+				{ 4760, 380 },
+				{ 4890, 780 },
+				{ 4830, 1180 },
+			},
+			{ { 4830, 0 }, { 5150, 50 }, { 5480, 0 } },
+		},
+	},
+	{
+		pad = "Baywood",
+		seed = 21,
+		spines = {
+			{ { 1700, -1760 }, { 1640, -2050 }, { 1790, -2400 }, { 1700, -2780 }, { 1800, -3160 } },
+			{ { 2460, -2260 }, { 2150, -2300 }, { 1740, -2280 } },
+		},
+	},
 }
 
 -- Single streets: access roads and boulevards on flat ground.
 City.STREETS = {
 	{ name = "Meridian Avenue", w = 48, s = 14, pts = { { -1188, -396 }, { 396, 1188 } }, straight = true },
-	{ name = "Ring Road", w = 40, s = 10, pts = { { 1188, 2244 }, { 1600, 2230 }, { 2150, 2190 }, { 2520, 1900 }, { 2900, 1460 }, { 3480, 1290 }, { 3980, 1080 }, { 4300, 800 }, { 4820, 640 } } },
-	{ name = "Route 9 East", w = 40, s = 10, pts = { { 3464, -210 }, { 3700, -278 }, { 4000, -240 }, { 4350, -60 }, { 4830, 0 } } },
-	{ name = "Old Town Road", w = 40, s = 10, pts = { { 3266, -902 }, { 3225, -1050 }, { 3168, -1230 }, { 3168, -1480 } } },
+	{
+		name = "Ring Road",
+		w = 40,
+		s = 10,
+		pts = {
+			{ 1188, 2244 },
+			{ 1600, 2230 },
+			{ 2150, 2190 },
+			{ 2520, 1900 },
+			{ 2900, 1460 },
+			{ 3480, 1290 },
+			{ 3980, 1080 },
+			{ 4300, 800 },
+			{ 4820, 640 },
+		},
+	},
+	{
+		name = "Route 9 East",
+		w = 40,
+		s = 10,
+		pts = { { 3464, -210 }, { 3700, -278 }, { 4000, -240 }, { 4350, -60 }, { 4830, 0 } },
+	},
+	{
+		name = "Old Town Road",
+		w = 40,
+		s = 10,
+		pts = { { 3266, -902 }, { 3225, -1050 }, { 3168, -1230 }, { 3168, -1480 } },
+	},
 	{ name = "Southport Road", w = 40, s = 10, pts = { { -1188, -1188 }, { -1188, -1440 }, { -1237, -1615 } } },
 	{ name = "Midline Road", w = 40, s = 10, pts = { { 396, -1188 }, { 396, -1560 } } },
-	{ name = "Quay Road", w = 40, s = 10, pts = { { -1980, -1188 }, { -1980, -1370 }, { -1800, -1460 }, { -1538, -1481 } } },
-	{ name = "Southline Boulevard", w = 40, s = 10, pts = { { -634, -1883 }, { -580, -1700 }, { -400, -1590 }, { -100, -1560 }, { 760, -1560 }, { 1200, -1520 }, { 1700, -1455 }, { 3168, -1455 } } },
-	{ name = "Airport Road", w = 40, s = 10, pts = { { -1980, 0 }, { -1980, 300 }, { -1930, 700 }, { -1930, 1150 }, { -1800, 1300 }, { -1500, 1340 }, { -1330, 1420 }, { -1188, 1452 } } },
-	{ name = "Freight Road", w = 40, s = 10, pts = { { 1188, -1188 }, { 1500, -1120 }, { 2000, -1050 }, { 2500, -1080 }, { 2850, -1180 }, { 3168, -1230 } } },
+	{
+		name = "Quay Road",
+		w = 40,
+		s = 10,
+		pts = { { -1980, -1188 }, { -1980, -1370 }, { -1800, -1460 }, { -1538, -1481 } },
+	},
+	{
+		name = "Southline Boulevard",
+		w = 40,
+		s = 10,
+		pts = {
+			{ -634, -1883 },
+			{ -580, -1700 },
+			{ -400, -1590 },
+			{ -100, -1560 },
+			{ 760, -1560 },
+			{ 1200, -1520 },
+			{ 1700, -1455 },
+			{ 3168, -1455 },
+		},
+	},
+	{
+		name = "Airport Road",
+		w = 40,
+		s = 10,
+		pts = {
+			{ -1980, 0 },
+			{ -1980, 300 },
+			{ -1930, 700 },
+			{ -1930, 1150 },
+			{ -1800, 1300 },
+			{ -1500, 1340 },
+			{ -1330, 1420 },
+			{ -1188, 1452 },
+		},
+	},
+	{
+		name = "Freight Road",
+		w = 40,
+		s = 10,
+		pts = { { 1188, -1188 }, { 1500, -1120 }, { 2000, -1050 }, { 2500, -1080 }, { 2850, -1180 }, { 3168, -1230 } },
+	},
 	{ name = "Depot Road", w = 40, s = 10, pts = { { 2573, -704 }, { 2545, -800 }, { 2500, -1080 } } },
 	{ name = "Casino Drive", w = 36, s = 10, pts = { { 1840, -45 }, { 1850, 200 }, { 1950, 480 }, { 2115, 654 } } },
 	{ name = "Lantern Gate", w = 36, s = 10, pts = { { 1188, 792 }, { 1259, 805 } } },
@@ -250,8 +404,26 @@ City.STREETS = {
 	{ name = "Silk Street", w = 36, s = 10, pts = { { 2341, 1934 }, { 2470, 1930 } } },
 	{ name = "Lychee Street", w = 36, s = 10, pts = { { 2160, 910 }, { 2278, 878 } } },
 	{ name = "Prison Road", w = 32, s = 8, pts = { { 2797, 729 }, { 2806, 890 } } },
-	{ name = "Speedway Drive", w = 36, s = 8, pts = { { 396, -1560 }, { 420, -1760 }, { 560, -1960 }, { 900, -2060 }, { 1120, -2000 }, { 1400, -1960 }, { 1655, -2000 } } },
-	{ name = "Works Road", w = 32, s = 0, pts = { { -2500, -2980 }, { -2900, -3060 }, { -3400, -3060 }, { -3960, -3100 } } },
+	{
+		name = "Speedway Drive",
+		w = 36,
+		s = 8,
+		pts = {
+			{ 396, -1560 },
+			{ 420, -1760 },
+			{ 560, -1960 },
+			{ 900, -2060 },
+			{ 1120, -2000 },
+			{ 1400, -1960 },
+			{ 1655, -2000 },
+		},
+	},
+	{
+		name = "Works Road",
+		w = 32,
+		s = 0,
+		pts = { { -2500, -2980 }, { -2900, -3060 }, { -3400, -3060 }, { -3960, -3100 } },
+	},
 	{ name = "Works Lane", w = 32, s = 0, pts = { { -3240, -3060 }, { -3240, -3500 } } },
 	{ name = "Vineyard Lane", w = 26, s = 0, dirt = true, pts = { { 620, -3400 }, { 620, -4040 } } },
 	{ name = "Orchard Lane", w = 26, s = 0, dirt = true, pts = { { 1500, -3420 }, { 1500, -4040 } } },
@@ -313,7 +485,10 @@ local function growSuburb(list, sub)
 		end
 		pts = City.smooth(pts, 3)
 		spines[k] = pts
-		table.insert(list, { name = `{sub.pad} Drive {k}`, district = sub.pad, w = 36, s = 8, pts = pts, collector = true })
+		table.insert(
+			list,
+			{ name = `{sub.pad} Drive {k}`, district = sub.pad, w = 36, s = 8, pts = pts, collector = true }
+		)
 		for _, p in sampled(pts, 24) do
 			table.insert(taken, { p = p, own = pts, side = 0 })
 		end
@@ -374,7 +549,8 @@ local function growSuburb(list, sub)
 					p = q
 				end
 				if #pts >= 9 then
-					local road = { name = `{sub.pad} Court {#list}`, district = sub.pad, w = 28, s = 6, pts = pts, bulb = 40 }
+					local road =
+						{ name = `{sub.pad} Court {#list}`, district = sub.pad, w = 28, s = 6, pts = pts, bulb = 40 }
 					table.insert(list, road)
 					for i = 2, #pts do
 						table.insert(taken, { p = pts[i], own = spine, side = side })
@@ -386,7 +562,16 @@ local function growSuburb(list, sub)
 							last.bulb, road.bulb = nil, nil
 							local out1 = a + (a - last.pts[#last.pts - 1]).Unit * 40
 							local out2 = b + (b - pts[#pts - 1]).Unit * 40
-							table.insert(list, { name = `{sub.pad} Loop {#list}`, district = sub.pad, w = 28, s = 6, pts = City.smooth({ a, out1, out2, b }, 3) })
+							table.insert(
+								list,
+								{
+									name = `{sub.pad} Loop {#list}`,
+									district = sub.pad,
+									w = 28,
+									s = 6,
+									pts = City.smooth({ a, out1, out2, b }, 3),
+								}
+							)
 							road = nil
 						end
 					end
@@ -410,10 +595,30 @@ function City.locals()
 	for _, g in City.LOCAL_GRIDS do
 		local cf = City.frame(g)
 		for i, u in g.us do
-			table.insert(list, { name = `{g.name} {i} Street`, district = g.name, w = g.w, s = g.s, grid = g, pts = { cf * Vector3.new(u, 0, g.vs[1]), cf * Vector3.new(u, 0, g.vs[#g.vs]) } })
+			table.insert(
+				list,
+				{
+					name = `{g.name} {i} Street`,
+					district = g.name,
+					w = g.w,
+					s = g.s,
+					grid = g,
+					pts = { cf * Vector3.new(u, 0, g.vs[1]), cf * Vector3.new(u, 0, g.vs[#g.vs]) },
+				}
+			)
 		end
 		for j, v in g.vs do
-			table.insert(list, { name = `{g.name} {j} Lane`, district = g.name, w = g.w, s = g.s, grid = g, pts = { cf * Vector3.new(g.us[1], 0, v), cf * Vector3.new(g.us[#g.us], 0, v) } })
+			table.insert(
+				list,
+				{
+					name = `{g.name} {j} Lane`,
+					district = g.name,
+					w = g.w,
+					s = g.s,
+					grid = g,
+					pts = { cf * Vector3.new(g.us[1], 0, v), cf * Vector3.new(g.us[#g.us], 0, v) },
+				}
+			)
 		end
 	end
 	for _, st in City.STREETS do
@@ -421,7 +626,17 @@ function City.locals()
 		for i, p in st.pts do
 			pts[i] = V(p)
 		end
-		table.insert(list, { name = st.name, district = "Roads", w = st.w, s = st.s, dirt = st.dirt, pts = if st.straight then pts else City.smooth(pts, 3) })
+		table.insert(
+			list,
+			{
+				name = st.name,
+				district = "Roads",
+				w = st.w,
+				s = st.s,
+				dirt = st.dirt,
+				pts = if st.straight then pts else City.smooth(pts, 3),
+			}
+		)
 	end
 	for _, sub in City.SUBURBS do
 		growSuburb(list, sub)
@@ -429,11 +644,31 @@ function City.locals()
 	local f = City.FARM
 	for i, x in f.xs do
 		if x ~= -2300 then -- the highway runs up that line
-			table.insert(list, { name = `Section {i} Road`, district = "Valley", w = 24, s = 0, dirt = true, pts = { Vector3.new(x, 0, f.zs[1]), Vector3.new(x, 0, f.zs[#f.zs]) } })
+			table.insert(
+				list,
+				{
+					name = `Section {i} Road`,
+					district = "Valley",
+					w = 24,
+					s = 0,
+					dirt = true,
+					pts = { Vector3.new(x, 0, f.zs[1]), Vector3.new(x, 0, f.zs[#f.zs]) },
+				}
+			)
 		end
 	end
 	for j, z in f.zs do
-		table.insert(list, { name = `Farm {j} Lane`, district = "Valley", w = 24, s = 0, dirt = true, pts = { Vector3.new(f.xs[1], 0, z), Vector3.new(f.xs[#f.xs], 0, z) } })
+		table.insert(
+			list,
+			{
+				name = `Farm {j} Lane`,
+				district = "Valley",
+				w = 24,
+				s = 0,
+				dirt = true,
+				pts = { Vector3.new(f.xs[1], 0, z), Vector3.new(f.xs[#f.xs], 0, z) },
+			}
+		)
 	end
 	for _, st in list do
 		local mid = st.pts[math.ceil(#st.pts / 2)]
@@ -455,7 +690,19 @@ function City.localBlocks()
 		for i = 1, #g.us - 1 do
 			for j = 1, #g.vs - 1 do
 				local at = cf * CFrame.new((g.us[i] + g.us[i + 1]) / 2, 0, (g.vs[j] + g.vs[j + 1]) / 2)
-				table.insert(list, { key = `{g.name}{i - 1}_{j - 1}`, district = g.name, i = i - 1, j = j - 1, cf = at + Vector3.new(0, level(at.X, at.Z), 0), yaw = g.yaw, w = g.us[i + 1] - g.us[i] - edge, d = g.vs[j + 1] - g.vs[j] - edge })
+				table.insert(
+					list,
+					{
+						key = `{g.name}{i - 1}_{j - 1}`,
+						district = g.name,
+						i = i - 1,
+						j = j - 1,
+						cf = at + Vector3.new(0, level(at.X, at.Z), 0),
+						yaw = g.yaw,
+						w = g.us[i + 1] - g.us[i] - edge,
+						d = g.vs[j + 1] - g.vs[j] - edge,
+					}
+				)
 			end
 		end
 	end

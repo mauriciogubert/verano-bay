@@ -54,7 +54,10 @@ function Trips.init(g: RoadGraph.Graph, data: { garages: string, bays: string, s
 			if to.approach then
 				c += STOP
 			end
-			local intoPlace = to.kind == "bay" or to.kind == "bus" or to.kind == "garage" or (#g.out[e.to] == 1 and g.nodes[g.out[e.to][1].to].kind == "garage")
+			local intoPlace = to.kind == "bay"
+				or to.kind == "bus"
+				or to.kind == "garage"
+				or (#g.out[e.to] == 1 and g.nodes[g.out[e.to][1].to].kind == "garage")
 			if intoPlace and g.nodes[id].kind ~= "garage" then
 				private[e.index] = true
 			elseif k > 1 and g.nodes[id].approach == nil then

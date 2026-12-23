@@ -466,7 +466,9 @@ function WheelController:Step(dt: number)
 		-- The wedge runs from 0.25 (inner edge) to 0.02 (outer edge) down the image.
 		segment.wipe.Offset = Vector2.new(0, 0.26 - 0.25 * h - 0.5)
 	end
-	local shown = if state == "open" then math.clamp(t / 0.12, 0, 1) else math.clamp(1 - t / PanelMath.closeSeconds(), 0, 1)
+	local shown = if state == "open"
+		then math.clamp(t / 0.12, 0, 1)
+		else math.clamp(1 - t / PanelMath.closeSeconds(), 0, 1)
 	for _, label in { nameLabel, countLabel, lineLabel, armorLabel } do
 		label.TextTransparency = 1 - shown
 		local stroke = label:FindFirstChildOfClass("UIStroke")
@@ -482,7 +484,8 @@ end
 function WheelController:SegmentAt(at: Vector2): number?
 	local camera = Workspace.CurrentCamera
 	local direction = PanelMath.viewRay(camera.CFrame, camera.FieldOfView, viewportOf(camera), at)
-	local hit = PanelMath.toCanvas(part.CFrame, part.Size, Vector2.new(CANVAS, CANVAS), camera.CFrame.Position, direction)
+	local hit =
+		PanelMath.toCanvas(part.CFrame, part.Size, Vector2.new(CANVAS, CANVAS), camera.CFrame.Position, direction)
 	return if hit ~= nil then PanelMath.segment(hit.X - CENTRE, hit.Y - CENTRE, DEAD) else nil
 end
 
@@ -562,7 +565,12 @@ local function newContext(name: string, priority: number, sink: boolean, enabled
 	return context
 end
 
-local function newAction(context: InputContext, name: string, kind: Enum.InputActionType, keys: { Enum.KeyCode }): InputAction
+local function newAction(
+	context: InputContext,
+	name: string,
+	kind: Enum.InputActionType,
+	keys: { Enum.KeyCode }
+): InputAction
 	local action = Instance.new("InputAction")
 	action.Name = name
 	action.Type = kind

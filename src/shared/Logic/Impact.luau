@@ -46,7 +46,11 @@ end
 
 -- A car's victim goes over the hood: faster than the car, and up.
 function Impact.carLaunch(speed: number): Launch
-	return { along = math.min(speed * 1.2, 190), up = math.min(18 + speed * 0.55, 95), spin = math.min(8 + speed * 0.3, 40) }
+	return {
+		along = math.min(speed * 1.2, 190),
+		up = math.min(18 + speed * 0.55, 95),
+		spin = math.min(8 + speed * 0.3, 40),
+	}
 end
 
 return Impact

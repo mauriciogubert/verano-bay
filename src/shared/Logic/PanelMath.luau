@@ -76,7 +76,13 @@ end
 
 -- Where a ray meets a panel's Back face, in canvas units (0, 0 = top left); nil when it misses the plane. Points beside
 -- the panel come back outside 0..canvas.
-function PanelMath.toCanvas(plane: CFrame, size: Vector3, canvas: Vector2, origin: Vector3, direction: Vector3): Vector2?
+function PanelMath.toCanvas(
+	plane: CFrame,
+	size: Vector3,
+	canvas: Vector2,
+	origin: Vector3,
+	direction: Vector3
+): Vector2?
 	local o = plane:PointToObjectSpace(origin)
 	local d = plane:VectorToObjectSpace(direction)
 	if math.abs(d.Z) < 1e-6 then

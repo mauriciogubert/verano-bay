@@ -82,7 +82,11 @@ function LimbFigure.show(figure: Figure, character: Instance)
 	local broken = tostring(character:GetAttribute("Broken") or "")
 	for _, limb in Limbs.ORDER do
 		local percent = character:GetAttribute(`L_{limb}`)
-		figure:set(limb, if type(percent) == "number" then percent / 100 else 1, string.find(broken, limb, 1, true) ~= nil)
+		figure:set(
+			limb,
+			if type(percent) == "number" then percent / 100 else 1,
+			string.find(broken, limb, 1, true) ~= nil
+		)
 	end
 end
 

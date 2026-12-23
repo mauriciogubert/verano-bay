@@ -34,7 +34,13 @@ local function put(tool: Tool)
 	drop()
 	local d = Weapons.list[tostring(tool:GetAttribute("WeaponId"))]
 	local handle = tool:WaitForChild("Handle", 3)
-	if d == nil or not CLASSES[d.class] or handle == nil or not handle:IsA("BasePart") or tool.Parent ~= player.Character then
+	if
+		d == nil
+		or not CLASSES[d.class]
+		or handle == nil
+		or not handle:IsA("BasePart")
+		or tool.Parent ~= player.Character
+	then
 		return
 	end
 	local part = Instance.new("Part")

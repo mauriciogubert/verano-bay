@@ -65,12 +65,19 @@ return function(Qte: any, plan: any, late: number?, wrong: number?): ({ any }, a
 		elseif stage.kind == "mash" and at >= nextPress then
 			nextPress = at + 0.12
 			tap("E")
-		elseif (stage.kind == "combo" or stage.kind == "wires") and at >= nextPress and at > run.at + (stage.show or 0) + 0.05 then
+		elseif
+			(stage.kind == "combo" or stage.kind == "wires")
+			and at >= nextPress
+			and at > run.at + (stage.show or 0) + 0.05
+		then
 			nextPress = at + 0.3
 			local key = tostring((stage.keys or stage.order)[s.i])
 			if errors > 0 then
 				errors -= 1
-				key = if stage.kind == "wires" then tostring(tonumber(key) :: number % 4 + 1) elseif key == "W" then "S" else "W"
+				key = if stage.kind == "wires"
+					then tostring(tonumber(key) :: number % 4 + 1)
+					elseif key == "W" then "S"
+					else "W"
 			end
 			tap(key)
 		elseif stage.kind == "dial" then

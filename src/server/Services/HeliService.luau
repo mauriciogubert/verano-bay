@@ -294,7 +294,7 @@ local function steer(h: Heli, goal: Vector3, face: Vector3)
 		* CFrame.Angles(math.rad(math.clamp(rel.Z * 0.16, -16, 12)), 0, math.rad(math.clamp(-rel.X * 0.16, -16, 16)))
 end
 
-local function roofUnder(h: Heli, at: Vector3): number
+local function roofUnder(_h: Heli, at: Vector3): number
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { folder }
@@ -349,14 +349,25 @@ local function think(h: Heli, now: number)
 			h.angle += 0.055
 			local ahead = s.pos + flat(s.vel) * 1.1
 			local goal = ahead + Vector3.new(math.cos(h.angle), 0, math.sin(h.angle)) * Police.heliOrbit
-			h.roof = math.max(roofUnder(h, goal), roofUnder(h, h.root.Position + flat(h.root.AssemblyLinearVelocity) * 0.9))
-			steer(h, Vector3.new(goal.X, math.max(s.pos.Y + Police.heliHeight, h.roof + 28), goal.Z), s.pos - h.root.Position)
+			h.roof =
+				math.max(roofUnder(h, goal), roofUnder(h, h.root.Position + flat(h.root.AssemblyLinearVelocity) * 0.9))
+			steer(
+				h,
+				Vector3.new(goal.X, math.max(s.pos.Y + Police.heliHeight, h.roof + 28), goal.Z),
+				s.pos - h.root.Position
+			)
 		end
 		if s.heat >= 4 then
 			fire(h, s, s.heat, now)
 		end
 		-- Ropes: only over open ground on the suspect's own level, and while the suspect is on foot.
-		if response.rappel and s.car == nil and h.crew > 0 and now > h.rappelAt and flat(h.root.Position - s.pos).Magnitude < 85 then
+		if
+			response.rappel
+			and s.car == nil
+			and h.crew > 0
+			and now > h.rappelAt
+			and flat(h.root.Position - s.pos).Magnitude < 85
+		then
 			local below = roofUnder(h, h.root.Position)
 			if math.abs(below - (s.pos.Y - 3)) < 14 and h.root.AssemblyLinearVelocity.Magnitude < 40 then
 				h.crew -= 2
@@ -376,7 +387,8 @@ local function think(h: Heli, now: number)
 		local pad = h.pad :: BasePart
 		local over = flat(pad.Position - h.root.Position)
 		if over.Magnitude > 12 then
-			local high = math.max(pad.Position.Y + 60, roofUnder(h, h.root.Position + flat(h.root.AssemblyLinearVelocity)) + 28)
+			local high =
+				math.max(pad.Position.Y + 60, roofUnder(h, h.root.Position + flat(h.root.AssemblyLinearVelocity)) + 28)
 			steer(h, Vector3.new(pad.Position.X, high, pad.Position.Z), over)
 		else
 			h.move.MaxVelocity = 22
@@ -493,8 +505,15 @@ function HeliService:Start()
 	PoliceAIService:AddSight(function(player, pos)
 		local now = os.clock()
 		for _, h in helis do
-			if h.target == player and h.state == "chase" and flat(h.root.Position - pos).Magnitude <= Police.heliSightRadius then
-				if now - h.lastReveal >= HeatConfig.heliRevealSeconds and PlayerPositions.hasSight(h.root.Position - Vector3.new(0, 5, 0), pos) then
+			if
+				h.target == player
+				and h.state == "chase"
+				and flat(h.root.Position - pos).Magnitude <= Police.heliSightRadius
+			then
+				if
+					now - h.lastReveal >= HeatConfig.heliRevealSeconds
+					and PlayerPositions.hasSight(h.root.Position - Vector3.new(0, 5, 0), pos)
+				then
 					h.lastReveal = now
 					return true
 				end

@@ -74,7 +74,12 @@ local function leave(player: Player)
 	crews[newLeader.UserId] = members
 	publish(newLeader.UserId)
 	for _, p in members do
-		Notify.send(p, `{player.DisplayName} left the crew` .. (if id == player.UserId then `; {newLeader.DisplayName} leads` else ""), "info")
+		Notify.send(
+			p,
+			`{player.DisplayName} left the crew`
+				.. (if id == player.UserId then `; {newLeader.DisplayName} leads` else ""),
+			"info"
+		)
 	end
 end
 

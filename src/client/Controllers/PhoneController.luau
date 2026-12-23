@@ -116,7 +116,12 @@ local function openApp(id: string, argument: any?)
 	screen.BackgroundColor3 = Kit.BACK
 	local top = if app.full then 40 else 92
 	if not app.full then
-		Kit.text(content, app.title, 28, { font = Kit.HEAVY, at = UDim2.fromOffset(18, 48), size = UDim2.new(1, -36, 0, 34) })
+		Kit.text(
+			content,
+			app.title,
+			28,
+			{ font = Kit.HEAVY, at = UDim2.fromOffset(18, 48), size = UDim2.new(1, -36, 0, 34) }
+		)
 	end
 	local page = Kit.frame(content, UDim2.fromOffset(0, top), UDim2.new(1, 0, 1, -top - 28))
 	page.Name = "Page"
@@ -141,7 +146,16 @@ drawHome = function()
 	Kit.text(card, "Reminders", 15, { font = Kit.BOLD, at = UDim2.fromOffset(44, 12), size = UDim2.new(1, -56, 0, 20) })
 	local lines = {}
 	for i = 1, 3 do
-		lines[i] = Kit.text(card, "", 14, { color = Color3.fromRGB(222, 226, 238), at = UDim2.fromOffset(16, 18 + i * 21), size = UDim2.new(1, -30, 0, 20) })
+		lines[i] = Kit.text(
+			card,
+			"",
+			14,
+			{
+				color = Color3.fromRGB(222, 226, 238),
+				at = UDim2.fromOffset(16, 18 + i * 21),
+				size = UDim2.new(1, -30, 0, 20),
+			}
+		)
 	end
 
 	local shown = {}
@@ -164,10 +178,25 @@ drawHome = function()
 			openApp(app.id)
 		end)
 		b.Parent = content
-		Kit.text(content, app.title, 13, { font = Kit.BOLD, at = UDim2.fromOffset(x - 4, y + 64), size = UDim2.fromOffset(cell + 8, 18), align = Enum.TextXAlignment.Center })
+		Kit.text(
+			content,
+			app.title,
+			13,
+			{
+				font = Kit.BOLD,
+				at = UDim2.fromOffset(x - 4, y + 64),
+				size = UDim2.fromOffset(cell + 8, 18),
+				align = Enum.TextXAlignment.Center,
+			}
+		)
 		if app.badge then
 			local dot = Kit.frame(b, UDim2.new(1, -18, 0, -3), UDim2.fromOffset(22, 22), Kit.RED, 11)
-			local n = Kit.text(dot, "", 13, { font = Kit.BOLD, size = UDim2.fromScale(1, 1), align = Enum.TextXAlignment.Center })
+			local n = Kit.text(
+				dot,
+				"",
+				13,
+				{ font = Kit.BOLD, size = UDim2.fromScale(1, 1), align = Enum.TextXAlignment.Center }
+			)
 			badges[app] = n
 		end
 	end
@@ -273,7 +302,8 @@ local function build()
 	local top = Kit.frame(screen, UDim2.new(), UDim2.fromScale(1, 1))
 	top.Name = "Top"
 	top.ZIndex = 50
-	clockLabel = Kit.text(top, "", 16, { font = Kit.BOLD, at = UDim2.fromOffset(26, 10), size = UDim2.fromOffset(80, 22) })
+	clockLabel =
+		Kit.text(top, "", 16, { font = Kit.BOLD, at = UDim2.fromOffset(26, 10), size = UDim2.fromOffset(80, 22) })
 	Kit.frame(top, UDim2.new(0.5, -38, 0, 10), UDim2.fromOffset(76, 22), Color3.new(0, 0, 0), 11)
 	for i = 1, 4 do
 		Kit.frame(top, UDim2.new(1, -82 + i * 6, 0, 27 - i * 3), UDim2.fromOffset(4, i * 3), Kit.WHITE, 1)
@@ -304,8 +334,10 @@ local function build()
 	banner.Visible = false
 	banner.ZIndex = 80
 	bannerIcon = Kit.icon(banner, nil, UDim2.fromOffset(12, 13), 38)
-	bannerTitle = Kit.text(banner, "", 15, { font = Kit.BOLD, at = UDim2.fromOffset(60, 11), size = UDim2.new(1, -72, 0, 20) })
-	bannerText = Kit.text(banner, "", 14, { color = Kit.SOFT, at = UDim2.fromOffset(60, 32), size = UDim2.new(1, -72, 0, 20) })
+	bannerTitle =
+		Kit.text(banner, "", 15, { font = Kit.BOLD, at = UDim2.fromOffset(60, 11), size = UDim2.new(1, -72, 0, 20) })
+	bannerText =
+		Kit.text(banner, "", 14, { color = Kit.SOFT, at = UDim2.fromOffset(60, 32), size = UDim2.new(1, -72, 0, 20) })
 	local press = Instance.new("TextButton")
 	press.BackgroundTransparency = 1
 	press.Text = ""
@@ -446,7 +478,8 @@ function PhoneController:Start()
 	closeContext = closer
 
 	local function sync()
-		touchButton.Visible = UserInputService.PreferredInput == Enum.PreferredInput.Touch and (isOpen or not Modal.any())
+		touchButton.Visible = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+			and (isOpen or not Modal.any())
 	end
 	sync()
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(sync)

@@ -242,10 +242,21 @@ local function tryEnter(record: CarRecord, player: Player, spot: Spot)
 	if humanoid == nil or hrp == nil or humanoid.Health <= 0 or humanoid.SeatPart ~= nil then
 		return
 	end
-	if spot.seat.Occupant ~= nil or record.model:GetAttribute("Wreck") == true or spot.seat:GetAttribute("Taken") == true then
+	if
+		spot.seat.Occupant ~= nil
+		or record.model:GetAttribute("Wreck") == true
+		or spot.seat:GetAttribute("Taken") == true
+	then
 		return
 	end
-	if record.ai ~= nil and not (record.riders and spot.seat ~= record.seat and record.chassis.root.AssemblyLinearVelocity.Magnitude < 5) then
+	if
+		record.ai ~= nil
+		and not (
+			record.riders
+			and spot.seat ~= record.seat
+			and record.chassis.root.AssemblyLinearVelocity.Magnitude < 5
+		)
+	then
 		return
 	end
 	if
@@ -276,9 +287,11 @@ local function exitCar(player: Player)
 		look = Vector3.new(0, 0, -1)
 	end
 	local side = spot.place.side
-	local along = if spot.place.shared then spot.place.door.Z elseif spot.place.root.Z > 2 then spot.place.root.Z - 1 else 0
-	local at = cf:PointToWorldSpace(Vector3.new(side * (record.spec.size.X / 2 + 2.5), 0, along))
-		+ Vector3.new(0, 3, 0)
+	local along = if spot.place.shared
+		then spot.place.door.Z
+		elseif spot.place.root.Z > 2 then spot.place.root.Z - 1
+		else 0
+	local at = cf:PointToWorldSpace(Vector3.new(side * (record.spec.size.X / 2 + 2.5), 0, along)) + Vector3.new(0, 3, 0)
 	character:PivotTo(CFrame.lookAt(at, at + look.Unit))
 end
 
@@ -290,11 +303,18 @@ local function pullOut(record: CarRecord, player: Player)
 	if victim == nil or hrp == nil or record.pulling or player:GetAttribute("Police") == true then
 		return
 	end
-	if victim:GetAttribute("Passive") == true or player:GetAttribute("Passive") == true or mayOpen(record, player) == false then
+	if
+		victim:GetAttribute("Passive") == true
+		or player:GetAttribute("Passive") == true
+		or mayOpen(record, player) == false
+	then
 		return
 	end
 	local root = record.chassis.root
-	if root.AssemblyLinearVelocity.Magnitude >= Traffic.carjack.maxSpeed or (hrp.Position - root.Position).Magnitude > ENTER_DISTANCE + record.spec.size.Z / 2 then
+	if
+		root.AssemblyLinearVelocity.Magnitude >= Traffic.carjack.maxSpeed
+		or (hrp.Position - root.Position).Magnitude > ENTER_DISTANCE + record.spec.size.Z / 2
+	then
 		return
 	end
 	record.pulling = true
@@ -312,11 +332,9 @@ end
 local function onDoor(record: CarRecord, spot: Spot, player: Player)
 	if not mayOpen(record, player) then
 		VehicleService.Locked:Fire(record.model, player)
-	elseif spot.seat ~= record.seat then
-		tryEnter(record, player, spot)
-	elseif driverOf(record) then
+	elseif spot.seat == record.seat and driverOf(record) then
 		pullOut(record, player)
-	elseif record.onPrompt then
+	elseif spot.seat == record.seat and record.onPrompt then
 		record.onPrompt(player)
 	else
 		tryEnter(record, player, spot)
@@ -345,7 +363,9 @@ function VehicleService:Spawn(vehicleId: string, cframe: CFrame, ai: AIInput?, o
 	model.Parent = folder
 	local spots: { Spot } = {}
 	for i, place in Cabin.places(spec) do
-		local door = (model.PrimaryPart :: BasePart):FindFirstChild(if i == 1 then "Door" else "Door_" .. place.name) :: Attachment
+		local door = (model.PrimaryPart :: BasePart):FindFirstChild(
+				if i == 1 then "Door" else "Door_" .. place.name
+			) :: Attachment
 		spots[i] = {
 			seat = model:FindFirstChild(place.seat) :: Seat,
 			prompt = door:FindFirstChildOfClass("ProximityPrompt") :: ProximityPrompt,
@@ -507,7 +527,11 @@ function VehicleService:Wreck(model: Model)
 			task.wait(3)
 			local root = model.PrimaryPart
 			local age = os.clock() - at
-			if not lot and root and (age > 90 or (age > 25 and not PlayerPositions.canAnyoneSee(root.Position, 300))) then
+			if
+				not lot
+				and root
+				and (age > 90 or (age > 25 and not PlayerPositions.canAnyoneSee(root.Position, 300)))
+			then
 				VehicleService:Despawn(model)
 			end
 		end

@@ -107,10 +107,14 @@ local function load()
 			local w = string.split(parts[k], " ")
 			local pos = Vector3.new(tonumber(w[2]) or 0, tonumber(w[3]) or 0, tonumber(w[4]) or 0)
 			sum += pos
-			table.insert(members, { anim = w[1], at = CFrame.new(pos) * CFrame.Angles(0, math.rad(tonumber(w[5]) or 0), 0) })
+			table.insert(
+				members,
+				{ anim = w[1], at = CFrame.new(pos) * CFrame.Angles(0, math.rad(tonumber(w[5]) or 0), 0) }
+			)
 		end
 		local center = sum / math.max(1, #members)
-		local group: Group = { role = parts[1], members = members, center = center, rank = (i * 0.6180339) % 1, spent = 0 }
+		local group: Group =
+			{ role = parts[1], members = members, center = center, rank = (i * 0.6180339) % 1, spent = 0 }
 		local key = keyOf(center.X, center.Z)
 		cells[key] = cells[key] or {}
 		table.insert(cells[key], group)
@@ -155,11 +159,17 @@ local function load()
 		for _, n in list do
 			for _, to in list do
 				local along = nodes[to].pos - nodes[n].pos
-				if along.Magnitude > 45 and along.Magnitude < 74 and #nodes[to].links > 0 and not table.find(nodes[n].links, to) then
+				if
+					along.Magnitude > 45
+					and along.Magnitude < 74
+					and #nodes[to].links > 0
+					and not table.find(nodes[n].links, to)
+				then
 					table.insert(nodes[n].links, to)
 					local crossings = nodes[n].crossings or {}
 					nodes[n].crossings = crossings
-					crossings[to] = { offset = offset, axis = if math.abs(along.X) > math.abs(along.Z) then "NS" else "EW" }
+					crossings[to] =
+						{ offset = offset, axis = if math.abs(along.X) > math.abs(along.Z) then "NS" else "EW" }
 				end
 			end
 		end
@@ -202,8 +212,24 @@ local function make(role: string): Person?
 	Outfit.dress(rig, seed, role)
 	rig:SetAttribute("NpcSeed", seed)
 	return {
-		rig = rig, root = root, seed = seed, group = nil, home = CFrame.identity, anim = "", state = "stay",
-		until_ = 0, dir = Vector3.zero, from = 0, to = 0, along = 0, side = 0, halted = false, pace = 1, callId = nil, hideId = nil, path = nil,
+		rig = rig,
+		root = root,
+		seed = seed,
+		group = nil,
+		home = CFrame.identity,
+		anim = "",
+		state = "stay",
+		until_ = 0,
+		dir = Vector3.zero,
+		from = 0,
+		to = 0,
+		along = 0,
+		side = 0,
+		halted = false,
+		pace = 1,
+		callId = nil,
+		hideId = nil,
+		path = nil,
 	}
 end
 
@@ -270,7 +296,14 @@ local function place(p: Person, at: CFrame, anim: string, speed: number)
 	p.home, p.anim = at, anim
 	p.state = "stay"
 	sitDown(p, string.sub(anim, 1, 3) == "sit")
-	Outfit.hold(p.rig, if anim == "text" or anim == "sitText" then "Phone" elseif anim == "drink" then "Cup" elseif anim == "" and p.seed % 5 == 0 then "Bag" else nil)
+	Outfit.hold(
+		p.rig,
+		if anim == "text" or anim == "sitText"
+			then "Phone"
+			elseif anim == "drink" then "Cup"
+			elseif anim == "" and p.seed % 5 == 0 then "Bag"
+			else nil
+	)
 	play(p, anim, speed)
 	p.root.CFrame = at
 	p.rig.Parent = folder
@@ -430,7 +463,12 @@ local function carInFront(pos: Vector3, dir: Vector3): boolean
 		for _, t in { 0, 0.5, 1 } do
 			local rel = car.pos + car.vel * t - pos
 			local ahead = rel:Dot(dir)
-			if ahead > 1 and ahead < CAR_AHEAD and Vector3.new(rel.X - dir.X * ahead, 0, rel.Z - dir.Z * ahead).Magnitude < 9 and math.abs(rel.Y) < 8 then
+			if
+				ahead > 1
+				and ahead < CAR_AHEAD
+				and Vector3.new(rel.X - dir.X * ahead, 0, rel.Z - dir.Z * ahead).Magnitude < 9
+				and math.abs(rel.Y) < 8
+			then
 				return true
 			end
 		end
@@ -462,7 +500,9 @@ local function stroll(p: Person, dt: number)
 			-- Everybody finds a place of their own at the kerb.
 			local at, to = nodes[p.from].pos, nodes[p.to].pos
 			local over = Vector3.new(to.X - at.X, 0, to.Z - at.Z).Unit
-			local spot = at - over * (0.4 + p.seed % 7 * 0.8) + Vector3.new(-over.Z, 0, over.X) * (p.seed // 7 % 9 - 4) * 1.1
+			local spot = at
+				- over * (0.4 + p.seed % 7 * 0.8)
+				+ Vector3.new(-over.Z, 0, over.X) * (p.seed // 7 % 9 - 4) * 1.1
 			local pos = p.root.Position:Lerp(spot, 1 - math.exp(-dt * 1.6))
 			p.root.CFrame = CFrame.lookAt(pos, pos + p.root.CFrame.LookVector:Lerp(over, 1 - math.exp(-dt * 5)))
 		end
@@ -594,7 +634,15 @@ local function kill(p: Person, velocity: Vector3, spin: number, how: string)
 	blame("CitizenHurt", how, p.root.Position)
 end
 
-local function wound(p: Person, damage: number, from: Vector3, launch: Impact.Launch, dir: Vector3, how: string, hit: Body.Hit)
+local function wound(
+	p: Person,
+	damage: number,
+	from: Vector3,
+	launch: Impact.Launch,
+	dir: Vector3,
+	how: string,
+	hit: Body.Hit
+)
 	local dead = Body.take(p.rig, damage, hit)
 	p.pace = Limbs.pace(Body.brokenOf(p.rig))
 	p.rig:SetAttribute("HitAt", Workspace:GetServerTimeNow())
@@ -665,7 +713,13 @@ end
 
 -- A bullet of this player's, along `dir` for `range` studs: hurts the first citizen in its way and returns where it hit
 -- them and whether it killed.
-function AmbientCrowdController:Shot(origin: Vector3, dir: Vector3, range: number, damage: number, class: string): (Vector3?, boolean, boolean)
+function AmbientCrowdController:Shot(
+	origin: Vector3,
+	dir: Vector3,
+	range: number,
+	damage: number,
+	class: string
+): (Vector3?, boolean, boolean)
 	local best, bestAt, bestLimb = inWay(origin, dir, range)
 	if best == nil then
 		return nil, false, false
@@ -711,7 +765,12 @@ local function runOver()
 			continue
 		end
 		local at = root.CFrame:PointToObjectSpace(p.root.Position)
-		if math.abs(at.X) < size.X / 2 + 1 and math.abs(at.Z) < size.Z / 2 + 1.2 and math.abs(at.Y) < 7 and v:Dot(rel) > 0 then
+		if
+			math.abs(at.X) < size.X / 2 + 1
+			and math.abs(at.Z) < size.Z / 2 + 1.2
+			and math.abs(at.Y) < 7
+			and v:Dot(rel) > 0
+		then
 			local l = Impact.carLaunch(v.Magnitude)
 			kill(p, v.Unit * l.along + Vector3.new(0, l.up, 0), l.spin, "car")
 		end
@@ -762,7 +821,13 @@ local function onNeeded(id: number, pos: Vector3)
 	for _, p in everyone() do
 		local eye = p.root.Position + Vector3.new(0, 1.5, 0)
 		local d = (eye - pos).Magnitude
-		if d < bestDist and p.callId == nil and p.hideId == nil and p.state ~= "dead" and Limbs.armsLeft(Body.brokenOf(p.rig)) > 0 then
+		if
+			d < bestDist
+			and p.callId == nil
+			and p.hideId == nil
+			and p.state ~= "dead"
+			and Limbs.armsLeft(Body.brokenOf(p.rig)) > 0
+		then
 			local blocked = Workspace:Raycast(eye, pos - eye, rayParams)
 			if blocked == nil or (blocked.Position - pos).Magnitude < 4 then
 				best, bestDist = p, d
@@ -870,8 +935,14 @@ local function tell(camera: Vector3)
 	for i = 1, math.min(#near, TELL_MOST) do
 		local p = near[i].p
 		local pos = p.root.Position
-		local vel = if p.state == "walk" and not p.halted then p.root.CFrame.LookVector * WALK elseif p.state == "flee" or p.state == "hide" then p.root.CFrame.LookVector * RUN * p.pace else Vector3.zero
-		table.insert(words, string.format("%d %d %d %d", math.round(pos.X), math.round(pos.Z), math.round(vel.X), math.round(vel.Z)))
+		local vel = if p.state == "walk" and not p.halted
+			then p.root.CFrame.LookVector * WALK
+			elseif p.state == "flee" or p.state == "hide" then p.root.CFrame.LookVector * RUN * p.pace
+			else Vector3.zero
+		table.insert(
+			words,
+			string.format("%d %d %d %d", math.round(pos.X), math.round(pos.Z), math.round(vel.X), math.round(vel.Z))
+		)
 	end
 	if #words > 0 then
 		Net.fireServer("CrowdOnFoot", table.concat(words, ";"))

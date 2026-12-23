@@ -203,7 +203,14 @@ end
 
 -- Draws a grenade from its release to its blast: the ballistic path for landAt seconds, then still at blastPos
 -- until blastAt, then the explosion.
-local function launch(origin: Vector3, velocity: Vector3, landAt: number, blastPos: Vector3, blastAt: number, hurts: number?)
+local function launch(
+	origin: Vector3,
+	velocity: Vector3,
+	landAt: number,
+	blastPos: Vector3,
+	blastAt: number,
+	hurts: number?
+)
 	while #flying >= MAX_FLYING do
 		removeFlying(1)
 	end

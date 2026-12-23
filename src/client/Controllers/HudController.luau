@@ -531,7 +531,11 @@ local function drawMap(now: number, dt: number)
 		end
 	end
 	for _, b in netData do
-		dot(Vector3.new(b.x, 0, b.z), if b.kind == "crew" then Color3.fromRGB(90, 220, 120) elseif flash then RED else ORANGE, 10)
+		dot(
+			Vector3.new(b.x, 0, b.z),
+			if b.kind == "crew" then Color3.fromRGB(90, 220, 120) elseif flash then RED else ORANGE,
+			10
+		)
 	end
 	for i = used + 1, #dots do
 		dots[i].Visible = false

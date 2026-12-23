@@ -43,8 +43,20 @@ local SEATS: { [string]: { number } } = {
 
 -- Cars with a bench behind, and where the front of its backrest is.
 local BENCH: { [string]: number } = {
-	BrandtKestrel = 3.6, HaldenRidge = 3.7, HaldenBaron = 3.9, HaldenHauler = 2.6, VoltraSlab = 2.9, BrandtRegent = 4, AshcombeMonarch = 4.5,
-	KaitoSora = 3.5, VoltraArc = 3.8, BrandtArlo = 3.5, KaitoMino = 3.6, HaldenSentinel = 3.9, TaxiCab = 3.9, HaldenBulwark = 3.4,
+	BrandtKestrel = 3.6,
+	HaldenRidge = 3.7,
+	HaldenBaron = 3.9,
+	HaldenHauler = 2.6,
+	VoltraSlab = 2.9,
+	BrandtRegent = 4,
+	AshcombeMonarch = 4.5,
+	KaitoSora = 3.5,
+	VoltraArc = 3.8,
+	BrandtArlo = 3.5,
+	KaitoMino = 3.6,
+	HaldenSentinel = 3.9,
+	TaxiCab = 3.9,
+	HaldenBulwark = 3.4,
 }
 
 local GRAVITY, MOUNT_Y = 196.2, -0.5 -- as in Graybox (which requires this module)
@@ -72,10 +84,24 @@ function Cabin.of(spec: Vehicles.VehicleSpec): Seat
 	local ground = -(-MOUNT_Y + (s.restLength - spec.mass * GRAVITY / 4 / s.stiffness) + spec.wheelRadius)
 	local seat: Seat
 	if spec.bike then
-		seat = { root = Vector3.new(0, ground + 3.35, 0.75), lean = -math.rad(26), wheel = nil, legY = ground + 2.4, bike = true, ground = ground }
+		seat = {
+			root = Vector3.new(0, ground + 3.35, 0.75),
+			lean = -math.rad(26),
+			wheel = nil,
+			legY = ground + 2.4,
+			bike = true,
+			ground = ground,
+		}
 	else
 		local d = SEATS[spec.asset]
-			or { -spec.size.X * 0.2, spec.size.Y * 0.27, -spec.size.Z * 0.04 + 0.6, spec.size.Y * 0.27 + 1.6, -spec.size.Z * 0.04 - 0.8, spec.size.Y }
+			or {
+				-spec.size.X * 0.2,
+				spec.size.Y * 0.27,
+				-spec.size.Z * 0.04 + 0.6,
+				spec.size.Y * 0.27 + 1.6,
+				-spec.size.Z * 0.04 - 0.8,
+				spec.size.Y,
+			}
 		local low = d[6] < 5.4
 		-- As high as the cushion says, but the head stays under the roof.
 		local y = math.min(d[2] + 1.35, d[6] - 2.72)
@@ -115,26 +141,69 @@ function Cabin.places(spec: Vehicles.VehicleSpec): { Place }
 	local front = Cabin.of(spec).root
 	local out = spec.size.X / 2 + 0.5
 	local list: { Place } = {
-		{ name = "Driver", seat = "DriverSeat", root = front, side = -1, door = Vector3.new(-out, 0.5, -spec.size.Z * 0.05) },
+		{
+			name = "Driver",
+			seat = "DriverSeat",
+			root = front,
+			side = -1,
+			door = Vector3.new(-out, 0.5, -spec.size.Z * 0.05),
+		},
 	}
 	if spec.asset == "VeranoTransitBus" then
 		for i, z in { -8.6, -5.4, -2.2, 4.4, 7.6, 10.8 } do
 			for _, side in { 1, -1 } do
 				local name = `Row{i}{if side > 0 then "R" else "L"}`
-				table.insert(list, { name = name, seat = "Seat_" .. name, root = Vector3.new(2.25 * side, front.Y - 0.3, z - 0.6), side = 1, door = Vector3.new(out, 0.5, -16.4), shared = true })
+				table.insert(
+					list,
+					{
+						name = name,
+						seat = "Seat_" .. name,
+						root = Vector3.new(2.25 * side, front.Y - 0.3, z - 0.6),
+						side = 1,
+						door = Vector3.new(out, 0.5, -16.4),
+						shared = true,
+					}
+				)
 			end
 		end
 	elseif spec.bike then
-		table.insert(list, { name = "Pillion", seat = "Seat_Pillion", root = front + Vector3.new(0, 0.2, 1.3), side = 1, door = Vector3.new(out, 0.5, 1.2) })
+		table.insert(
+			list,
+			{
+				name = "Pillion",
+				seat = "Seat_Pillion",
+				root = front + Vector3.new(0, 0.2, 1.3),
+				side = 1,
+				door = Vector3.new(out, 0.5, 1.2),
+			}
+		)
 	elseif not spec.tracks then
 		local right = front * Vector3.new(-1, 1, 1)
-		table.insert(list, { name = "Passenger", seat = "Seat_Passenger", root = right, side = 1, door = Vector3.new(out, 0.5, -spec.size.Z * 0.05) })
+		table.insert(
+			list,
+			{
+				name = "Passenger",
+				seat = "Seat_Passenger",
+				root = right,
+				side = 1,
+				door = Vector3.new(out, 0.5, -spec.size.Z * 0.05),
+			}
+		)
 		local bench = BENCH[spec.asset]
 		if bench then
 			for _, side in { -1, 1 } do
 				local name = if side < 0 then "RearLeft" else "RearRight"
 				local at = Vector3.new(math.abs(front.X) * 0.92 * side, front.Y, bench - 0.5)
-				table.insert(list, { name = name, seat = "Seat_" .. name, root = at, side = side, door = Vector3.new(out * side, 0.5, bench - 0.6) })
+				table.insert(
+					list,
+					{
+						name = name,
+						seat = "Seat_" .. name,
+						root = at,
+						side = side,
+						door = Vector3.new(out * side, 0.5, bench - 0.6),
+					}
+				)
 			end
 		end
 	end
@@ -195,7 +264,8 @@ function Cabin.pose(spec: Vehicles.VehicleSpec, drive: Drive): Pose
 	local arms: { CFrame } = {}
 	for i, side in { 1, -1 } do
 		-- The block runs from the hand back past the ribs: a bent arm with the elbow low.
-		local elbow = torso * Vector3.new(side * (if seat.bike then 1.55 else 0.8), if seat.bike then 0.7 else 0.28, 0.1)
+		local elbow = torso
+			* Vector3.new(side * (if seat.bike then 1.55 else 0.8), if seat.bike then 0.7 else 0.28, 0.1)
 		arms[i] = limb(hands[i], elbow, torso.RightVector)
 	end
 	local legs: { CFrame } = {}
@@ -205,12 +275,20 @@ function Cabin.pose(spec: Vehicles.VehicleSpec, drive: Drive): Pose
 			legs[i] = limb(Vector3.new(side * 0.95, seat.ground + 1.0, 0.35), hip, Vector3.xAxis)
 		else
 			local x = seat.root.X + side * 0.5
-			legs[i] = limb(Vector3.new(x, seat.legY - 0.16, seat.root.Z - 1.95), Vector3.new(x, seat.legY, seat.root.Z), Vector3.xAxis)
+			legs[i] = limb(
+				Vector3.new(x, seat.legY - 0.16, seat.root.Z - 1.95),
+				Vector3.new(x, seat.legY, seat.root.Z),
+				Vector3.xAxis
+			)
 		end
 	end
 	local inverse = torso:Inverse()
 	local head = CFrame.new(0, if seat.bike then 1.5 else 1.44, 0)
-		* CFrame.Angles(-seat.lean + (drive.nod or 0), -(drive.look or 0) - math.clamp(angle * 0.22, -0.42, 0.42), (drive.sway or 0) * 0.6)
+		* CFrame.Angles(
+			-seat.lean + (drive.nod or 0),
+			-(drive.look or 0) - math.clamp(angle * 0.22, -0.42, 0.42),
+			(drive.sway or 0) * 0.6
+		)
 	return {
 		RootJoint = torsoRel,
 		Neck = head,
@@ -230,11 +308,25 @@ function Cabin.ride(spec: Vehicles.VehicleSpec, place: Place, look: number): Pos
 	local pose: Pose = { RootJoint = torsoRel, Neck = CFrame.new(0, 1.5, 0) * CFrame.Angles(-seat.lean, -look, 0) }
 	for _, side in { -1, 1 } do
 		local name = if side < 0 then "Left" else "Right"
-		local lap = place.root + (if seat.bike then Vector3.new(side * 0.5, 0.2, -1.5) else Vector3.new(side * 0.55, seat.legY - place.root.Y + 0.62, -1.15))
-		pose[name .. " Shoulder"] = torso:Inverse() * limb(lap, torso * Vector3.new(side * 1.25, 0.75, 0.1), torso.RightVector)
+		local lap = place.root
+			+ (
+				if seat.bike
+					then Vector3.new(side * 0.5, 0.2, -1.5)
+					else Vector3.new(side * 0.55, seat.legY - place.root.Y + 0.62, -1.15)
+			)
+		pose[name .. " Shoulder"] = torso:Inverse()
+			* limb(lap, torso * Vector3.new(side * 1.25, 0.75, 0.1), torso.RightVector)
 		local leg = if seat.bike
-			then limb(Vector3.new(side * 1, seat.ground + 1.5, place.root.Z - 0.5), torso * Vector3.new(side * 0.62, -0.85, 0), Vector3.xAxis)
-			else limb(Vector3.new(place.root.X + side * 0.5, seat.legY - 0.16, place.root.Z - 1.95), Vector3.new(place.root.X + side * 0.5, seat.legY, place.root.Z), Vector3.xAxis)
+			then limb(
+				Vector3.new(side * 1, seat.ground + 1.5, place.root.Z - 0.5),
+				torso * Vector3.new(side * 0.62, -0.85, 0),
+				Vector3.xAxis
+			)
+			else limb(
+				Vector3.new(place.root.X + side * 0.5, seat.legY - 0.16, place.root.Z - 1.95),
+				Vector3.new(place.root.X + side * 0.5, seat.legY, place.root.Z),
+				Vector3.xAxis
+			)
 		pose[name .. " Hip"] = torso:Inverse() * leg
 	end
 	return pose

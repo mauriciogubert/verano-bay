@@ -24,7 +24,6 @@ type Piece = {
 local V = Vector3.new
 local BLACK = rgb(28, 28, 36)
 local FABRIC = Enum.Material.Fabric
-local METAL = Enum.Material.Metal
 
 local PIECES: { [string]: { Piece } } = {
 	helmet1 = {
@@ -39,7 +38,13 @@ local PIECES: { [string]: { Piece } } = {
 		{ on = "head", size = V(0.16, 0.62, 0.8), at = V(-0.7, 0.04, 0.08), color = rgb(65, 76, 46) },
 		{ on = "head", size = V(0.16, 0.62, 0.8), at = V(0.7, 0.04, 0.08), color = rgb(65, 76, 46) },
 		{ on = "head", size = V(1.36, 0.12, 0.26), at = V(0, 0.38, -0.72), color = rgb(65, 76, 46) },
-		{ on = "head", size = V(1.1, 0.26, 0.12), at = V(0, 0.16, -0.68), color = rgb(143, 212, 232), material = Enum.Material.Glass },
+		{
+			on = "head",
+			size = V(1.1, 0.26, 0.12),
+			at = V(0, 0.16, -0.68),
+			color = rgb(143, 212, 232),
+			material = Enum.Material.Glass,
+		},
 		{ on = "head", size = V(0.36, 0.26, 0.2), at = V(0, 0.68, -0.68), color = BLACK },
 	},
 	mask1 = {
@@ -57,32 +62,112 @@ local PIECES: { [string]: { Piece } } = {
 		{ on = "head", size = V(0.16, 0.12, 0.1), at = V(0, -0.12, -1.02), color = BLACK },
 		{ on = "head", size = V(0.28, 0.1, 0.06), at = V(-0.3, 0.16, -0.71), color = BLACK, turn = V(0, 0, -16) },
 		{ on = "head", size = V(0.28, 0.1, 0.06), at = V(0.3, 0.16, -0.71), color = BLACK, turn = V(0, 0, 16) },
-		{ on = "head", size = V(0.16, 0.46, 0.4), at = V(-0.42, 0.7, -0.5), color = rgb(255, 138, 40), shape = "wedge", turn = V(0, 90, 0) },
-		{ on = "head", size = V(0.16, 0.46, 0.4), at = V(0.42, 0.7, -0.5), color = rgb(255, 138, 40), shape = "wedge", turn = V(0, -90, 0) },
+		{
+			on = "head",
+			size = V(0.16, 0.46, 0.4),
+			at = V(-0.42, 0.7, -0.5),
+			color = rgb(255, 138, 40),
+			shape = "wedge",
+			turn = V(0, 90, 0),
+		},
+		{
+			on = "head",
+			size = V(0.16, 0.46, 0.4),
+			at = V(0.42, 0.7, -0.5),
+			color = rgb(255, 138, 40),
+			shape = "wedge",
+			turn = V(0, -90, 0),
+		},
 	},
 	vest1 = {
 		{ on = "torso", size = V(1.8, 1.6, 0.16), at = V(0, -0.1, -0.56), color = rgb(36, 66, 128), material = FABRIC },
 		{ on = "torso", size = V(1.8, 1.6, 0.16), at = V(0, -0.1, 0.56), color = rgb(36, 66, 128), material = FABRIC },
-		{ on = "torso", size = V(0.36, 0.12, 1.28), at = V(-0.6, 1.02, 0), color = rgb(36, 66, 128), material = FABRIC },
+		{
+			on = "torso",
+			size = V(0.36, 0.12, 1.28),
+			at = V(-0.6, 1.02, 0),
+			color = rgb(36, 66, 128),
+			material = FABRIC,
+		},
 		{ on = "torso", size = V(0.36, 0.12, 1.28), at = V(0.6, 1.02, 0), color = rgb(36, 66, 128), material = FABRIC },
-		{ on = "torso", size = V(0.36, 0.4, 0.16), at = V(-0.6, 0.84, -0.56), color = rgb(36, 66, 128), material = FABRIC },
-		{ on = "torso", size = V(0.36, 0.4, 0.16), at = V(0.6, 0.84, -0.56), color = rgb(36, 66, 128), material = FABRIC },
-		{ on = "torso", size = V(0.36, 0.4, 0.16), at = V(-0.6, 0.84, 0.56), color = rgb(36, 66, 128), material = FABRIC },
-		{ on = "torso", size = V(0.36, 0.4, 0.16), at = V(0.6, 0.84, 0.56), color = rgb(36, 66, 128), material = FABRIC },
-		{ on = "torso", size = V(0.5, 0.36, 0.08), at = V(-0.42, 0.3, -0.66), color = rgb(58, 90, 156), material = FABRIC },
-		{ on = "torso", size = V(0.5, 0.36, 0.08), at = V(0.42, 0.3, -0.66), color = rgb(58, 90, 156), material = FABRIC },
+		{
+			on = "torso",
+			size = V(0.36, 0.4, 0.16),
+			at = V(-0.6, 0.84, -0.56),
+			color = rgb(36, 66, 128),
+			material = FABRIC,
+		},
+		{
+			on = "torso",
+			size = V(0.36, 0.4, 0.16),
+			at = V(0.6, 0.84, -0.56),
+			color = rgb(36, 66, 128),
+			material = FABRIC,
+		},
+		{
+			on = "torso",
+			size = V(0.36, 0.4, 0.16),
+			at = V(-0.6, 0.84, 0.56),
+			color = rgb(36, 66, 128),
+			material = FABRIC,
+		},
+		{
+			on = "torso",
+			size = V(0.36, 0.4, 0.16),
+			at = V(0.6, 0.84, 0.56),
+			color = rgb(36, 66, 128),
+			material = FABRIC,
+		},
+		{
+			on = "torso",
+			size = V(0.5, 0.36, 0.08),
+			at = V(-0.42, 0.3, -0.66),
+			color = rgb(58, 90, 156),
+			material = FABRIC,
+		},
+		{
+			on = "torso",
+			size = V(0.5, 0.36, 0.08),
+			at = V(0.42, 0.3, -0.66),
+			color = rgb(58, 90, 156),
+			material = FABRIC,
+		},
 		{ on = "torso", size = V(1.84, 0.2, 0.2), at = V(0, -0.35, -0.56), color = rgb(21, 41, 79), material = FABRIC },
 	},
 	vest2 = {
-		{ on = "torso", size = V(1.94, 1.86, 0.26), at = V(0, -0.08, -0.6), color = rgb(59, 63, 73), material = FABRIC },
+		{
+			on = "torso",
+			size = V(1.94, 1.86, 0.26),
+			at = V(0, -0.08, -0.6),
+			color = rgb(59, 63, 73),
+			material = FABRIC,
+		},
 		{ on = "torso", size = V(1.94, 1.86, 0.26), at = V(0, -0.08, 0.6), color = rgb(59, 63, 73), material = FABRIC },
-		{ on = "torso", size = V(0.46, 0.18, 1.46), at = V(-0.62, 1.02, 0), color = rgb(59, 63, 73), material = FABRIC },
+		{
+			on = "torso",
+			size = V(0.46, 0.18, 1.46),
+			at = V(-0.62, 1.02, 0),
+			color = rgb(59, 63, 73),
+			material = FABRIC,
+		},
 		{ on = "torso", size = V(0.46, 0.18, 1.46), at = V(0.62, 1.02, 0), color = rgb(59, 63, 73), material = FABRIC },
 		{ on = "torso", size = V(1.3, 0.62, 0.08), at = V(0, 0.4, -0.76), color = rgb(92, 99, 114), material = FABRIC },
 		{ on = "torso", size = V(0.86, 0.2, 0.06), at = V(0, 0.44, -0.81), color = rgb(255, 202, 58) },
-		{ on = "torso", size = V(0.5, 0.54, 0.2), at = V(-0.6, -0.55, -0.8), color = rgb(38, 41, 50), material = FABRIC },
+		{
+			on = "torso",
+			size = V(0.5, 0.54, 0.2),
+			at = V(-0.6, -0.55, -0.8),
+			color = rgb(38, 41, 50),
+			material = FABRIC,
+		},
 		{ on = "torso", size = V(0.5, 0.54, 0.2), at = V(0, -0.55, -0.8), color = rgb(38, 41, 50), material = FABRIC },
-		{ on = "torso", size = V(0.5, 0.54, 0.2), at = V(0.6, -0.55, -0.8), color = rgb(38, 41, 50), material = FABRIC },
+		{
+			on = "torso",
+			size = V(0.5, 0.54, 0.2),
+			at = V(0.6, -0.55, -0.8),
+			color = rgb(38, 41, 50),
+			material = FABRIC,
+		},
 	},
 	gloves1 = {
 		{ on = "arms", size = V(1.08, 0.5, 1.08), at = V(0, -0.79, 0), color = rgb(255, 138, 40), material = FABRIC },
@@ -91,16 +176,40 @@ local PIECES: { [string]: { Piece } } = {
 	gloves2 = {
 		{ on = "arms", size = V(1.08, 0.5, 1.08), at = V(0, -0.79, 0), color = BLACK, material = FABRIC },
 		{ on = "arms", size = V(1.12, 0.14, 1.12), at = V(0, -0.48, 0), color = rgb(36, 184, 176), material = FABRIC },
-		{ on = "arms", size = V(0.6, 0.24, 0.08), at = V(0, -0.72, -0.54), color = rgb(36, 184, 176), material = FABRIC },
+		{
+			on = "arms",
+			size = V(0.6, 0.24, 0.08),
+			at = V(0, -0.72, -0.54),
+			color = rgb(36, 184, 176),
+			material = FABRIC,
+		},
 	},
 	shoes1 = {
-		{ on = "legs", size = V(1.08, 0.36, 1.26), at = V(0, -0.74, -0.08), color = rgb(232, 64, 58), material = FABRIC },
+		{
+			on = "legs",
+			size = V(1.08, 0.36, 1.26),
+			at = V(0, -0.74, -0.08),
+			color = rgb(232, 64, 58),
+			material = FABRIC,
+		},
 		{ on = "legs", size = V(1.12, 0.14, 1.34), at = V(0, -0.94, -0.08), color = rgb(250, 248, 240) },
 		{ on = "legs", size = V(0.5, 0.08, 0.4), at = V(0, -0.54, -0.42), color = rgb(250, 248, 240) },
 	},
 	shoes2 = {
-		{ on = "legs", size = V(1.1, 0.76, 1.1), at = V(0, -0.5, 0), color = rgb(74, 53, 36), material = Enum.Material.Leather },
-		{ on = "legs", size = V(1.1, 0.34, 1.34), at = V(0, -0.72, -0.1), color = rgb(74, 53, 36), material = Enum.Material.Leather },
+		{
+			on = "legs",
+			size = V(1.1, 0.76, 1.1),
+			at = V(0, -0.5, 0),
+			color = rgb(74, 53, 36),
+			material = Enum.Material.Leather,
+		},
+		{
+			on = "legs",
+			size = V(1.1, 0.34, 1.34),
+			at = V(0, -0.72, -0.1),
+			color = rgb(74, 53, 36),
+			material = Enum.Material.Leather,
+		},
 		{ on = "legs", size = V(1.14, 0.14, 1.4), at = V(0, -0.94, -0.1), color = BLACK },
 		{ on = "legs", size = V(1.14, 0.12, 1.14), at = V(0, -0.14, 0), color = rgb(214, 170, 116), material = FABRIC },
 	},
@@ -208,7 +317,8 @@ function WornGear.apply(character: Model, worn: { [string]: string })
 						scale = limb.Size / limbs.drawn
 					elseif not r6 then
 						-- Hands and feet are short parts at the end of the limb the piece was drawn for.
-						scale = Vector3.new(limb.Size.X, 1, limb.Size.Z) / Vector3.new(1, 1, if piece.on == "legs" then 1.2 else 1)
+						scale = Vector3.new(limb.Size.X, 1, limb.Size.Z)
+							/ Vector3.new(1, 1, if piece.on == "legs" then 1.2 else 1)
 						drop = 1 - limb.Size.Y / 2
 					end
 					buildPiece(piece, limb, scale, drop).Parent = model

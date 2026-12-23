@@ -44,7 +44,12 @@ local function cars(): { Car }
 			local d = (root.Position - pos).Magnitude
 			if spec and (d < LIST_RANGE or keys[id]) then
 				table.insert(list, {
-					model = model :: Model, id = id, name = spec.displayName, distance = d, copied = keys[id] == true, lock = model:GetAttribute("Lock"),
+					model = model :: Model,
+					id = id,
+					name = spec.displayName,
+					distance = d,
+					copied = keys[id] == true,
+					lock = model:GetAttribute("Lock"),
 				})
 			end
 		end
@@ -64,7 +69,7 @@ local function ownerOf(id: number): Model?
 	return nil
 end
 
-local function open(page: Frame, phone: any): () -> ()
+local function open(page: Frame, _phone: any): () -> ()
 	local scan = Kit.frame(page, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1))
 	local list = Kit.list(page, 4, 10)
 
@@ -78,15 +83,39 @@ local function open(page: Frame, phone: any): () -> ()
 	sweep.Rotation = 90
 	sweep.Parent = rim
 	Kit.icon(ring, Art.apps.cloner, UDim2.new(0.5, -40, 0.5, -58), 80)
-	local percent = Kit.text(ring, "0%", 26, { font = Kit.HEAVY, align = Enum.TextXAlignment.Center, at = UDim2.new(0, 0, 0.5, 30) })
-	local title = Kit.text(scan, "", 22, { font = Kit.HEAVY, align = Enum.TextXAlignment.Center, at = UDim2.fromOffset(0, 244) })
-	local where = Kit.text(scan, "", 16, { color = Kit.SOFT, align = Enum.TextXAlignment.Center, at = UDim2.fromOffset(20, 276), size = UDim2.new(1, -40, 0, 44), wrap = true })
+	local percent = Kit.text(
+		ring,
+		"0%",
+		26,
+		{ font = Kit.HEAVY, align = Enum.TextXAlignment.Center, at = UDim2.new(0, 0, 0.5, 30) }
+	)
+	local title =
+		Kit.text(scan, "", 22, { font = Kit.HEAVY, align = Enum.TextXAlignment.Center, at = UDim2.fromOffset(0, 244) })
+	local where = Kit.text(
+		scan,
+		"",
+		16,
+		{
+			color = Kit.SOFT,
+			align = Enum.TextXAlignment.Center,
+			at = UDim2.fromOffset(20, 276),
+			size = UDim2.new(1, -40, 0, 44),
+			wrap = true,
+		}
+	)
 	local bars: { Frame } = {}
 	for i = 1, 5 do
 		local h = 10 + i * 9
 		bars[i] = Kit.frame(scan, UDim2.new(0.5, -62 + (i - 1) * 26, 0, 388 - h), UDim2.fromOffset(18, h), Kit.LINE, 4)
 	end
-	local hold = Kit.button(scan, "Hold to copy", Kit.BLUE, function() end, UDim2.new(1, -60, 0, 62), UDim2.fromOffset(30, 412))
+	local hold = Kit.button(
+		scan,
+		"Hold to copy",
+		Kit.BLUE,
+		function() end,
+		UDim2.new(1, -60, 0, 62),
+		UDim2.fromOffset(30, 412)
+	)
 	hold.TextSize = 20
 	Kit.button(scan, "Stop", Kit.CARD, function()
 		Net.fireServer("KeyCopy", false)
@@ -102,12 +131,18 @@ local function open(page: Frame, phone: any): () -> ()
 		end
 	end
 	hold.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
 			setHold(true)
 		end
 	end)
 	hold.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
 			setHold(false)
 		end
 	end)
@@ -141,24 +176,31 @@ local function open(page: Frame, phone: any): () -> ()
 			Kit.row(list, {
 				icon = Art.apps.cloner,
 				title = car.name,
-				sub = if car.lock ~= "key" then `Open, {away}` elseif car.copied then `Key copied, {away}` else `Locked, {away}`,
+				sub = if car.lock ~= "key"
+					then `Open, {away}`
+					elseif car.copied then `Key copied, {away}`
+					else `Locked, {away}`,
 				subColor = if car.copied then Kit.GREEN else nil,
 				buttons = if car.lock ~= "key"
 					then nil
-					elseif car.copied then { {
-						text = "Unlock",
-						color = if car.distance <= CarConfig.unlockRange then Kit.GREEN else Kit.LINE,
-						tap = function()
-							Net.fireServer("KeyUnlock", car.id)
-						end,
-					} }
-					else { {
-						text = "Find",
-						tap = function()
-							player:SetAttribute("KeyTargetOff", nil)
-							Net.fireServer("KeyScan", car.id)
-						end,
-					} },
+					elseif car.copied then {
+						{
+							text = "Unlock",
+							color = if car.distance <= CarConfig.unlockRange then Kit.GREEN else Kit.LINE,
+							tap = function()
+								Net.fireServer("KeyUnlock", car.id)
+							end,
+						},
+					}
+					else {
+						{
+							text = "Find",
+							tap = function()
+								player:SetAttribute("KeyTargetOff", nil)
+								Net.fireServer("KeyScan", car.id)
+							end,
+						},
+					},
 			})
 		end
 	end

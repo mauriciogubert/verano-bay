@@ -19,7 +19,13 @@ local PIVOT = Vector3.new(0, 6.4, 1) -- the same as TankService
 local TURN = math.rad(70) -- a second
 local SEND_EVERY = 0.12
 
-type Tank = { root: BasePart, spec: Vehicles.VehicleSpec, parts: { { weld: Weld, rest: CFrame } }, yaw: number, pitch: number }
+type Tank = {
+	root: BasePart,
+	spec: Vehicles.VehicleSpec,
+	parts: { { weld: Weld, rest: CFrame } },
+	yaw: number,
+	pitch: number,
+}
 
 local TankController = {}
 local tanks: { [Model]: Tank } = {}
@@ -86,7 +92,8 @@ local function drive(car: Model, t: Tank, dt: number)
 	-- The ring sits where the shell would land.
 	local barrel = pivot * CFrame.Angles(0, t.yaw, 0) * CFrame.Angles(t.pitch, 0, 0)
 	local shot = Workspace:Raycast(barrel * Vector3.new(0, 0, -20), barrel.LookVector * 900, params)
-	local at, seen = camera:WorldToViewportPoint(if shot then shot.Position else barrel.Position + barrel.LookVector * 900)
+	local at, seen =
+		camera:WorldToViewportPoint(if shot then shot.Position else barrel.Position + barrel.LookVector * 900)
 	ring.Visible = seen
 	ring.Position = UDim2.fromOffset(at.X, at.Y)
 end

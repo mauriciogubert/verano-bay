@@ -108,7 +108,7 @@ CarMods.tuning = {
 	{ id = "tires", name = "Tires", what = "Holds the road", price = { 2500, 5500, 11000 } },
 	{ id = "armor", name = "Armor", what = "Takes more damage", price = { 5000, 12000, 24000 } },
 }
-CarMods.levelNames = { [0] = "Factory", "Street", "Sport", "Race" }
+CarMods.levelNames = { [0] = "Factory", [1] = "Street", [2] = "Sport", [3] = "Race" }
 CarMods.gain = { power = 0.09, top = 0.035, brakes = 0.1, grip = 0.045, health = 0.25 } -- per level
 
 CarMods.repairPrice = 1200 -- for a car with nothing left, worth 40,000

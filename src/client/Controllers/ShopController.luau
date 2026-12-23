@@ -91,7 +91,7 @@ local function heading(order: number, text: string)
 	local f = row(order)
 	f.Size = UDim2.new(1, -8, 0, 26)
 	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, 0, 1, 0)
+	l.Size = UDim2.fromScale(1, 1)
 	l.BackgroundTransparency = 1
 	l.Font = Enum.Font.GothamBlack
 	l.TextSize = 14

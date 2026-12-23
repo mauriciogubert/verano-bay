@@ -28,7 +28,7 @@ local function count(t)
 end
 
 local function dataConfig(overrides)
-	local config = { schemaVersion = 2, receiptHistory = 50, storeName = "PlayerData", loadTimeoutSeconds = 120 }
+	local config = { schemaVersion = 3, receiptHistory = 50, storeName = "PlayerData", loadTimeoutSeconds = 120 }
 	for k, v in overrides do
 		config[k] = v
 	end
@@ -39,7 +39,7 @@ return {
 	["a new player loads with the starting save"] = function()
 		local world = boot()
 		local you = joinAndWait(world, world.newPlayer("You", 1))
-		expect.truthy(world.hasLog("[Data] loaded You v2 cash=2500"), "loaded line")
+		expect.truthy(world.hasLog("[Data] loaded You v3 cash=2500"), "loaded line")
 		expect.eq(you:GetAttribute("Cash"), 2500, "Cash attribute")
 		expect.eq(count(world.require("src/server/Services/DataService.luau"):GetData(you).ownedCars), 1, "starter car")
 	end,
@@ -55,7 +55,7 @@ return {
 
 		local world2 = boot({ saved = saved })
 		local again = joinAndWait(world2, world2.newPlayer("You", 1))
-		expect.truthy(world2.hasLog("[Data] loaded You v2 cash=2600"), "restart keeps 2600")
+		expect.truthy(world2.hasLog("[Data] loaded You v3 cash=2600"), "restart keeps 2600")
 		expect.eq(count(world2.require("src/server/Services/DataService.luau"):GetData(again).ownedCars), 1, "one car")
 	end,
 	["the client's copy of Cash is ignored"] = function()
@@ -91,11 +91,11 @@ return {
 		expect.eq(p.kicked, "We couldn't load your save. Please rejoin.")
 	end,
 	["a save from newer code kicks out-of-date and stays untouched"] = function()
-		local saved = { ["4"] = { version = 3, cash = 5 } } -- the code is at schema v2
+		local saved = { ["4"] = { version = 4, cash = 5 } } -- the code is at schema v3
 		local world = boot({ saved = saved })
 		local p = joinAndWait(world, world.newPlayer("Newer", 4))
 		expect.eq(p.kicked, "This server is out of date. Please rejoin.", "kick")
-		expect.deepEq(saved["4"], { version = 3, cash = 5 }, "save untouched")
+		expect.deepEq(saved["4"], { version = 4, cash = 5 }, "save untouched")
 	end,
 	["Grant rejects bad amounts and unloaded players"] = function()
 		local world = boot()

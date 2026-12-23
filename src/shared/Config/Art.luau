@@ -5,7 +5,12 @@ export type Icon = { image: string, offset: Vector2, size: Vector2 }
 
 local Art = {}
 
-local ATLAS = { "rbxassetid://79028402918951", "rbxassetid://81257907975928", "rbxassetid://138927136183624", "rbxassetid://131346644890809" }
+local ATLAS = {
+	"rbxassetid://79028402918951",
+	"rbxassetid://81257907975928",
+	"rbxassetid://138927136183624",
+	"rbxassetid://131346644890809",
+}
 local NAMES = {
 	"coffee pizza burger donut noodles sushi icecream bread fish shrimp tea cocktail wine beer apple carrot",
 	"flower book record note shirt dress scissors needle gem watch crown hammer wrench tire car fuel",
@@ -28,7 +33,8 @@ Art.icons.mic = { image = "rbxassetid://75898099967955", offset = Vector2.zero, 
 Art.icons.bed = { image = "rbxassetid://89929608024373", offset = Vector2.zero, size = Vector2.zero }
 
 -- Pixel-style item icons.
-local ITEMS = "P9 RV6 MX R12 K7 SR1 FRAG STUN fist medkit bar soda plate helmet1 helmet2 vest1 vest2 gloves1 gloves2 shoes1 shoes2 mask1 mask2 bag1 bag2 bag3 lock chest"
+local ITEMS =
+	"P9 RV6 MX R12 K7 SR1 FRAG STUN fist medkit bar soda plate helmet1 helmet2 vest1 vest2 gloves1 gloves2 shoes1 shoes2 mask1 mask2 bag1 bag2 bag3 lock chest"
 Art.items = {} :: { [string]: Icon }
 for i, name in string.split(ITEMS, " ") do
 	Art.items[name] = {
@@ -126,7 +132,9 @@ Art.apps = sheet(
 	256
 )
 
-for name, icon in sheet("rbxassetid://131658274084597", "maps garage passive reminders clothes call hangup armory", 4, 256, 256) do
+for name, icon in
+	sheet("rbxassetid://131658274084597", "maps garage passive reminders clothes call hangup armory", 4, 256, 256)
+do
 	Art.apps[name] = icon
 end
 Art.pin = "rbxassetid://105060771201328" -- a map pin, white: tint it

@@ -631,7 +631,10 @@ local function update(dt: number)
 	local function tell(pitch: number)
 		if
 			now - lastAimSentAt >= AIM_SEND_INTERVAL
-			and (math.abs(pitch - lastAimSent) > AIM_SEND_DELTA or math.abs(Aim.angleDiff(lastYawSent, lookYaw)) > AIM_SEND_DELTA * 2)
+			and (
+				math.abs(pitch - lastAimSent) > AIM_SEND_DELTA
+				or math.abs(Aim.angleDiff(lastYawSent, lookYaw)) > AIM_SEND_DELTA * 2
+			)
 		then
 			sendAimPitch(pitch, lookYaw)
 		end
@@ -850,9 +853,11 @@ local function shoot()
 		dir = camera.CFrame.LookVector
 	end
 	if bloom > 0.01 and not isScoped() then
-		dir = (CFrame.lookAlong(Vector3.zero, dir)
-			* CFrame.Angles(0, 0, rand() * math.pi * 2)
-			* CFrame.Angles(math.rad(bloom * math.sqrt(rand())), 0, 0)).LookVector
+		dir = (CFrame.lookAlong(Vector3.zero, dir) * CFrame.Angles(0, 0, rand() * math.pi * 2) * CFrame.Angles(
+			math.rad(bloom * math.sqrt(rand())),
+			0,
+			0
+		)).LookVector
 	end
 	Net.fireServer("FireWeapon", d.id, from, dir)
 	player:SetAttribute("LocalShotAt", now)
@@ -866,15 +871,15 @@ local function shoot()
 	local dirs = if d.pellets > 1 then Logic.spread(dir, d.pellets, d.spreadDeg, rng) else { dir }
 	for _, pellet in dirs do
 		local result = Workspace:Raycast(from, pellet * d.range, params)
-		local reach = if result then (result.Position - from).Magnitude else d.range
-		local citizen, killed, head = nil :: Vector3?, false, false
+		local flight = if result then (result.Position - from).Magnitude else d.range
+		local citizen, killed, inHead = nil :: Vector3?, false, false
 		if not d.stun then
-			citizen, killed, head = AmbientCrowd:Shot(from, pellet, reach, d.damage, d.class)
+			citizen, killed, inHead = AmbientCrowd:Shot(from, pellet, flight, d.damage, d.class)
 		end
 		Tracer.draw(from, citizen or if result then result.Position else from + pellet * d.range)
 		if citizen then
 			Blood.burst(citizen, -pellet)
-			Feedback:Hit(citizen, if head then d.damage * 2 else d.damage, head, killed)
+			Feedback:Hit(citizen, if inHead then d.damage * 2 else d.damage, inHead, killed)
 		elseif result and isFlesh(result.Instance) then
 			noteTarget(result.Instance, now)
 			if d.stun ~= true then
@@ -1029,17 +1034,6 @@ local function watchTargets(now: number)
 			paintHit(now)
 		end
 	end
-end
-
-local function label(name: string, parent: Instance): TextLabel
-	local l = Instance.new("TextLabel")
-	l.Name = name
-	l.BackgroundTransparency = 1
-	l.Font = Enum.Font.GothamBold
-	l.TextColor3 = Color3.new(1, 1, 1)
-	l.TextStrokeTransparency = 0.4
-	l.Parent = parent
-	return l
 end
 
 local function touchButton(name: string, text: string, pos: UDim2, size: number): TextButton

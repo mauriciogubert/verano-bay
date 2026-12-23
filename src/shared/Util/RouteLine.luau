@@ -26,12 +26,27 @@ local function bar(parent: Instance, z: number, color: Color3): Frame
 	return f
 end
 
-function RouteLine.draw(self: any, points: { Vector3 }, toMap: (Vector3) -> (number, number), width: number, x0: number, y0: number, x1: number, y1: number)
+function RouteLine.draw(
+	self: any,
+	points: { Vector3 },
+	toMap: (Vector3) -> (number, number),
+	width: number,
+	x0: number,
+	y0: number,
+	x1: number,
+	y1: number
+)
 	local used = 0
 	local px, py = 0, 0
 	for i, p in points do
 		local x, y = toMap(p)
-		if i > 1 and math.max(x, px) > x0 and math.max(y, py) > y0 and math.min(x, px) < x1 and math.min(y, py) < y1 then
+		if
+			i > 1
+			and math.max(x, px) > x0
+			and math.max(y, py) > y0
+			and math.min(x, px) < x1
+			and math.min(y, py) < y1
+		then
 			used += 1
 			local leg = self.legs[used]
 			if leg == nil then

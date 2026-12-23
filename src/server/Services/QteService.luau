@@ -78,7 +78,12 @@ local function cancelled(misses: number): Result
 end
 
 -- Starts an event. Returns false when the player is busy with one, just failed one, or is in no state to play.
-function QteService:Begin(player: Player, stages: { Config.StageSpec }, opts: Options, callback: (Result) -> ()): boolean
+function QteService:Begin(
+	player: Player,
+	stages: { Config.StageSpec },
+	opts: Options,
+	callback: (Result) -> ()
+): boolean
 	local humanoid, root = body(player)
 	if active[player] or os.clock() < (readyAt[player] or 0) or not fit(player, humanoid, root) then
 		return false
@@ -163,7 +168,12 @@ local function watch()
 	local t = os.clock()
 	for player, event in active do
 		local humanoid, root = body(player)
-		if humanoid ~= event.humanoid or root ~= event.root or not fit(player, humanoid, root) or event.part.Parent == nil then
+		if
+			humanoid ~= event.humanoid
+			or root ~= event.root
+			or not fit(player, humanoid, root)
+			or event.part.Parent == nil
+		then
 			stop(event, cancelled(0), true)
 			continue
 		end

@@ -163,10 +163,30 @@ local hazards: { [number]: { Hazard } } = {}
 local crowds: { [Player]: { at: number, list: { Hazard } } } = {} -- the people each client draws for itself
 local drivers: { TrafficLogic.IdmParams } = {}
 for _, headway in Traffic.headways do
-	table.insert(drivers, { accel = Traffic.idm.accel, decel = Traffic.idm.decel, minGap = Traffic.idm.minGap, headway = headway, delta = Traffic.idm.delta })
+	table.insert(
+		drivers,
+		{
+			accel = Traffic.idm.accel,
+			decel = Traffic.idm.decel,
+			minGap = Traffic.idm.minGap,
+			headway = headway,
+			delta = Traffic.idm.delta,
+		}
+	)
 end
 local rng = Random.new()
-local stats = { promotions = 0, demotions = 0, stuckDespawns = 0, spawned = 0, despawned = 0, carjacks = 0, fled = 0, arrived = 0, departed = 0, garaged = 0 }
+local stats = {
+	promotions = 0,
+	demotions = 0,
+	stuckDespawns = 0,
+	spawned = 0,
+	despawned = 0,
+	carjacks = 0,
+	fled = 0,
+	arrived = 0,
+	departed = 0,
+	garaged = 0,
+}
 
 -- Geometry ---------------------------------------------------------------------------
 
@@ -188,7 +208,13 @@ end
 -- The way a car on this edge faces: along the road, also in a bay.
 local function facing(a: Agent): Vector3
 	local place = a.place
-	if place and place.kind ~= "garage" and (a.stage ~= "drive" or (#a.route == 1 and a.route[1].to == place.node and a.route[1].length - a.progress < 4)) then
+	if
+		place
+		and place.kind ~= "garage"
+		and (
+			a.stage ~= "drive" or (#a.route == 1 and a.route[1].to == place.node and a.route[1].length - a.progress < 4)
+		)
+	then
 		return place.dir
 	end
 	return flat(a.route[1].dir).Unit
@@ -563,7 +589,12 @@ local function leaderAhead(a: Agent): (number, number, Agent?)
 			for _, side in g.out[e.from] do
 				if side ~= e and Trips.isPrivate(side.index) then
 					for _, b in occupancy[side.index] or {} do
-						if b ~= a and b.progress < 11 and b.stage == "drive" and (found == nil or travelled + b.progress < along) then
+						if
+							b ~= a
+							and b.progress < 11
+							and b.stage == "drive"
+							and (found == nil or travelled + b.progress < along)
+						then
 							found, along = b, travelled + b.progress
 						end
 					end
@@ -667,8 +698,8 @@ local function boxTaken(state: IntersectionState, me: Agent, stop: number, kind:
 		if id == me.id or other.stop == stop then
 			continue
 		end
-		local facing = stopInfo[other.stop].heading:Dot(mine)
-		if facing > 0.9 or (facing < -0.9 and kind ~= "L" and other.kind ~= "L") then
+		local along = stopInfo[other.stop].heading:Dot(mine)
+		if along > 0.9 or (along < -0.9 and kind ~= "L" and other.kind ~= "L") then
 			continue -- side by side, or passing each other
 		end
 		return true
@@ -688,7 +719,15 @@ local function boxClearing(state: IntersectionState, me: Agent, axis: string): b
 end
 
 -- Junctions without a green light for this car. True = wait at the line.
-local function mustWait(a: Agent, stop: number, info: StopInfo, gap: number, kind: string, exit: Edge?, now: number): boolean
+local function mustWait(
+	a: Agent,
+	stop: number,
+	info: StopInfo,
+	gap: number,
+	kind: string,
+	exit: Edge?,
+	now: number
+): boolean
 	local state = intersections[info.intersection]
 	local axis = info.axis
 	if axis == "RAIL" then
@@ -734,7 +773,11 @@ local function mustWait(a: Agent, stop: number, info: StopInfo, gap: number, kin
 	if axis == "DIAG" then
 		for _, id in state.stops do
 			local other = stopInfo[id]
-			if id ~= stop and (other.axis == "DIAG" or TrafficLogic.signalFor(state.phase, other.axis) ~= "R") and trafficInto(id, reach, a) then
+			if
+				id ~= stop
+				and (other.axis == "DIAG" or TrafficLogic.signalFor(state.phase, other.axis) ~= "R")
+				and trafficInto(id, reach, a)
+			then
 				return true
 			end
 		end
@@ -748,7 +791,11 @@ local function mustWait(a: Agent, stop: number, info: StopInfo, gap: number, kin
 		for _, b in agents do
 			if b ~= a and b.stage == "drive" and b.speed > 4 then
 				local rel = flat(state.center - positionOf(b))
-				if rel.Magnitude < reach and flat(b.route[1].dir):Dot(rel) > rel.Magnitude * 0.7 and math.abs(flat(b.route[1].dir):Dot(info.heading)) < 0.9 then
+				if
+					rel.Magnitude < reach
+					and flat(b.route[1].dir):Dot(rel) > rel.Magnitude * 0.7
+					and math.abs(flat(b.route[1].dir):Dot(info.heading)) < 0.9
+				then
 					return true
 				end
 			end
@@ -798,7 +845,11 @@ local function stopLineGap(a: Agent, now: number): number?
 					if a.haltNode ~= e.to then
 						a.haltNode, a.haltedAt = e.to, now
 					end
-					if now - a.haltedAt > Traffic.redTurnPause and not trafficInto(exit.from, 62, a) and not boxTaken(state, a, e.to, kind, now) then
+					if
+						now - a.haltedAt > Traffic.redTurnPause
+						and not trafficInto(exit.from, 62, a)
+						and not boxTaken(state, a, e.to, kind, now)
+					then
 						signal = "G"
 					end
 				elseif signal == "G" and k == 1 then
@@ -895,7 +946,14 @@ local function collectHazards(now: number)
 		local long = spec.size.Z / 6
 		for i = -1, 1 do
 			local at = root.CFrame * Vector3.new(0, 0, i * long * 2)
-			addHazard({ pos = at, vel = flat(root.AssemblyLinearVelocity), reach = spec.size.X / 2, long = long, player = driver, car = true })
+			addHazard({
+				pos = at,
+				vel = flat(root.AssemblyLinearVelocity),
+				reach = spec.size.X / 2,
+				long = long,
+				player = driver,
+				car = true,
+			})
 		end
 	end
 end
@@ -921,8 +979,10 @@ local function hazardAhead(a: Agent): (number, number, Player?, boolean)
 		dir = dir.Unit
 		local right = rightOf(dir)
 		local p0, p1 = start + e.dir * from, start + e.dir * to
-		local x0, x1 = math.floor((math.min(p0.X, p1.X) - 26) / HAZARD_CELL), math.floor((math.max(p0.X, p1.X) + 26) / HAZARD_CELL)
-		local z0, z1 = math.floor((math.min(p0.Z, p1.Z) - 26) / HAZARD_CELL), math.floor((math.max(p0.Z, p1.Z) + 26) / HAZARD_CELL)
+		local x0, x1 =
+			math.floor((math.min(p0.X, p1.X) - 26) / HAZARD_CELL), math.floor((math.max(p0.X, p1.X) + 26) / HAZARD_CELL)
+		local z0, z1 =
+			math.floor((math.min(p0.Z, p1.Z) - 26) / HAZARD_CELL), math.floor((math.max(p0.Z, p1.Z) + 26) / HAZARD_CELL)
 		for cx = x0, x1 do
 			for cz = z0, z1 do
 				for _, h in hazards[cx * 8192 + cz] or {} do
@@ -1488,7 +1548,14 @@ local function park(a: Agent, now: number)
 	end
 	-- A moment to switch off, then out.
 	task.delay(1.2, function()
-		if agents[a.id] ~= a or a.driver ~= rig or a.model ~= model or rig.Parent ~= model or a.carjacking or a.stage ~= "parked" then
+		if
+			agents[a.id] ~= a
+			or a.driver ~= rig
+			or a.model ~= model
+			or rig.Parent ~= model
+			or a.carjacking
+			or a.stage ~= "parked"
+		then
 			return
 		end
 		a.driver = nil
@@ -1803,7 +1870,9 @@ local function updateTiers(now: number)
 		if physical >= physicalCap then
 			-- Full: the closest cars matter most, so the furthest one makes room.
 			local far = table.remove(spare)
-			while far and (agents[far.agent.id] ~= far.agent or far.agent.tier ~= "physical" or not onLane(far.agent)) do
+			while
+				far and (agents[far.agent.id] ~= far.agent or far.agent.tier ~= "physical" or not onLane(far.agent))
+			do
 				far = table.remove(spare)
 			end
 			if far == nil or far.distance < c.distance + 30 then
@@ -1828,7 +1897,10 @@ local function freeBay(pos: Vector3, viewers: { PlayerPositions.Viewer }): Trips
 			local d = (p.pos - pos).Magnitude
 			if d > 60 and d < Traffic.spawnRingMax then
 				local near = PlayerPositions.nearestDistance(p.pos, viewers)
-				if near > Traffic.snapshotRadius + 20 or not PlayerPositions.canAnyoneSee(p.pos, Traffic.sightDistance, viewers) then
+				if
+					near > Traffic.snapshotRadius + 20
+					or not PlayerPositions.canAnyoneSee(p.pos, Traffic.sightDistance, viewers)
+				then
 					return p
 				end
 			end
@@ -2195,7 +2267,12 @@ local function sendSnapshots()
 					local e = a.route[1]
 					table.insert(
 						cars,
-						{ id = a.id, edge = e.index, fraction = a.progress / math.max(e.length, 1e-3), speed = if a.stage == "drive" then math.min(a.speed, 250) else 255 }
+						{
+							id = a.id,
+							edge = e.index,
+							fraction = a.progress / math.max(e.length, 1e-3),
+							speed = if a.stage == "drive" then math.min(a.speed, 250) else 255,
+						}
 					)
 				end
 			end

@@ -18,9 +18,22 @@ local REACH = 5
 local BITE = 13
 local BITE_EVERY = 2.6
 local HIP = 1.4 -- legs, below the body box
-local LEGS = { Vector3.new(-0.42, 1.75, -1.35), Vector3.new(0.42, 1.75, -1.35), Vector3.new(-0.42, 1.75, 1.3), Vector3.new(0.42, 1.75, 1.3) }
+local LEGS = {
+	Vector3.new(-0.42, 1.75, -1.35),
+	Vector3.new(0.42, 1.75, -1.35),
+	Vector3.new(-0.42, 1.75, 1.3),
+	Vector3.new(0.42, 1.75, 1.3),
+}
 
-type Dog = { model: Model, root: BasePart, humanoid: Humanoid, target: Player, health: number, biteAt: number, lostAt: number? }
+type Dog = {
+	model: Model,
+	root: BasePart,
+	humanoid: Humanoid,
+	target: Player,
+	health: number,
+	biteAt: number,
+	lostAt: number?,
+}
 
 local DogService = {}
 local dogs: { [Model]: Dog } = {}
@@ -45,7 +58,8 @@ local function build(at: Vector3): (Model, BasePart, Humanoid)
 			if part:IsA("BasePart") then
 				local copy = part:Clone()
 				copy.Name = name
-				copy.Anchored, copy.CanCollide, copy.CanTouch, copy.CanQuery, copy.Massless = false, false, false, false, true
+				copy.Anchored, copy.CanCollide, copy.CanTouch, copy.CanQuery, copy.Massless =
+					false, false, false, false, true
 				local weld = Instance.new("Weld")
 				weld.Name = "Mount"
 				weld.Part0, weld.Part1 = root, copy
@@ -68,7 +82,9 @@ local function build(at: Vector3): (Model, BasePart, Humanoid)
 	humanoid.WalkSpeed = SPEED
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
-	for _, state in { Enum.HumanoidStateType.FallingDown, Enum.HumanoidStateType.Ragdoll, Enum.HumanoidStateType.Climbing } do
+	for _, state in
+		{ Enum.HumanoidStateType.FallingDown, Enum.HumanoidStateType.Ragdoll, Enum.HumanoidStateType.Climbing }
+	do
 		humanoid:SetStateEnabled(state, false)
 	end
 	humanoid.Parent = model
@@ -90,7 +106,8 @@ function DogService:Release(target: Player, at: Vector3, most: number)
 		return
 	end
 	local model, root, humanoid = build(at + Vector3.new(0, 2.5, 0))
-	dogs[model] = { model = model, root = root, humanoid = humanoid, target = target, health = HEALTH, biteAt = 0, lostAt = nil }
+	dogs[model] =
+		{ model = model, root = root, humanoid = humanoid, target = target, health = HEALTH, biteAt = 0, lostAt = nil }
 end
 
 local function die(d: Dog)

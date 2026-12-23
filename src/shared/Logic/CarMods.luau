@@ -123,12 +123,18 @@ function CarMods.price(spec: Vehicles.VehicleSpec, kind: string, value: any): nu
 	if entry == nil then
 		return 0
 	end
-	local own = if kind == "paint" then Config.paintPrice elseif kind == "rims" then Config.rimPrice elseif kind == "neon" then (if value == "Stock" then 100 else Config.neonPrice) else entry.price
+	local own = if kind == "paint"
+		then Config.paintPrice
+		elseif kind == "rims" then Config.rimPrice
+		elseif kind == "neon" then (if value == "Stock" then 100 else Config.neonPrice)
+		else entry.price
 	return round(own * factor)
 end
 
 function CarMods.repairPrice(spec: Vehicles.VehicleSpec, missing: number): number
-	return round(Config.repairPrice * math.clamp(missing, 0.1, 1) * math.clamp((CarMods.worth(spec) / 40000) ^ 0.7, 0.5, 5))
+	return round(
+		Config.repairPrice * math.clamp(missing, 0.1, 1) * math.clamp((CarMods.worth(spec) / 40000) ^ 0.7, 0.5, 5)
+	)
 end
 
 function CarMods.trackerPrice(spec: Vehicles.VehicleSpec): number
@@ -142,7 +148,8 @@ end
 -- "hotwire" or "key", and whether somebody is watching where it goes.
 function CarMods.security(spec: Vehicles.VehicleSpec): (string, boolean)
 	local worth = CarMods.worth(spec)
-	return if worth >= Config.keyPrice or spec.class == "Electric" then "key" else "hotwire", worth >= Config.trackerPrice
+	return if worth >= Config.keyPrice or spec.class == "Electric" then "key" else "hotwire",
+		worth >= Config.trackerPrice
 end
 
 -- The spec with its tuning. The same table when there is none.

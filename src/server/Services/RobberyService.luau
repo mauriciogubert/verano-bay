@@ -357,7 +357,13 @@ local function pay(run: Run, player: Player, cash: number, clean: boolean?)
 		if amount > 0 or xp > 0 then
 			local added = BagService:Add(p, amount, xp, xp > 0)
 			if amount > 0 then
-				Notify.send(p, (if clean then "CLEAN TAKE  " else "") .. `+${added}` .. (if added < amount then " (bag full)" else ""), "good")
+				Notify.send(
+					p,
+					(if clean then "CLEAN TAKE  " else "")
+						.. `+${added}`
+						.. (if added < amount then " (bag full)" else ""),
+					"good"
+				)
 				Analytics.robbery(p, 3, run.model.Name)
 				Analytics.onboarding(p, 2)
 			end
@@ -388,7 +394,11 @@ local function fumble(run: Run, player: Player, misses: number)
 	local forgive = player:GetAttribute("QteForgive")
 	local left = QteConfig.alarmMisses + (if type(forgive) == "number" then math.max(0, forgive) else 0) - run.misses
 	if left > 0 then
-		Notify.send(player, if left <= 1 then "One more mistake and they will hear you" else "Careful. That made a noise", "bad")
+		Notify.send(
+			player,
+			if left <= 1 then "One more mistake and they will hear you" else "Careful. That made a noise",
+			"bad"
+		)
 		return
 	end
 	if run.state == "OPEN" then

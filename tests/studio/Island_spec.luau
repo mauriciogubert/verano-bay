@@ -48,7 +48,10 @@ return function(Shared: Instance): { [string]: () -> () }
 							end
 						end
 					end
-					expect.truthy(nearStreet or onRoad, `{road.name} end is level: {s.pos.Y + Island.ROAD_LIFT} against street {street}`)
+					expect.truthy(
+						nearStreet or onRoad,
+						`{road.name} end is level: {s.pos.Y + Island.ROAD_LIFT} against street {street}`
+					)
 				end
 			end
 			expect.eq(count, #Island.ROADS, "every road")

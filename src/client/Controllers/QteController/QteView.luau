@@ -18,7 +18,12 @@ local GREY = Color3.fromRGB(150, 154, 162)
 local GOLD = Color3.fromRGB(255, 205, 84)
 local GREEN = Color3.fromRGB(104, 222, 120)
 local RED = Color3.fromRGB(255, 92, 82)
-local WIRES = { Color3.fromRGB(226, 66, 58), Color3.fromRGB(70, 146, 240), Color3.fromRGB(244, 202, 66), Color3.fromRGB(86, 204, 108) }
+local WIRES = {
+	Color3.fromRGB(226, 66, 58),
+	Color3.fromRGB(70, 146, 240),
+	Color3.fromRGB(244, 202, 66),
+	Color3.fromRGB(86, 204, 108),
+}
 
 local HINTS = {
 	bar = "Stop it in the gold",
@@ -156,7 +161,8 @@ local function cap(parent: Instance, key: string, at: UDim2, size: number?): Cap
 	elseif touching() and tonumber(key) == nil then
 		text = "TAP"
 	end
-	local label = words(f, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(1, 1), text, if text == "TAP" then 15 else 26, INK)
+	local label =
+		words(f, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(1, 1), text, if text == "TAP" then 15 else 26, INK)
 	label.Rotation = if text == "^" then ARROWS[key] else 0
 	return {
 		frame = f,
@@ -182,12 +188,18 @@ local function button(parent: Instance, at: UDim2, size: UDim2, key: string, ord
 		ZIndex = order,
 	}, parent)
 	b.InputBegan:Connect(function(input: InputObject)
-		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		if
+			input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1
+		then
 			handlers.press(key)
 		end
 	end)
 	b.InputEnded:Connect(function(input: InputObject)
-		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		if
+			input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1
+		then
 			handlers.release(key)
 		end
 	end)
@@ -239,11 +251,10 @@ end
 
 -- Stage views ------------------------------------------------------------------------------------
 
-type Build = (group: CanvasGroup, stage: Qte.Stage) -> (
-	(run: Qte.Run, s: any, t: number) -> (),
-	(entry: Qte.Event) -> (),
-	(entry: Qte.Event) -> UDim2
-)
+type Build = (
+	group: CanvasGroup,
+	stage: Qte.Stage
+) -> ((run: Qte.Run, s: any, t: number) -> (), (entry: Qte.Event) -> (), (entry: Qte.Event) -> UDim2)
 local builders: { [string]: Build } = {}
 
 local function colorOf(entry: Qte.Event): Color3
@@ -281,11 +292,13 @@ function builders.bar(group, stage)
 		for k, pip in pips do
 			pip.BackgroundColor3 = if k < i then GREEN else GREY
 		end
-	end, function(entry)
-		flashUntil, flashColor = entry.t + 0.22, colorOf(entry)
-		key.set(flashColor)
-		key.pop()
-	end, fixed(off(0.5, y, 0, -px(124)))
+	end,
+		function(entry)
+			flashUntil, flashColor = entry.t + 0.22, colorOf(entry)
+			key.set(flashColor)
+			key.pop()
+		end,
+		fixed(off(0.5, y, 0, -px(124)))
 end
 
 function builders.pins(group, stage)
@@ -298,7 +311,8 @@ function builders.pins(group, stage)
 	new("UIStroke", { Color = GREY, Thickness = 2, Transparency = 0.5 }, body)
 	local pins, bands = {}, {}
 	for i, mark in stage.list do
-		local slot = box(body, off(0.5, 0.5, px((i - (n + 1) / 2) * gapX)), UDim2.fromOffset(px(34), px(height)), INK, 8)
+		local slot =
+			box(body, off(0.5, 0.5, px((i - (n + 1) / 2) * gapX)), UDim2.fromOffset(px(34), px(height)), INK, 8)
 		slot.ClipsDescendants = true
 		bands[i] = box(slot, UDim2.fromScale(0.5, 1 - mark.c), UDim2.fromScale(1, mark.good * 2 / mark.sweep), GOLD)
 		pins[i] = new("Frame", {
@@ -327,14 +341,16 @@ function builders.pins(group, stage)
 				key.set(if t < flashUntil then flashColor elseif due then GOLD else WHITE)
 			end
 		end
-	end, function(entry)
-		flashUntil, flashColor = entry.t + 0.22, colorOf(entry)
-		if entry.what ~= "miss" then
-			pins[entry.index].BackgroundColor3 = GREEN
-		end
-		key.set(flashColor)
-		key.pop()
-	end, fixed(off(0.5, y, 0, -px(height / 2 + 50)))
+	end,
+		function(entry)
+			flashUntil, flashColor = entry.t + 0.22, colorOf(entry)
+			if entry.what ~= "miss" then
+				pins[entry.index].BackgroundColor3 = GREEN
+			end
+			key.set(flashColor)
+			key.pop()
+		end,
+		fixed(off(0.5, y, 0, -px(height / 2 + 50)))
 end
 
 function builders.rings(group, stage)
@@ -357,9 +373,22 @@ function builders.rings(group, stage)
 		local closingStroke = new("UIStroke", { Color = WHITE, Thickness = math.max(2, px(3)) }, closing)
 		local key = cap(holder, ring.key, off(0.5, 0.5), 52)
 		if touching() then
-			button(holder, off(0.5, 0.5), UDim2.fromOffset(math.max(target * 1.4, 72), math.max(target * 1.4, 72)), ring.key, 5)
+			button(
+				holder,
+				off(0.5, 0.5),
+				UDim2.fromOffset(math.max(target * 1.4, 72), math.max(target * 1.4, 72)),
+				ring.key,
+				5
+			)
 		end
-		views[i] = { holder = holder, closing = closing, closingStroke = closingStroke, band = bandStroke, key = key, done = nil :: number? }
+		views[i] = {
+			holder = holder,
+			closing = closing,
+			closingStroke = closingStroke,
+			band = bandStroke,
+			key = key,
+			done = nil :: number?,
+		}
 	end
 	return function(run, s, t)
 		local at = t - startOf(run)
@@ -410,10 +439,12 @@ function builders.mash(group, stage)
 		fill(n / stage.count)
 		clock(timeLeft(run, stage, t))
 		key.set(if run.held[stage.key] or math.floor(t * 9) % 2 == 0 then GOLD else WHITE)
-	end, function(entry)
-		fill(if entry.what == "miss" then 0 else 1)
-		key.set(colorOf(entry))
-	end, fixed(off(0.5, y, 0, -px(110)))
+	end,
+		function(entry)
+			fill(if entry.what == "miss" then 0 else 1)
+			key.set(colorOf(entry))
+		end,
+		fixed(off(0.5, y, 0, -px(110)))
 end
 
 function builders.combo(group, stage)
@@ -440,16 +471,18 @@ function builders.combo(group, stage)
 			view.set(if i < live then GREEN elseif i > live then GREY elseif t < wrongUntil then RED else GOLD)
 		end
 		clock(timeLeft(run, stage, t))
-	end, function(entry)
-		local view = caps[entry.index]
-		if view then
-			view.set(colorOf(entry))
-			view.pop()
-		end
-		if entry.what == "miss" then
-			wrongUntil = entry.t + 0.25
-		end
-	end, fixed(off(0.5, y, 0, -px(76)))
+	end,
+		function(entry)
+			local view = caps[entry.index]
+			if view then
+				view.set(colorOf(entry))
+				view.pop()
+			end
+			if entry.what == "miss" then
+				wrongUntil = entry.t + 0.25
+			end
+		end,
+		fixed(off(0.5, y, 0, -px(76)))
 end
 
 function builders.wires(group, stage)
@@ -460,8 +493,10 @@ function builders.wires(group, stage)
 	panel.BackgroundTransparency = 0.15
 	for i = 1, n do
 		local y = px((i - (n + 1) / 2) * 58)
-		local left = box(panel, off(0.5, 0.5, px(40 - width / 4), y), UDim2.fromOffset(px(width / 2), px(16)), WIRES[i], 8)
-		local right = box(panel, off(0.5, 0.5, px(40 + width / 4), y), UDim2.fromOffset(px(width / 2), px(16)), WIRES[i], 8)
+		local left =
+			box(panel, off(0.5, 0.5, px(40 - width / 4), y), UDim2.fromOffset(px(width / 2), px(16)), WIRES[i], 8)
+		local right =
+			box(panel, off(0.5, 0.5, px(40 + width / 4), y), UDim2.fromOffset(px(width / 2), px(16)), WIRES[i], 8)
 		local glow = new("UIStroke", { Color = WHITE, Thickness = math.max(3, px(5)), Transparency = 1 }, left)
 		local glow2 = new("UIStroke", { Color = WHITE, Thickness = math.max(3, px(5)), Transparency = 1 }, right)
 		local key = cap(panel, tostring(i), off(0.5, 0.5, -px(width / 2 + 10), y), 44)
@@ -487,14 +522,23 @@ function builders.wires(group, stage)
 			row.right.BackgroundTransparency = dim
 			row.left.Rotation = if cut[i] then 7 else 0
 			row.right.Rotation = if cut[i] then -7 else 0
-			row.key.set(if cut[i] then GREEN elseif on then GOLD elseif t < wrongUntil then RED elseif at < stage.show then GREY else WHITE)
+			row.key.set(
+				if cut[i]
+					then GREEN
+					elseif on then GOLD
+					elseif t < wrongUntil then RED
+					elseif at < stage.show then GREY
+					else WHITE
+			)
 		end
 		clock(1 - math.max(0, at - stage.show) / (stage.limit - stage.show))
-	end, function(entry)
-		if entry.what == "miss" then
-			wrongUntil = entry.t + 0.25
-		end
-	end, fixed(off(0.5, 0.48, 0, -px(n * 29 + 40)))
+	end,
+		function(entry)
+			if entry.what == "miss" then
+				wrongUntil = entry.t + 0.25
+			end
+		end,
+		fixed(off(0.5, 0.48, 0, -px(n * 29 + 40)))
 end
 
 function builders.dial(group, stage)
@@ -516,7 +560,7 @@ function builders.dial(group, stage)
 		new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0),
 			Position = UDim2.fromScale(0.5, 0.02),
-			Size = UDim2.new(0, if long then 3 else 1, 0, px(if long then 14 else 8)),
+			Size = UDim2.fromOffset(if long then 3 else 1, px(if long then 14 else 8)),
 			BackgroundColor3 = WHITE,
 			BackgroundTransparency = if long then 0 else 0.4,
 			BorderSizePixel = 0,
@@ -554,9 +598,11 @@ function builders.dial(group, stage)
 		left.set(if run.held.A then GREEN elseif way < 0 then GOLD else GREY)
 		right.set(if run.held.D then GREEN elseif way > 0 then GOLD else GREY)
 		clock(timeLeft(run, stage, t))
-	end, function(entry)
-		hubStroke.Color = colorOf(entry)
-	end, fixed(off(0.5, 0.48))
+	end,
+		function(entry)
+			hubStroke.Color = colorOf(entry)
+		end,
+		fixed(off(0.5, 0.48))
 end
 
 function builders.heat(group, stage)
@@ -582,10 +628,12 @@ function builders.heat(group, stage)
 		clock(timeLeft(run, stage, t))
 		-- Gold while it should be held.
 		key.set(if stuck then RED elseif temp > stage.top then WHITE else GOLD)
-	end, function(entry)
-		key.set(colorOf(entry))
-		key.pop()
-	end, fixed(off(0.5, y, 0, -px(130)))
+	end,
+		function(entry)
+			key.set(colorOf(entry))
+			key.pop()
+		end,
+		fixed(off(0.5, y, 0, -px(130)))
 end
 
 function builders.steady(group, stage)
@@ -610,9 +658,11 @@ function builders.steady(group, stage)
 		right.set(if run.held.D then GREEN elseif x < -stage.zone * 0.35 then GOLD else WHITE)
 		progress(if s then s.progress / stage.need else 0)
 		clock(timeLeft(run, stage, t))
-	end, function(entry)
-		marker.BackgroundColor3 = colorOf(entry)
-	end, fixed(off(0.5, y, 0, -px(70)))
+	end,
+		function(entry)
+			marker.BackgroundColor3 = colorOf(entry)
+		end,
+		fixed(off(0.5, y, 0, -px(70)))
 end
 
 -- The frame around the stages --------------------------------------------------------------------
@@ -699,7 +749,9 @@ function QteView.open(title: string, subtitle: string, given: Handlers)
 	local touch = touching()
 	leaveButton.Visible = touch
 	leaveLabel.Visible = not touch
-	leaveLabel.Text = if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then "Left stick to let go" else "Backspace to let go"
+	leaveLabel.Text = if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
+		then "Left stick to let go"
+		else "Backspace to let go"
 	titleLabel.Text = `{title}  ·  {subtitle}`
 	titleLabel.TextSize = Heist.textSize(15, scale)
 	hintLabel.TextSize = Heist.textSize(20, scale)

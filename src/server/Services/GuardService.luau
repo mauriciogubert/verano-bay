@@ -35,7 +35,12 @@ local RESPAWN_SECONDS = 120
 local STUN_SECONDS = 8
 local ACTIVE_RANGE = 260 -- guards with no player this close stand still
 
-local SKINS = { Color3.fromRGB(240, 200, 165), Color3.fromRGB(198, 146, 106), Color3.fromRGB(141, 96, 66), Color3.fromRGB(94, 64, 46) }
+local SKINS = {
+	Color3.fromRGB(240, 200, 165),
+	Color3.fromRGB(198, 146, 106),
+	Color3.fromRGB(141, 96, 66),
+	Color3.fromRGB(94, 64, 46),
+}
 local SHIRT = Color3.fromRGB(38, 42, 52)
 local PANTS = Color3.fromRGB(26, 28, 34)
 
@@ -168,7 +173,12 @@ local function spawn(guard: Guard)
 		return
 	end
 	guard.building = true
-	local ok, result = pcall(NpcRig.build, { skin = SKINS[rng:NextInteger(1, #SKINS)], shirt = SHIRT, pants = PANTS }, "Guard", if guard.army then "swat" else nil)
+	local ok, result = pcall(
+		NpcRig.build,
+		{ skin = SKINS[rng:NextInteger(1, #SKINS)], shirt = SHIRT, pants = PANTS },
+		"Guard",
+		if guard.army then "swat" else nil
+	)
 	guard.building = false
 	if not ok or typeof(result) ~= "Instance" then
 		warn(`[Guard] {guard.site.Name}: {tostring(result)}`)
@@ -232,7 +242,10 @@ local function think(guard: Guard, t: number)
 		return
 	end
 	local static = guard.post:GetAttribute("Static") == true
-	if root.Position.Y < guard.post.Position.Y - 30 or (static and (root.Position - guard.post.Position).Magnitude > 14) then
+	if
+		root.Position.Y < guard.post.Position.Y - 30
+		or (static and (root.Position - guard.post.Position).Magnitude > 14)
+	then
 		root.CFrame = guard.post.CFrame + Vector3.new(0, 3, 0) -- fell off the site
 	end
 	local player, at = look(guard)
@@ -246,7 +259,11 @@ local function think(guard: Guard, t: number)
 			-- One warning per site, not one from every guard who turns round.
 			if t - (warned[player] or 0) > 8 then
 				warned[player] = t
-				Notify.send(player, if guard.army then "Soldier: get on the ground!" else "Security: drop the weapon and leave!", "heat")
+				Notify.send(
+					player,
+					if guard.army then "Soldier: get on the ground!" else "Security: drop the weapon and leave!",
+					"heat"
+				)
 			end
 		elseif guard.state == "suspect" and t - guard.warnedAt >= WARN_SECONDS then
 			alert(guard.site, at.Position, t)
@@ -366,7 +383,12 @@ local function tick()
 			if near then
 				think(g, t)
 			end
-		elseif near and not g.building and (g.state == "none" or t - g.downAt > RESPAWN_SECONDS) and (g.army or g.site:GetAttribute("State") ~= "IN_PROGRESS") then
+		elseif
+			near
+			and not g.building
+			and (g.state == "none" or t - g.downAt > RESPAWN_SECONDS)
+			and (g.army or g.site:GetAttribute("State") ~= "IN_PROGRESS")
+		then
 			task.spawn(spawn, g)
 		end
 	end
@@ -408,39 +430,45 @@ function GuardService:Start()
 			warn(`[Guard] {post:GetFullName()} is not inside a Robbery model`)
 			continue
 		end
-		table.insert(guards, {
-			post = post,
-			site = site,
-			state = "none",
-			seenAt = 0,
-			warnedAt = 0,
-			shotAt = 0,
-			downAt = 0,
-			stunnedUntil = 0,
-			legOut = false,
-			legAt = 0,
-			building = false,
-			army = false,
-		} :: Guard)
+		table.insert(
+			guards,
+			{
+				post = post,
+				site = site,
+				state = "none",
+				seenAt = 0,
+				warnedAt = 0,
+				shotAt = 0,
+				downAt = 0,
+				stunnedUntil = 0,
+				legOut = false,
+				legAt = 0,
+				building = false,
+				army = false,
+			} :: Guard
+		)
 	end
 	for _, post in CollectionService:GetTagged("ArmyPost") do
 		-- Whoever they see on the base is an intruder, so the site is always "in progress".
 		local site = post.Parent :: any
 		site:SetAttribute("State", "IN_PROGRESS")
-		table.insert(guards, {
-			post = post,
-			site = site,
-			state = "none",
-			seenAt = 0,
-			warnedAt = 0,
-			shotAt = 0,
-			downAt = 0,
-			stunnedUntil = 0,
-			legOut = false,
-			legAt = 0,
-			building = false,
-			army = true,
-		} :: Guard)
+		table.insert(
+			guards,
+			{
+				post = post,
+				site = site,
+				state = "none",
+				seenAt = 0,
+				warnedAt = 0,
+				shotAt = 0,
+				downAt = 0,
+				stunnedUntil = 0,
+				legOut = false,
+				legAt = 0,
+				building = false,
+				army = true,
+			} :: Guard
+		)
 	end
 	print(`[Guard] {#guards} posts`)
 	task.spawn(function()

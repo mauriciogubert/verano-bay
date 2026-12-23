@@ -82,13 +82,13 @@ local function real(): CarMods.Mods
 	return CarMods.decode(car and car:GetAttribute("Mods"))
 end
 
-local function hideReal(model: Model, hidden: boolean)
+local function hideReal(model: Model, hide: boolean)
 	local parts = model:FindFirstChild("ModParts")
 	for _, inst in if parts then parts:GetDescendants() else {} do
 		if inst:IsA("BasePart") then
-			inst.LocalTransparencyModifier = if hidden then 1 else 0
+			inst.LocalTransparencyModifier = if hide then 1 else 0
 		elseif inst:IsA("Light") then
-			inst.Enabled = not hidden
+			inst.Enabled = not hide
 		end
 	end
 end
@@ -126,7 +126,8 @@ local function wheelPicture(parent: Instance, spec: Vehicles.VehicleSpec, mods: 
 	wheel.Parent = view
 	local camera = Instance.new("Camera")
 	camera.FieldOfView = 24
-	camera.CFrame = CFrame.lookAt(Vector3.new(spec.wheelRadius * 5.1, spec.wheelRadius * 0.9, spec.wheelRadius * 1.4), Vector3.zero)
+	camera.CFrame =
+		CFrame.lookAt(Vector3.new(spec.wheelRadius * 5.1, spec.wheelRadius * 0.9, spec.wheelRadius * 1.4), Vector3.zero)
 	camera.Parent = view
 	view.CurrentCamera = camera
 	view.Parent = parent
@@ -139,7 +140,7 @@ local function wingPicture(parent: Instance, spec: Vehicles.VehicleSpec, kind: s
 	end
 	local view = Instance.new("ViewportFrame")
 	view.BackgroundTransparency = 1
-	view.Position, view.Size = UDim2.new(0, 6, 0, 2), UDim2.new(1, -12, 0, 46)
+	view.Position, view.Size = UDim2.fromOffset(6, 2), UDim2.new(1, -12, 0, 46)
 	view.Ambient, view.LightColor = Color3.fromRGB(190, 194, 204), Color3.new(1, 1, 1)
 	view.LightDirection = Vector3.new(-0.6, -1, -0.7)
 	local model = Instance.new("Model")
@@ -154,7 +155,16 @@ local function wingPicture(parent: Instance, spec: Vehicles.VehicleSpec, kind: s
 end
 
 -- One thing on offer. `owned`: it is on the car. onPoint: shown while pointed at.
-local function tile(order: number, name: string, price: number?, owned: boolean, w: number, h: number, onPoint: (() -> ())?, onBuy: () -> ()): TextButton
+local function tile(
+	order: number,
+	name: string,
+	price: number?,
+	owned: boolean,
+	w: number,
+	h: number,
+	onPoint: (() -> ())?,
+	onBuy: () -> ()
+): TextButton
 	local b = Instance.new("TextButton")
 	b.Name = name
 	b.LayoutOrder = order
@@ -164,9 +174,22 @@ local function tile(order: number, name: string, price: number?, owned: boolean,
 	b.Size = UDim2.fromOffset(w, h)
 	Kit.round(b, 10)
 	local rim = cardStroke(b, if owned then ORANGE else Kit.LINE, if owned then 3 else 1.5)
-	Kit.text(b, name, 15, { font = Kit.BOLD, align = Enum.TextXAlignment.Center, at = UDim2.new(0, 2, 1, -38), size = UDim2.new(1, -4, 0, 18) })
+	Kit.text(
+		b,
+		name,
+		15,
+		{
+			font = Kit.BOLD,
+			align = Enum.TextXAlignment.Center,
+			at = UDim2.new(0, 2, 1, -38),
+			size = UDim2.new(1, -4, 0, 18),
+		}
+	)
 	Kit.text(b, if owned then "Fitted" elseif price then money(price) else "", 14, {
-		color = if owned then ORANGE else Kit.SOFT, align = Enum.TextXAlignment.Center, at = UDim2.new(0, 2, 1, -21), size = UDim2.new(1, -4, 0, 16),
+		color = if owned then ORANGE else Kit.SOFT,
+		align = Enum.TextXAlignment.Center,
+		at = UDim2.new(0, 2, 1, -21),
+		size = UDim2.new(1, -4, 0, 16),
 	})
 	b.MouseEnter:Connect(function()
 		if not owned then
@@ -191,7 +214,15 @@ local function tile(order: number, name: string, price: number?, owned: boolean,
 	return b
 end
 
-local function wide(order: number, icon: any, name: string, about: string, price: string, active: boolean, onTap: () -> ())
+local function wide(
+	order: number,
+	icon: any,
+	name: string,
+	about: string,
+	price: string,
+	active: boolean,
+	onTap: () -> ()
+)
 	local b = Instance.new("TextButton")
 	b.LayoutOrder = order
 	b.Text = ""
@@ -206,8 +237,24 @@ local function wide(order: number, icon: any, name: string, about: string, price
 		x = 68
 	end
 	Kit.text(b, name, 18, { font = Kit.BOLD, at = UDim2.fromOffset(x, 12), size = UDim2.new(1, -x - 100, 0, 22) })
-	Kit.text(b, about, 14, { color = Kit.SOFT, at = UDim2.fromOffset(x, 35), size = UDim2.new(1, -x - 96, 0, 34), wrap = true })
-	Kit.text(b, price, 17, { font = Kit.BOLD, color = if active then Kit.GREEN else Kit.SOFT, align = Enum.TextXAlignment.Right, at = UDim2.new(1, -112, 0, 0), size = UDim2.new(0, 98, 1, 0) })
+	Kit.text(
+		b,
+		about,
+		14,
+		{ color = Kit.SOFT, at = UDim2.fromOffset(x, 35), size = UDim2.new(1, -x - 96, 0, 34), wrap = true }
+	)
+	Kit.text(
+		b,
+		price,
+		17,
+		{
+			font = Kit.BOLD,
+			color = if active then Kit.GREEN else Kit.SOFT,
+			align = Enum.TextXAlignment.Right,
+			at = UDim2.new(1, -112, 0, 0),
+			size = UDim2.new(0, 98, 1, 0),
+		}
+	)
 	if active then
 		b.Activated:Connect(onTap)
 	end
@@ -217,44 +264,78 @@ end
 
 local fill: () -> ()
 
-local function fillTuning(model: Model, spec: Vehicles.VehicleSpec, mods: any)
+local function fillTuning(_model: Model, spec: Vehicles.VehicleSpec, mods: any)
 	for i, t in CarConfig.tuning do
 		local level = mods[t.id]
 		local nextLevel = level + 1
 		local top = level >= 3
 		local row = wide(
-			i, nil, `{t.name}: {CarConfig.levelNames[level]}`,
+			i,
+			nil,
+			`{t.name}: {CarConfig.levelNames[level]}`,
 			if top then "As good as it gets" else `{CarConfig.levelNames[nextLevel]}. {t.what}`,
-			if top then "Fitted" else money(CarMods.price(spec, t.id, nextLevel)), not top,
+			if top then "Fitted" else money(CarMods.price(spec, t.id, nextLevel)),
+			not top,
 			function()
 				Net.fireServer("ModBuy", t.id, tostring(nextLevel))
 			end
 		)
 		for k = 1, 3 do
-			Kit.frame(row, UDim2.new(1, -112 + (k - 1) * 33, 1, -13), UDim2.fromOffset(30, 5), if k <= level then ORANGE else Kit.LINE, 2)
+			Kit.frame(
+				row,
+				UDim2.new(1, -112 + (k - 1) * 33, 1, -13),
+				UDim2.fromOffset(30, 5),
+				if k <= level then ORANGE else Kit.LINE,
+				2
+			)
 		end
 	end
 end
 
 local function fillService(model: Model, spec: Vehicles.VehicleSpec)
-	local health = ((model:GetAttribute("Health") :: number?) or 1) / math.max(1, (model:GetAttribute("MaxHealth") :: number?) or 1)
+	local health = ((model:GetAttribute("Health") :: number?) or 1)
+		/ math.max(1, (model:GetAttribute("MaxHealth") :: number?) or 1)
 	local broken = health < 0.995 or model:GetAttribute("Crumple") ~= nil
-	wide(1, Art.apps.mechanic, "Repair", if broken then `{math.floor(health * 100)}% left. Dents out, engine fixed.` else "Nothing to fix",
-		if broken then money(CarMods.repairPrice(spec, 1 - health)) else "", broken, function()
+	wide(
+		1,
+		Art.apps.mechanic,
+		"Repair",
+		if broken then `{math.floor(health * 100)}% left. Dents out, engine fixed.` else "Nothing to fix",
+		if broken then money(CarMods.repairPrice(spec, 1 - health)) else "",
+		broken,
+		function()
 			Net.fireServer("ModBuy", "repair", "")
-		end)
+		end
+	)
 	local tracked = model:GetAttribute("Tracker") == true
-	wide(2, Art.apps.scanner, "Tracker removal", if tracked then "The police see where this car is until it's out." else "No tracker in this one",
-		if tracked then money(CarMods.trackerPrice(spec)) else "", tracked, function()
+	wide(
+		2,
+		Art.apps.scanner,
+		"Tracker removal",
+		if tracked then "The police see where this car is until it's out." else "No tracker in this one",
+		if tracked then money(CarMods.trackerPrice(spec)) else "",
+		tracked,
+		function()
 			Net.fireServer("ModBuy", "tracker", "")
-		end)
+		end
+	)
 	local owner = model:GetAttribute("OwnerUserId")
 	local free = owner == nil and model:GetAttribute("PersonalCar") ~= true
-	wide(3, Art.apps.garage, "Make it yours",
-		if owner == player.UserId then "This car is yours" elseif not free then "It belongs to somebody else" elseif tracked then "The tracker has to come out first" else "New plates and papers. It goes to your garage.",
-		if free then money(CarMods.registerPrice(spec)) else "", free and not tracked, function()
+	wide(
+		3,
+		Art.apps.garage,
+		"Make it yours",
+		if owner == player.UserId
+			then "This car is yours"
+			elseif not free then "It belongs to somebody else"
+			elseif tracked then "The tracker has to come out first"
+			else "New plates and papers. It goes to your garage.",
+		if free then money(CarMods.registerPrice(spec)) else "",
+		free and not tracked,
+		function()
 			Net.fireServer("ModBuy", "register", "")
-		end)
+		end
+	)
 end
 
 fill = function()
@@ -280,17 +361,32 @@ fill = function()
 		local small = id == "paint" or id == "rims" or id == "neon"
 		for i, entry in CarMods.lists[id] do
 			local with = CarMods.with(mods, id, entry.id) :: CarMods.Mods
-			local b = tile(i, entry.name, CarMods.price(spec, id, entry.id), mods[id] == entry.id, if small then 82 else 112, if id == "wheels" then 114 elseif small then 88 else 84, function()
-				preview(with)
-			end, function()
-				Net.fireServer("ModBuy", id, entry.id)
-			end)
+			local b = tile(
+				i,
+				entry.name,
+				CarMods.price(spec, id, entry.id),
+				mods[id] == entry.id,
+				if small then 82 else 112,
+				if id == "wheels" then 114 elseif small then 88 else 84,
+				function()
+					preview(with)
+				end,
+				function()
+					Net.fireServer("ModBuy", id, entry.id)
+				end
+			)
 			if id == "wheels" then
 				wheelPicture(b, spec, with)
 			elseif id == "spoiler" then
-				wingPicture(b, spec, entry.id, if mods.paint == "Stock" then spec.color else CarMods.find("paint", mods.paint).color)
+				wingPicture(
+					b,
+					spec,
+					entry.id,
+					if mods.paint == "Stock" then spec.color else CarMods.find("paint", mods.paint).color
+				)
 			else
-				local color = if id == "finish" then (if mods.paint == "Stock" then spec.color else CarMods.find("paint", mods.paint).color)
+				local color = if id == "finish"
+					then (if mods.paint == "Stock" then spec.color else CarMods.find("paint", mods.paint).color)
 					elseif entry.id == "Stock" and id == "paint" then spec.color
 					else entry.color
 				local dot = Kit.frame(b, UDim2.new(0.5, -18, 0, 8), UDim2.fromOffset(36, 36), color, 18)
@@ -384,15 +480,15 @@ local function updateCamera(dt: number)
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	-- The menu covers the left: the car stands in the middle of the rest.
 	local free = panel.AbsoluteSize.X / math.max(1, camera.ViewportSize.X)
-	local wide = math.tan(math.rad(FOV / 2)) * (camera.ViewportSize.X / camera.ViewportSize.Y) * free
+	local halfWide = math.tan(math.rad(FOV / 2)) * (camera.ViewportSize.X / camera.ViewportSize.Y) * free
 	local distance = (5 + spec.size.Z * 0.78) * reach
 	local look = CFrame.lookAt(target + dir * distance, target)
-	local eye = look * CFrame.new(-wide * distance, 0, 0)
+	local eye = look * CFrame.new(-halfWide * distance, 0, 0)
 	-- Trees and lamp posts between: closer.
 	local hit = Workspace:Spherecast(target, 0.8, eye.Position - target, params)
 	if hit then
 		distance = math.max(9, distance * (hit.Distance - 0.5) / (eye.Position - target).Magnitude)
-		eye = CFrame.lookAt(target + dir * distance, target) * CFrame.new(-wide * distance, 0, 0)
+		eye = CFrame.lookAt(target + dir * distance, target) * CFrame.new(-halfWide * distance, 0, 0)
 	end
 	camera.CameraType = Enum.CameraType.Scriptable
 	camera.FieldOfView = FOV
@@ -452,28 +548,37 @@ local function openFor(model: Model)
 	layout()
 	yaw, pitch, reach = 10, 13, 1.1
 	pick(TABS[1])
-	table.insert(links, model:GetAttributeChangedSignal("Mods"):Connect(function()
-		task.wait() -- the parts come with the attribute
-		if car == model then
-			preview(nil)
-			fill()
-		end
-	end))
-	for _, name in { "Health", "Crumple", "Tracker", "OwnerUserId" } do
-		table.insert(links, model:GetAttributeChangedSignal(name):Connect(function()
-			if car == model and current.id == "service" then
+	table.insert(
+		links,
+		model:GetAttributeChangedSignal("Mods"):Connect(function()
+			task.wait() -- the parts come with the attribute
+			if car == model then
+				preview(nil)
 				fill()
 			end
-		end))
+		end)
+	)
+	for _, name in { "Health", "Crumple", "Tracker", "OwnerUserId" } do
+		table.insert(
+			links,
+			model:GetAttributeChangedSignal(name):Connect(function()
+				if car == model and current.id == "service" then
+					fill()
+				end
+			end)
+		)
 	end
-	table.insert(links, model.ChildAdded:Connect(function(child)
-		if child.Name == "ModParts" then
-			task.wait()
-			if car == model then
-				hideReal(model, true)
+	table.insert(
+		links,
+		model.ChildAdded:Connect(function(child)
+			if child.Name == "ModParts" then
+				task.wait()
+				if car == model then
+					hideReal(model, true)
+				end
 			end
-		end
-	end))
+		end)
+	)
 	RunService:BindToRenderStep(RENDER, Enum.RenderPriority.Camera.Value + 5, updateCamera)
 end
 
@@ -492,11 +597,22 @@ local function build()
 	back.BackgroundTransparency = 0.08
 	cardStroke(back, ORANGE, 2).Transparency = 0.35
 	Kit.icon(back, Art.apps.mechanic, UDim2.fromOffset(16, 14), 42)
-	Kit.text(back, "TORQUE BROS AUTO", 24, { font = Kit.HEAVY, at = UDim2.fromOffset(68, 12), size = UDim2.fromOffset(280, 26) })
-	cash = Kit.text(back, "", 18, { font = Kit.BOLD, color = Kit.GREEN, at = UDim2.fromOffset(68, 38), size = UDim2.fromOffset(280, 20) })
+	Kit.text(
+		back,
+		"TORQUE BROS AUTO",
+		24,
+		{ font = Kit.HEAVY, at = UDim2.fromOffset(68, 12), size = UDim2.fromOffset(280, 26) }
+	)
+	cash = Kit.text(
+		back,
+		"",
+		18,
+		{ font = Kit.BOLD, color = Kit.GREEN, at = UDim2.fromOffset(68, 38), size = UDim2.fromOffset(280, 20) }
+	)
 	Kit.button(back, "Drive out", ORANGE, function()
 		Net.fireServer("ModClose")
-	end, UDim2.fromOffset(118, 40), UDim2.new(1, -134, 0, 16)).TextColor3 = Color3.fromRGB(24, 20, 10)
+	end, UDim2.fromOffset(118, 40), UDim2.new(1, -134, 0, 16)).TextColor3 =
+		Color3.fromRGB(24, 20, 10)
 	tabList = Kit.frame(back, UDim2.fromOffset(16, 78), UDim2.fromOffset(130, 620))
 	local tl = Instance.new("UIListLayout")
 	tl.Padding = UDim.new(0, 8)
@@ -509,7 +625,8 @@ local function build()
 		b.Name = tab.id
 		b.LayoutOrder = i
 	end
-	title = Kit.text(back, "", 20, { font = Kit.HEAVY, at = UDim2.fromOffset(162, 78), size = UDim2.fromOffset(352, 26) })
+	title =
+		Kit.text(back, "", 20, { font = Kit.HEAVY, at = UDim2.fromOffset(162, 78), size = UDim2.fromOffset(352, 26) })
 	grid = Instance.new("ScrollingFrame")
 	grid.Name = "Offers"
 	grid.BackgroundTransparency = 1
@@ -583,12 +700,24 @@ end
 function ModShopController:Start()
 	build()
 	UserInputService.InputBegan:Connect(function(input, used)
-		if car and not used and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch) then
+		if
+			car
+			and not used
+			and (
+				input.UserInputType == Enum.UserInputType.MouseButton1
+				or input.UserInputType == Enum.UserInputType.MouseButton2
+				or input.UserInputType == Enum.UserInputType.Touch
+			)
+		then
 			dragging = true
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch then
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.MouseButton2
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
 			dragging = false
 		end
 	end)
@@ -597,7 +726,10 @@ function ModShopController:Start()
 		if car == nil then
 			return
 		end
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		if
+			input.UserInputType == Enum.UserInputType.MouseMovement
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
 			if dragging and last then
 				local d = input.Position - last
 				yaw -= d.X * 0.35

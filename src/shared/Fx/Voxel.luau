@@ -14,7 +14,13 @@ local MAX_CUBES = 850
 local FAR = 650 -- studs from the camera: beyond this nothing new is made
 local PARK = CFrame.new(0, 30000, 0)
 
-local HOT = { Color3.fromRGB(255, 246, 190), Color3.fromRGB(255, 214, 84), Color3.fromRGB(255, 148, 38), Color3.fromRGB(232, 76, 24), Color3.fromRGB(120, 34, 20) }
+local HOT = {
+	Color3.fromRGB(255, 246, 190),
+	Color3.fromRGB(255, 214, 84),
+	Color3.fromRGB(255, 148, 38),
+	Color3.fromRGB(232, 76, 24),
+	Color3.fromRGB(120, 34, 20),
+}
 local GREY = { Color3.fromRGB(92, 92, 98), Color3.fromRGB(120, 121, 128), Color3.fromRGB(150, 152, 158) }
 local BLACK = { Color3.fromRGB(28, 27, 29), Color3.fromRGB(44, 42, 44), Color3.fromRGB(70, 68, 70) }
 local DUST = { Color3.fromRGB(214, 206, 190), Color3.fromRGB(180, 172, 158) }
@@ -84,7 +90,18 @@ local function run()
 	end
 end
 
-local function add(hot: boolean, pos: Vector3, vel: Vector3, life: number, from: number, to: number, drag: number, lift: number, colors: { Color3 }, ramp: boolean): Cube?
+local function add(
+	hot: boolean,
+	pos: Vector3,
+	vel: Vector3,
+	life: number,
+	from: number,
+	to: number,
+	drag: number,
+	lift: number,
+	colors: { Color3 },
+	ramp: boolean
+): Cube?
 	if #cubes >= MAX_CUBES then
 		return nil
 	end
@@ -126,12 +143,34 @@ end
 
 local function flame(pos: Vector3, size: number)
 	local s = size * rng:NextNumber(0.16, 0.34)
-	add(true, pos + around(size * 0.42, size * 0.15), Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(3, 6.5), rng:NextNumber(-1, 1)) * (0.6 + size * 0.14), rng:NextNumber(0.35, 0.75), s, s * 1.15, 1.2, 4, HOT, true)
+	add(
+		true,
+		pos + around(size * 0.42, size * 0.15),
+		Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(3, 6.5), rng:NextNumber(-1, 1)) * (0.6 + size * 0.14),
+		rng:NextNumber(0.35, 0.75),
+		s,
+		s * 1.15,
+		1.2,
+		4,
+		HOT,
+		true
+	)
 end
 
 local function soot(pos: Vector3, size: number, dark: boolean)
 	local s = size * rng:NextNumber(0.14, 0.26)
-	add(false, pos + around(size * 0.3, size * 0.2), Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(3.5, 6), rng:NextNumber(-1, 1)) * (0.7 + size * 0.1), rng:NextNumber(1.3, 2.6), s, s * rng:NextNumber(2, 3.2), 0.5, 1.2, if dark then BLACK else GREY, false)
+	add(
+		false,
+		pos + around(size * 0.3, size * 0.2),
+		Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(3.5, 6), rng:NextNumber(-1, 1)) * (0.7 + size * 0.1),
+		rng:NextNumber(1.3, 2.6),
+		s,
+		s * rng:NextNumber(2, 3.2),
+		0.5,
+		1.2,
+		if dark then BLACK else GREY,
+		false
+	)
 end
 
 step = function(dt: number)
@@ -147,7 +186,9 @@ step = function(dt: number)
 		if far > FAR then
 			continue
 		end
-		local rate = (if source.kind == "fire" then 16 else 7) * (if far > 260 then 0.4 else 1) * math.clamp(source.size / 3, 0.7, 2.2)
+		local rate = (if source.kind == "fire" then 16 else 7)
+			* (if far > 260 then 0.4 else 1)
+			* math.clamp(source.size / 3, 0.7, 2.2)
 		source.due += dt * rate
 		while source.due >= 1 do
 			source.due -= 1
@@ -262,15 +303,48 @@ function Voxel.explosion(pos: Vector3, radius: number)
 		local dir = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-0.25, 1.1), rng:NextNumber(-1, 1))
 		dir = if dir.Magnitude > 0.05 then dir.Unit else Vector3.yAxis
 		local s = radius * rng:NextNumber(0.13, 0.27)
-		add(true, pos + dir * radius * 0.12, dir * radius * rng:NextNumber(1.6, 3.6), rng:NextNumber(0.45, 1), s, s * 1.35, 4.2, radius * 0.5, HOT, true)
+		add(
+			true,
+			pos + dir * radius * 0.12,
+			dir * radius * rng:NextNumber(1.6, 3.6),
+			rng:NextNumber(0.45, 1),
+			s,
+			s * 1.35,
+			4.2,
+			radius * 0.5,
+			HOT,
+			true
+		)
 	end
 	for _ = 1, math.floor((18 + 18 * k) * share) do -- the cloud it leaves
 		local s = radius * rng:NextNumber(0.1, 0.18)
-		add(false, pos + around(radius * 0.4, radius * 0.45), around(1, 1) * radius * 0.55 + Vector3.new(0, radius * rng:NextNumber(0.35, 0.95), 0), rng:NextNumber(1.8, 4.2), s, s * rng:NextNumber(1.8, 2.8), 0.9, 1, BLACK, false)
+		add(
+			false,
+			pos + around(radius * 0.4, radius * 0.45),
+			around(1, 1) * radius * 0.55 + Vector3.new(0, radius * rng:NextNumber(0.35, 0.95), 0),
+			rng:NextNumber(1.8, 4.2),
+			s,
+			s * rng:NextNumber(1.8, 2.8),
+			0.9,
+			1,
+			BLACK,
+			false
+		)
 	end
 	for i = 1, math.floor((8 + 12 * k) * share) do -- burning bits
 		local out = around(1, 0) * radius * rng:NextNumber(1.4, 3.4)
-		local c = add(i % 2 == 0, pos, out + Vector3.new(0, radius * rng:NextNumber(1.6, 3.8), 0), rng:NextNumber(1.1, 2.4), rng:NextNumber(0.35, 0.9), rng:NextNumber(0.4, 0.9), 0.15, -75, if i % 2 == 0 then HOT else BLACK, false)
+		local c = add(
+			i % 2 == 0,
+			pos,
+			out + Vector3.new(0, radius * rng:NextNumber(1.6, 3.8), 0),
+			rng:NextNumber(1.1, 2.4),
+			rng:NextNumber(0.35, 0.9),
+			rng:NextNumber(0.4, 0.9),
+			0.15,
+			-75,
+			if i % 2 == 0 then HOT else BLACK,
+			false
+		)
 		if c then
 			c.floor = floor + 0.25
 			c.trail = i % 4 == 0
@@ -281,7 +355,18 @@ function Voxel.explosion(pos: Vector3, radius: number)
 		for i = 1, n do
 			local a = i / n * math.pi * 2
 			local s = radius * 0.09
-			add(false, Vector3.new(pos.X, floor + s * 0.5, pos.Z), Vector3.new(math.cos(a), 0.05, math.sin(a)) * radius * 5.5, rng:NextNumber(0.5, 0.8), s, s * 1.9, 4, 0, DUST, false)
+			add(
+				false,
+				Vector3.new(pos.X, floor + s * 0.5, pos.Z),
+				Vector3.new(math.cos(a), 0.05, math.sin(a)) * radius * 5.5,
+				rng:NextNumber(0.5, 0.8),
+				s,
+				s * 1.9,
+				4,
+				0,
+				DUST,
+				false
+			)
 		end
 	end
 	if radius >= 15 and hit then

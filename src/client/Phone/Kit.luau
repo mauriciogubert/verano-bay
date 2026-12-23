@@ -86,7 +86,14 @@ function Kit.icon(parent: Instance, icon: Art.Icon?, at: UDim2, px: number, colo
 	return l
 end
 
-function Kit.button(parent: Instance, text: string, color: Color3, onTap: () -> (), size: UDim2?, at: UDim2?): TextButton
+function Kit.button(
+	parent: Instance,
+	text: string,
+	color: Color3,
+	onTap: () -> (),
+	size: UDim2?,
+	at: UDim2?
+): TextButton
 	local b = Instance.new("TextButton")
 	b.Size = size or UDim2.fromOffset(70, 32)
 	b.Position = at or UDim2.new()
@@ -144,7 +151,7 @@ function Kit.heading(list: Instance, text: string): TextLabel
 end
 
 function Kit.note(list: Instance, text: string): TextLabel
-	local l = Kit.text(list, text, 14, { color = Kit.SOFT, auto = true, size = UDim2.new(1, 0, 0, 0) })
+	local l = Kit.text(list, text, 14, { color = Kit.SOFT, auto = true, size = UDim2.fromScale(1, 0) })
 	l.LayoutOrder = nextOrder(list)
 	return l
 end
@@ -173,13 +180,26 @@ function Kit.row(list: Instance, o: RowOptions): Row
 	local right = 10
 	for _, def in o.buttons or {} do
 		local w = math.max(58, 22 + #def.text * 8)
-		local b = Kit.button(f, def.text, def.color or Kit.BLUE, def.tap, UDim2.fromOffset(w, 32), UDim2.new(1, -right - w, 0.5, -16))
+		local b = Kit.button(
+			f,
+			def.text,
+			def.color or Kit.BLUE,
+			def.tap,
+			UDim2.fromOffset(w, 32),
+			UDim2.new(1, -right - w, 0.5, -16)
+		)
 		b.ZIndex = 3
 		right += w + 6
 	end
 	local width = UDim2.new(1, -x - right, 0, 20)
-	local title = Kit.text(f, o.title, 16, { font = Kit.BOLD, at = UDim2.new(0, x, 0.5, if o.sub then -20 else -10), size = width })
-	local sub = Kit.text(f, o.sub or "", 13, { color = o.subColor or Kit.SOFT, at = UDim2.new(0, x, 0.5, 1), size = width })
+	local title = Kit.text(
+		f,
+		o.title,
+		16,
+		{ font = Kit.BOLD, at = UDim2.new(0, x, 0.5, if o.sub then -20 else -10), size = width }
+	)
+	local sub =
+		Kit.text(f, o.sub or "", 13, { color = o.subColor or Kit.SOFT, at = UDim2.new(0, x, 0.5, 1), size = width })
 	if o.tap then
 		local b = Instance.new("TextButton")
 		b.BackgroundTransparency = 1

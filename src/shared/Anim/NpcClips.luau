@@ -538,8 +538,20 @@ NpcClips.FIDGETS = { "CheckWatch", "ScratchHead", "LookAround", "Stretch" } :: {
 
 -- NpcAnim states of the crowd and the clip each plays.
 NpcClips.AMBIENT = {
-	talk = "Talk", listen = "Listen", text = "Text", call = "Call", drink = "Drink", serve = "Serve", browse = "Browse", work = "Work",
-	dance = "Dance", danceB = "DanceB", cheer = "Cheer", wave = "Wave", sitTalk = "SitTalk", sitText = "SitText",
+	talk = "Talk",
+	listen = "Listen",
+	text = "Text",
+	call = "Call",
+	drink = "Drink",
+	serve = "Serve",
+	browse = "Browse",
+	work = "Work",
+	dance = "Dance",
+	danceB = "DanceB",
+	cheer = "Cheer",
+	wave = "Wave",
+	sitTalk = "SitTalk",
+	sitText = "SitText",
 } :: { [string]: string }
 
 local WALK_STYLES = { [0] = "Stroll", [1] = "Brisk", [2] = "Slouch" } :: { [number]: string }

@@ -14,10 +14,16 @@ return function(Shared: Instance): { [string]: () -> () }
 				for _, screen in list do
 					local map, speed = HudLayout.map(screen, touch), HudLayout.speed(screen, touch)
 					for _, r in { map, speed } do
-						expect.truthy(r.x >= 0 and r.y >= 0 and r.x + r.w <= screen.X and r.y + r.h <= screen.Y, tostring(screen))
+						expect.truthy(
+							r.x >= 0 and r.y >= 0 and r.x + r.w <= screen.X and r.y + r.h <= screen.Y,
+							tostring(screen)
+						)
 					end
 					local body = HudLayout.body(screen, touch)
-					expect.truthy(body.y >= 0 and (body.x > map.x + map.w or body.y + body.h < map.y), "the figure is clear of the map")
+					expect.truthy(
+						body.y >= 0 and (body.x > map.x + map.w or body.y + body.h < map.y),
+						"the figure is clear of the map"
+					)
 					expect.truthy(body.x + body.w < speed.x or body.y + body.h < speed.y, "and of the dial")
 					expect.truthy(speed.x >= map.x + map.w or speed.y >= map.y + map.h, "apart")
 				end

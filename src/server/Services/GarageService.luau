@@ -63,7 +63,10 @@ local function publish(player: Player)
 	local list = {}
 	for guid, car in data.ownedCars do
 		local mods = CarMods.clean(car.mods)
-		table.insert(list, { guid = guid, modelId = car.modelId, paint = if mods.paint ~= "Stock" then mods.paint else nil })
+		table.insert(
+			list,
+			{ guid = guid, modelId = car.modelId, paint = if mods.paint ~= "Stock" then mods.paint else nil }
+		)
 	end
 	table.sort(list, function(a, b)
 		return a.modelId < b.modelId
@@ -162,7 +165,7 @@ function GarageService:BuyCar(player: Player, id: string): (boolean, string?)
 	return true, nil
 end
 
-local function hasRoom(player: Player, data: any): boolean
+local function hasRoom(_player: Player, data: any): boolean
 	local count = 0
 	for _ in data.ownedCars do
 		count += 1

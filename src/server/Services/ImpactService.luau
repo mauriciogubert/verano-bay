@@ -48,7 +48,15 @@ local function inWater(pos: Vector3): boolean
 end
 
 -- Hurts, and throws: all the way if it downed them, over and up again if it was hard.
-local function strike(player: Player, damage: number, source: string, by: Player?, velocity: Vector3, spin: number, tumble: boolean)
+local function strike(
+	player: Player,
+	damage: number,
+	source: string,
+	by: Player?,
+	velocity: Vector3,
+	spin: number,
+	tumble: boolean
+)
 	local character = player.Character
 	if character == nil or HealthService:IsDowned(player) then
 		return
@@ -88,7 +96,12 @@ local function watchFalls(now: number)
 			local speed = t.fall
 			t.fall = 0
 			local damage = Impact.fall(speed)
-			if damage > 0 and now - t.fallAt < 0.5 and (pos - t.at).Magnitude < speed * TICK * 4 + 12 and not inWater(pos) then
+			if
+				damage > 0
+				and now - t.fallAt < 0.5
+				and (pos - t.at).Magnitude < speed * TICK * 4 + 12
+				and not inWater(pos)
+			then
 				local along = Vector3.new(v.X, 0, v.Z)
 				strike(player, damage, "fall", nil, along + Vector3.new(0, speed * 0.3, 0), speed * 0.12, damage > 55)
 				print(`[Impact] {player.Name} landed at {math.round(speed)} studs/s: {math.round(damage)} damage`)
@@ -177,7 +190,11 @@ local function watchCars(now: number)
 				rigs = {}
 				for _, tag in { "PoliceOfficer", "HeistGuard" } do
 					for _, rig in CollectionService:GetTagged(tag) do
-						if rig:IsA("Model") and rig:IsDescendantOf(Workspace) and not rig:FindFirstChild("NpcSeatWeld", true) then
+						if
+							rig:IsA("Model")
+							and rig:IsDescendantOf(Workspace)
+							and not rig:FindFirstChild("NpcSeatWeld", true)
+						then
 							table.insert(rigs :: any, rig)
 						end
 					end

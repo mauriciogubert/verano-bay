@@ -10,7 +10,6 @@
 --     garage takes the thing out (ModShopService).
 -- Player attributes: Keys ("12,40": lock ids), KeyTarget (the lock id being hunted), KeyProgress 0..1.
 
-local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -157,7 +156,7 @@ local function hotwire(model: Model, player: Player)
 	end
 end
 
-local function findOwner(player: Player, id: number): Model?
+local function findOwner(_player: Player, id: number): Model?
 	local car = locked[id]
 	local root = car and car.PrimaryPart
 	local owner = owners[id]
@@ -176,7 +175,13 @@ local function onScan(player: Player, id: number)
 	local car = locked[id]
 	local root = car and car.PrimaryPart
 	local pos = PlayerPositions.of(player)
-	if car == nil or root == nil or pos == nil or car:GetAttribute("Lock") ~= "key" or (root.Position - pos).Magnitude > SCAN_RANGE then
+	if
+		car == nil
+		or root == nil
+		or pos == nil
+		or car:GetAttribute("Lock") ~= "key"
+		or (root.Position - pos).Magnitude > SCAN_RANGE
+	then
 		return
 	end
 	if findOwner(player, id) == nil then
@@ -252,7 +257,8 @@ local function stepKeys(dt: number)
 		local progress = (player:GetAttribute("KeyProgress") :: number?) or 0
 		local near = head ~= nil and pos ~= nil and (head.Position - pos).Magnitude <= Config.keyRange
 		local able = player:GetAttribute("Downed") ~= true and player:GetAttribute("Jailed") ~= true
-		progress = math.clamp(progress + (if near and able and copying[player] then dt / Config.keySeconds else -dt / 6), 0, 1)
+		progress =
+			math.clamp(progress + (if near and able and copying[player] then dt / Config.keySeconds else -dt / 6), 0, 1)
 		if progress >= 1 then
 			give(player, id)
 			player:SetAttribute("KeyTarget", nil)
@@ -268,7 +274,12 @@ end
 local function stepTrackers(now: number)
 	for _, player in Players:GetPlayers() do
 		local car = VehicleService:DrivenBy(player)
-		if car == nil or car:GetAttribute("Tracker") ~= true or car:GetAttribute("OwnerUserId") == player.UserId or player:GetAttribute("Police") == true then
+		if
+			car == nil
+			or car:GetAttribute("Tracker") ~= true
+			or car:GetAttribute("OwnerUserId") == player.UserId
+			or player:GetAttribute("Police") == true
+		then
 			tracked[player] = nil
 			continue
 		end
@@ -309,7 +320,11 @@ function LockService:Init()
 				unlock(model, player)
 				VehicleService:Use(model, player)
 			else
-				Notify.send(player, "It only opens with its smart key. Copy the owner's with the Key Cloner on your phone.", "info")
+				Notify.send(
+					player,
+					"It only opens with its smart key. Copy the owner's with the Key Cloner on your phone.",
+					"info"
+				)
 			end
 		else
 			Notify.send(player, "It's locked", "bad")

@@ -115,7 +115,7 @@ end
 local function line(order: number, text: string, textSize: number, color: Color3, font: Enum.Font?): TextLabel
 	return new("TextLabel", {
 		LayoutOrder = order,
-		Size = UDim2.new(1, 0, 0, 0),
+		Size = UDim2.fromScale(1, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1,
 		Font = font or TYPED,
@@ -334,7 +334,11 @@ local function buildFolder()
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 	}, photo)
-	new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(120, 124, 134)) }, scene)
+	new(
+		"UIGradient",
+		{ Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(120, 124, 134)) },
+		scene
+	)
 	new("Frame", {
 		Position = UDim2.fromScale(0, 0.74),
 		Size = UDim2.fromScale(1, 0.26),
@@ -505,7 +509,8 @@ function ContractController:Open()
 	showPage()
 	showStatus()
 	folder.Position = UDim2.fromScale(0.5, 0.62)
-	TweenService:Create(folder, TweenInfo.new(0.2, Enum.EasingStyle.Quad), { Position = UDim2.fromScale(0.5, 0.53) }):Play()
+	TweenService:Create(folder, TweenInfo.new(0.2, Enum.EasingStyle.Quad), { Position = UDim2.fromScale(0.5, 0.53) })
+		:Play()
 end
 
 function ContractController:Close()
@@ -552,12 +557,22 @@ function ContractController:Start()
 	bind(openContext, "Close", { Enum.KeyCode.B, Enum.KeyCode.Backspace, Enum.KeyCode.ButtonB }, function()
 		ContractController:Close()
 	end)
-	bind(openContext, "Previous", { Enum.KeyCode.Q, Enum.KeyCode.Left, Enum.KeyCode.DPadLeft, Enum.KeyCode.ButtonL1 }, function()
-		turn(-1)
-	end)
-	bind(openContext, "Next", { Enum.KeyCode.E, Enum.KeyCode.Right, Enum.KeyCode.DPadRight, Enum.KeyCode.ButtonR1 }, function()
-		turn(1)
-	end)
+	bind(
+		openContext,
+		"Previous",
+		{ Enum.KeyCode.Q, Enum.KeyCode.Left, Enum.KeyCode.DPadLeft, Enum.KeyCode.ButtonL1 },
+		function()
+			turn(-1)
+		end
+	)
+	bind(
+		openContext,
+		"Next",
+		{ Enum.KeyCode.E, Enum.KeyCode.Right, Enum.KeyCode.DPadRight, Enum.KeyCode.ButtonR1 },
+		function()
+			turn(1)
+		end
+	)
 	bind(openContext, "Mark", { Enum.KeyCode.Return, Enum.KeyCode.ButtonA }, function()
 		ContractController:Mark()
 	end)

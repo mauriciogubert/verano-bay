@@ -21,12 +21,14 @@ local function open(page: Frame): () -> ()
 				icon = Art.apps.police,
 				title = "Police cruiser",
 				sub = "On duty",
-				buttons = { {
-					text = "Bring",
-					tap = function()
-						Net.fireServer("SpawnCruiser")
-					end,
-				} },
+				buttons = {
+					{
+						text = "Bring",
+						tap = function()
+							Net.fireServer("SpawnCruiser")
+						end,
+					},
+				},
 			})
 		end
 		local ok, cars = pcall(function()
@@ -43,12 +45,14 @@ local function open(page: Frame): () -> ()
 				iconColor = Color3.fromRGB(196, 160, 255),
 				title = if spec then spec.displayName else tostring(car.modelId),
 				sub = if spec then spec.class else "",
-				buttons = { {
-					text = "Bring",
-					tap = function()
-						Net.fireServer("SpawnCar", tostring(car.guid))
-					end,
-				} },
+				buttons = {
+					{
+						text = "Bring",
+						tap = function()
+							Net.fireServer("SpawnCar", tostring(car.guid))
+						end,
+					},
+				},
 			})
 		end
 	end

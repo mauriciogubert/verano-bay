@@ -112,7 +112,7 @@ function Ragdoll.fling(model: Model, velocity: Vector3, spin: number)
 	Ragdoll.limp(model)
 	spin = math.min(spin, MAX_SPIN)
 	local flat = Vector3.new(velocity.X, 0, velocity.Z)
-	local across = if flat.Magnitude > 1 then Vector3.yAxis:Cross(flat.Unit) else Vector3.xAxis
+	local across = if flat.Magnitude > 1 then Vector3.new(0, 1, 0):Cross(flat.Unit) else Vector3.xAxis
 	local turn = across * spin + rng:NextUnitVector() * spin * 0.45
 	for _, part in model:GetDescendants() do
 		if part:IsA("BasePart") then

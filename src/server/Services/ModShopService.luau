@@ -104,7 +104,10 @@ local function buy(player: Player, kind: string, value: string)
 	local spec = specOf(car)
 	if kind == "repair" then
 		local missing = 1 - condition(car)
-		if (missing > 0.005 or car:GetAttribute("Crumple") ~= nil) and pay(player, CarMods.repairPrice(spec, missing), "repair") then
+		if
+			(missing > 0.005 or car:GetAttribute("Crumple") ~= nil)
+			and pay(player, CarMods.repairPrice(spec, missing), "repair")
+		then
 			VehicleService:Repair(car)
 			Notify.send(player, "Good as new", "good")
 		end
@@ -123,7 +126,11 @@ local function buy(player: Player, kind: string, value: string)
 			return
 		end
 		local ok, why = GarageService:Register(player, car)
-		Notify.send(player, if ok then `The {spec.displayName} is yours. It's in your phone's Garage.` else (why or "Can't do that"), if ok then "good" else "bad")
+		Notify.send(
+			player,
+			if ok then `The {spec.displayName} is yours. It's in your phone's Garage.` else (why or "Can't do that"),
+			if ok then "good" else "bad"
+		)
 		return
 	end
 	if condition(car) < 0.995 or car:GetAttribute("Crumple") ~= nil then

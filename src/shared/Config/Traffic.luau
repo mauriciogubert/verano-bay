@@ -16,7 +16,7 @@ return {
 
 	-- Where cars live relative to players.
 	spawnRingMin = 120, -- plan said 250; 120 (still out of sight, past promoteAheadRadius) fills the streets near the player
--- Cars may also spawn in plain sight beyond snapshotRadius: clients don't draw
+	-- Cars may also spawn in plain sight beyond snapshotRadius: clients don't draw
 	-- them there, so they first appear driving in from the draw distance.
 	spawnRingMax = 560,
 	targetCarsPerPlayer = 44, -- agents of either tier within spawnRingMax (logicalCap still applies)

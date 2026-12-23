@@ -86,10 +86,12 @@ local function makeTests(): { [string]: () -> () }
 			expect.eq(one.text, "Ready")
 			expect.eq(one.ready, true)
 			expect.eq(Heist.status({ { State = "OPEN", ClosesAt = 165 } }, 100).text, "Ready, closes in 1:05")
-			local shops = Heist.status({ { State = "COOLDOWN", ReopensAt = 130 }, { State = "OPEN" }, { State = "OPEN" } }, 100)
+			local shops =
+				Heist.status({ { State = "COOLDOWN", ReopensAt = 130 }, { State = "OPEN" }, { State = "OPEN" } }, 100)
 			expect.eq(shops.text, "Ready, 2 of 3 places")
 			expect.eq(Heist.status({ { State = "IN_PROGRESS" } }, 100).ready, false)
-			local shut = Heist.status({ { State = "CLOSED", OpensAt = 400 }, { State = "COOLDOWN", ReopensAt = 160 } }, 100)
+			local shut =
+				Heist.status({ { State = "CLOSED", OpensAt = 400 }, { State = "COOLDOWN", ReopensAt = 160 } }, 100)
 			expect.eq(shut.text, "Opens in 1:00")
 			expect.eq(Heist.status({}, 100).ready, false)
 		end,

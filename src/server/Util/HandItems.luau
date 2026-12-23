@@ -4,7 +4,15 @@
 
 local HandItems = {}
 
-local function piece(tool: Tool, handle: BasePart, name: string, size: Vector3, at: CFrame, color: Color3, shape: Enum.PartType?)
+local function piece(
+	tool: Tool,
+	handle: BasePart,
+	name: string,
+	size: Vector3,
+	at: CFrame,
+	color: Color3,
+	shape: Enum.PartType?
+)
 	local p = Instance.new("Part")
 	p.Name = name
 	p.Shape = shape or Enum.PartType.Block
@@ -22,12 +30,20 @@ end
 
 local BUILD: { [string]: (Tool, Part) -> () } = {
 	bandage = function(tool, handle)
-		local cloth, core, red = Color3.fromRGB(244, 239, 228), Color3.fromRGB(196, 186, 166), Color3.fromRGB(214, 48, 44)
+		local cloth, core, red =
+			Color3.fromRGB(244, 239, 228), Color3.fromRGB(196, 186, 166), Color3.fromRGB(214, 48, 44)
 		handle.Size = Vector3.new(0.75, 0.75, 0.75)
 		handle.Transparency = 1
 		piece(tool, handle, "Roll", Vector3.new(0.7, 0.72, 0.72), CFrame.new(), cloth, Enum.PartType.Cylinder)
 		piece(tool, handle, "Core", Vector3.new(0.73, 0.24, 0.24), CFrame.new(), core, Enum.PartType.Cylinder)
-		piece(tool, handle, "Tail", Vector3.new(0.68, 0.05, 0.7), CFrame.new(0, -0.35, -0.3) * CFrame.Angles(math.rad(-14), 0, 0), cloth)
+		piece(
+			tool,
+			handle,
+			"Tail",
+			Vector3.new(0.68, 0.05, 0.7),
+			CFrame.new(0, -0.35, -0.3) * CFrame.Angles(math.rad(-14), 0, 0),
+			cloth
+		)
 		piece(tool, handle, "CrossA", Vector3.new(0.34, 0.04, 0.11), CFrame.new(0, 0.35, 0), red)
 		piece(tool, handle, "CrossB", Vector3.new(0.11, 0.045, 0.34), CFrame.new(0, 0.35, 0), red)
 		tool.Grip = CFrame.new(0, 0, 0.2)

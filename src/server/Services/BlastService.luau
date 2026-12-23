@@ -94,7 +94,12 @@ function BlastService:Explode(pos: Vector3, radius: number, damage: number, by: 
 		local distance = (root.Position - pos).Magnitude
 		local player = Players:GetPlayerFromCharacter(model)
 		local hurt = Grenade.damageAt(damage, math.min(distance, radius), radius)
-		if (owner == nil or player == owner) and hurt > 0 and humanoid.Health > 0 and clear(pos, model, root.Position) then
+		if
+			(owner == nil or player == owner)
+			and hurt > 0
+			and humanoid.Health > 0
+			and clear(pos, model, root.Position)
+		then
 			if player then
 				HealthService:Damage(player, hurt, "grenade", nil)
 			else
@@ -108,7 +113,12 @@ function BlastService:Explode(pos: Vector3, radius: number, damage: number, by: 
 	end
 	for car, distance in cars do
 		if owner == nil then
-			VehicleService:Damage(car, Grenade.damageAt(damage, math.min(distance, radius), radius) * 3.2, "explosion", nil)
+			VehicleService:Damage(
+				car,
+				Grenade.damageAt(damage, math.min(distance, radius), radius) * 3.2,
+				"explosion",
+				nil
+			)
 		end
 		local root = car.PrimaryPart
 		if root and not root.Anchored then
@@ -118,7 +128,11 @@ function BlastService:Explode(pos: Vector3, radius: number, damage: number, by: 
 			local spec = Vehicles[car:GetAttribute("VehicleId") :: string]
 			local light = 420 / math.max(300, if spec then spec.mass else 420)
 			root.AssemblyLinearVelocity += (away * 22 + Vector3.new(0, 30, 0)) * near * light
-			root.AssemblyAngularVelocity += Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-0.6, 0.6), rng:NextNumber(-1, 1)) * 3 * near * light
+			root.AssemblyAngularVelocity += Vector3.new(
+				rng:NextNumber(-1, 1),
+				rng:NextNumber(-0.6, 0.6),
+				rng:NextNumber(-1, 1)
+			) * 3 * near * light
 		end
 	end
 end
@@ -141,7 +155,11 @@ function BlastService:Blow(car: Model, by: Player?)
 	for _, rig in car:GetChildren() do
 		local humanoid = rig:FindFirstChildOfClass("Humanoid")
 		if rig:IsA("Model") and humanoid and humanoid.Health > 0 then
-			if CollectionService:HasTag(rig, "PoliceOfficer") or by == nil or not TrafficService:ShootOccupant(rig, by, 999, { source = "blast" }) then
+			if
+				CollectionService:HasTag(rig, "PoliceOfficer")
+				or by == nil
+				or not TrafficService:ShootOccupant(rig, by, 999, { source = "blast" })
+			then
 				Body.take(rig, 999, { source = "blast" })
 			end
 			if rig.Parent == car and not CollectionService:HasTag(rig, "PoliceOfficer") then

@@ -277,7 +277,10 @@ function RoadGraph.validate(graph: Graph, options: ValidateOptions?): { string }
 		local node = graph.nodes[id]
 		for _, outEdge in graph.out[id] do
 			if outEdge.length < minLength then
-				table.insert(errors, `link {id} -> {outEdge.to} is too short ({math.round(outEdge.length * 10) / 10} studs)`)
+				table.insert(
+					errors,
+					`link {id} -> {outEdge.to} is too short ({math.round(outEdge.length * 10) / 10} studs)`
+				)
 			end
 		end
 		if node.intersection ~= "" then
@@ -290,7 +293,10 @@ function RoadGraph.validate(graph: Graph, options: ValidateOptions?): { string }
 				end
 				local angle = angleBetween(inEdge.dir, outEdge.dir)
 				if angle > sharp then
-					table.insert(errors, `sharp turn of {math.round(angle)} deg at node {id} ({inEdge.from} -> {id} -> {outEdge.to}) with no intersection`)
+					table.insert(
+						errors,
+						`sharp turn of {math.round(angle)} deg at node {id} ({inEdge.from} -> {id} -> {outEdge.to}) with no intersection`
+					)
 				end
 			end
 		end

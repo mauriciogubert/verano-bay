@@ -213,7 +213,10 @@ local function think(officer: Officer, now: number)
 		humanoid:MoveTo(at.Position)
 		if best <= CATCH_RANGE then
 			officer.chasing = nil
-			ArrestService:Caught(target, if target:GetAttribute("Cutters") == true then "Caught with cutters!" else "Caught by an officer!")
+			ArrestService:Caught(
+				target,
+				if target:GetAttribute("Cutters") == true then "Caught with cutters!" else "Caught by an officer!"
+			)
 		end
 		return
 	end
@@ -373,7 +376,11 @@ function PrisonService:Start()
 	Players.PlayerRemoving:Connect(function(player)
 		rested[player] = nil
 	end)
-	print(`[Prison] {#officers} officers, {#CollectionService:GetTagged("JailJob")} jobs, {#CollectionService:GetTagged("JailStash")} stashes`)
+	print(
+		`[Prison] {#officers} officers, {#CollectionService:GetTagged("JailJob")} jobs, {#CollectionService:GetTagged(
+			"JailStash"
+		)} stashes`
+	)
 	task.spawn(function()
 		while true do
 			task.wait(0.25)

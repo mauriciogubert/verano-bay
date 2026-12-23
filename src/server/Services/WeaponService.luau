@@ -467,7 +467,16 @@ end
 -- "Target" with the name they were registered under.
 local targets: { [string]: (model: Model, player: Player, damage: number, pos: Vector3, hit: Body.Hit) -> string? } = {}
 
-function WeaponService:OnTarget(name: string, fn: (model: Model, player: Player, damage: number, pos: Vector3, hit: Body.Hit) -> string?)
+function WeaponService:OnTarget(
+	name: string,
+	fn: (
+		model: Model,
+		player: Player,
+		damage: number,
+		pos: Vector3,
+		hit: Body.Hit
+	) -> string?
+)
 	targets[name] = fn
 end
 
@@ -525,7 +534,8 @@ local function applyDamage(
 				stun(victim)
 				return "player", false
 			end
-			local dealt = HealthService:Damage(victim, damage, if blast then "grenade" else "gun", player, headshot, hit.limb)
+			local dealt =
+				HealthService:Damage(victim, damage, if blast then "grenade" else "gun", player, headshot, hit.limb)
 			return if dealt > 0 then "player" else nil, headshot
 		end
 		local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
