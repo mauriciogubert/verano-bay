@@ -217,16 +217,11 @@ function Scenes.bar(s, stage)
 				elseif entry.what == "miss" then
 					Kit.tween(prop, 0.1, { Rotation = 26 })
 				else
-					Kit.tween(
-						prop,
-						0.12,
-						{
-							Position = at(x, y - 70),
-							Rotation = 0,
-							Size = at(propSize * 1.12, prop.Size.Y.Offset * 1.12),
-						},
-						Enum.EasingStyle.Back
-					)
+					Kit.tween(prop, 0.12, {
+						Position = at(x, y - 70),
+						Rotation = 0,
+						Size = at(propSize * 1.12, prop.Size.Y.Offset * 1.12),
+					}, Enum.EasingStyle.Back)
 				end
 			end
 		end,
