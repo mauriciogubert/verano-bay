@@ -2042,8 +2042,13 @@ local function spawnAround(_now: number)
 					logical += 1
 				end
 			elseif best then
-				local a =
-					newAgent(best.edge, best.progress, (graph :: RoadGraph.Graph).nodes[best.edge.to].speedLimit * 0.8)
+				local speed = (graph :: RoadGraph.Graph).nodes[best.edge.to].speedLimit * 0.8
+				if stopInfo[best.edge.to] then
+					-- No faster than it can still stop at the line ahead.
+					local room = math.max(best.edge.length - best.progress - 18, 0)
+					speed = math.min(speed, math.sqrt(Traffic.idm.decel * room))
+				end
+				local a = newAgent(best.edge, best.progress, speed)
 				local list = occupancy[best.edge.index] or {}
 				occupancy[best.edge.index] = list
 				table.insert(list, a)
@@ -2235,9 +2240,11 @@ local function tick(dt: number, now: number)
 			end
 		end
 		-- Cars that block each other in the middle of a junction would hold up the whole district.
-		if a.crossing and a.queuedFor > 22 then
+		local entry = if a.crossing then a.crossing.crossing[a.id] else nil
+		local inside = if entry and a.speed < Traffic.stuckSpeed then now - entry.at else 0 -- not the wait at the light
+		if inside > 22 then
 			viewers = viewers or PlayerPositions.all()
-			if a.queuedFor > 45 or not PlayerPositions.canAnyoneSee(pos, 120, viewers) then
+			if inside > 45 or not PlayerPositions.canAnyoneSee(pos, 120, viewers) then
 				stats.stuckDespawns += 1
 				removeAgent(a, false)
 				continue
@@ -2457,6 +2464,12 @@ function TrafficService:DebugAgents(): { { [string]: any } }
 			waiting = a.waiting,
 			why = a.why,
 			committed = a.committed,
+			crossing = if a.crossing then a.crossing.id else nil,
+			crossingFor = if a.crossing and a.crossing.crossing[a.id]
+				then os.clock() - a.crossing.crossing[a.id].at
+				else nil,
+			turn = if a.route[2] then turnKind[a.route[2].index] else nil,
+			halted = a.haltNode,
 			gun = a.panicUntil > os.clock(),
 			stage = a.stage,
 			queued = a.queuedFor,

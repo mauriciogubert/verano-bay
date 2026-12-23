@@ -213,6 +213,15 @@ function VehicleMath.yawFor(angle: number, forwardSpeed: number, wheelbase: numb
 	return math.clamp(yaw, -most, most)
 end
 
+-- Extra turning (radians/s, positive = to the left) that brings the nose back to where the car is going. slide: the
+-- angle from the nose to the way it moves (radians, positive = moving to the right of the nose). Nothing below
+-- `free`: that much slide belongs to the driver.
+VehicleMath.ALIGN = 6
+function VehicleMath.alignYaw(slide: number, free: number): number
+	local over = math.clamp(math.abs(slide) - free, 0, 0.9)
+	return -math.sign(slide) * over * VehicleMath.ALIGN
+end
+
 -- Aerodynamics as accelerations (studs/s^2) for a speed in studs/s.
 function VehicleMath.downforceAccel(speed: number, coefficient: number): number
 	return coefficient * speed * speed

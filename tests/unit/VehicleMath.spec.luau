@@ -13,6 +13,12 @@ local function makeTests(): { [string]: () -> () }
 	local Vehicles = loadShared("Config/Vehicles")
 
 	return {
+		["alignYaw pulls the nose toward the way the car moves"] = function()
+			expect.eq(VM.alignYaw(0.1, 0.16), 0, "a small slide is the driver's")
+			expect.truthy(VM.alignYaw(0.6, 0.16) < 0, "moving right of the nose: turn right")
+			expect.truthy(VM.alignYaw(-0.6, 0.16) > 0, "moving left of the nose: turn left")
+			expect.truthy(math.abs(VM.alignYaw(0.6, 0.5)) < math.abs(VM.alignYaw(0.6, 0.16)), "free")
+		end,
 		["easy handling: steering stays within the grip"] = function()
 			for id, spec in Vehicles do
 				if spec.bike then

@@ -22,6 +22,7 @@ local BRAKES = 1.45
 local GRAVITY = 196.2
 local STEADY = 7 -- per second: how fast a slide is caught
 local STEADY_HANDBRAKE = 1.2 -- the handbrake lets the tail out, but not all the way round
+local SLIDE, SLIDE_BIKE, SLIDE_HANDBRAKE = 0.16, 0.35, 0.5 -- radians the tail may hang out before the nose is pulled back
 local AIR_LEVEL = 3.5 -- in the air the car stays the right way up
 
 export type Input = { throttle: number, steer: number, handbrake: boolean }
@@ -274,14 +275,24 @@ function Chassis.step(self: Chassis, input: Input, dt: number)
 		balance(root, cf, grounded == 0, dt)
 	end
 
-	if not spec.bike and not (type(health) == "number" and health <= 0) then
+	if not (type(health) == "number" and health <= 0) then
 		local spin = root.AssemblyAngularVelocity
 		if grounded >= 3 and math.abs(forwardSpeed) > 6 then
 			local turning = spin:Dot(up)
 			local want = VehicleMath.yawFor(self.steerAngle, forwardSpeed, spec.wheelbase, sideways)
-			local catch = if input.handbrake then STEADY_HANDBRAKE else STEADY
+			-- A bike turns by itself: it only gets help once its tail is out.
+			local catch = if input.handbrake then STEADY_HANDBRAKE elseif spec.bike then 0 else STEADY
+			local free = if input.handbrake then SLIDE_HANDBRAKE elseif spec.bike then SLIDE_BIKE else SLIDE
+			if forwardSpeed > 0 then
+				local slide = math.atan2(velocity:Dot(cf.RightVector), forwardSpeed)
+				local align = VehicleMath.alignYaw(slide, free)
+				if align ~= 0 then
+					want += align
+					catch = math.max(catch, STEADY)
+				end
+			end
 			root.AssemblyAngularVelocity = spin + up * ((want - turning) * math.min(1, dt * catch))
-		elseif grounded == 0 then
+		elseif grounded == 0 and not spec.bike then
 			local look, right = cf.LookVector, cf.RightVector
 			local pull = math.min(1, dt * AIR_LEVEL)
 			local roll = math.clamp(math.atan2(right.Y, up.Y) * 3, -3, 3)
