@@ -28,13 +28,15 @@ local function open(page: Frame, phone: any): () -> ()
 				title = Line.name,
 				sub = if Line.state == "talking" then "On the phone" else "Ringing",
 				subColor = Kit.GREEN,
-				buttons = { {
-					text = "Open",
-					color = Kit.GREEN,
-					tap = function()
-						phone.openApp("call")
-					end,
-				} },
+				buttons = {
+					{
+						text = "Open",
+						color = Kit.GREEN,
+						tap = function()
+							phone.openApp("call")
+						end,
+					},
+				},
 			})
 		end
 		Kit.heading(list, "People")
@@ -75,13 +77,15 @@ local function open(page: Frame, phone: any): () -> ()
 			icon = Art.apps.taxi,
 			title = "Verano Cab",
 			sub = "Anywhere, for money",
-			buttons = { {
-				text = "Call",
-				color = Kit.GREEN,
-				tap = function()
-					phone.openApp("ride", "cab")
-				end,
-			} },
+			buttons = {
+				{
+					text = "Call",
+					color = Kit.GREEN,
+					tap = function()
+						phone.openApp("ride", "cab")
+					end,
+				},
+			},
 		})
 		Kit.row(list, {
 			icon = Art.apps.mechanic,

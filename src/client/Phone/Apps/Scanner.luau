@@ -164,16 +164,11 @@ local function open(page: Frame, phone: any): () -> ()
 				19,
 				{ font = Kit.HEAVY, at = UDim2.fromOffset(16, 12), size = UDim2.new(1, -32, 0, 24) }
 			)
-			Kit.text(
-				c,
-				if new then `New find, +{Kit.cash(Config.landmarkPay)}` else "In your collection",
-				14,
-				{
-					color = if new then Kit.GREEN else Kit.SOFT,
-					at = UDim2.fromOffset(16, 38),
-					size = UDim2.new(1, -32, 0, 18),
-				}
-			)
+			Kit.text(c, if new then `New find, +{Kit.cash(Config.landmarkPay)}` else "In your collection", 14, {
+				color = if new then Kit.GREEN else Kit.SOFT,
+				at = UDim2.fromOffset(16, 38),
+				size = UDim2.new(1, -32, 0, 18),
+			})
 			Kit.text(c, mark.note, 16, { wrap = true, at = UDim2.fromOffset(16, 66), size = UDim2.new(1, -32, 0, 60) })
 			if new then
 				Net.fireServer("ScanLandmark", mark.id)

@@ -36,7 +36,10 @@ end
 function R6Character.spawn(player: Player): Model
 	local model = if R6Character.body
 		then R6Character.body(player)
-		else Players:CreateHumanoidModelFromDescription(Instance.new("HumanoidDescription"), Enum.HumanoidRigType.R6)
+		else Players:CreateHumanoidModelFromDescription(
+			Instance.new("HumanoidDescription"),
+			Enum.HumanoidRigType.R6
+		)
 	model.Name = player.Name
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
 	if humanoid ~= nil then

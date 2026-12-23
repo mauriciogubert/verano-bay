@@ -257,29 +257,35 @@ end
 
 local function lookCards(kind: string): { Panel.Card }
 	local cards: { Panel.Card } = {}
-	table.insert(cards, {
-		id = `{kind}_own`,
-		name = "",
-		note = "",
-		plain = true,
-		draw = myself,
-		on = draft[kind] == nil,
-		tap = function()
-			try(kind, nil)
-		end,
-	} :: Panel.Card)
-	if kind ~= "Face" then
-		table.insert(cards, {
-			id = `{kind}_none`,
+	table.insert(
+		cards,
+		{
+			id = `{kind}_own`,
 			name = "",
 			note = "",
 			plain = true,
-			draw = nothing,
-			on = draft[kind] == Look.NONE,
+			draw = myself,
+			on = draft[kind] == nil,
 			tap = function()
-				try(kind, Look.NONE)
+				try(kind, nil)
 			end,
-		} :: Panel.Card)
+		} :: Panel.Card
+	)
+	if kind ~= "Face" then
+		table.insert(
+			cards,
+			{
+				id = `{kind}_none`,
+				name = "",
+				note = "",
+				plain = true,
+				draw = nothing,
+				on = draft[kind] == Look.NONE,
+				tap = function()
+					try(kind, Look.NONE)
+				end,
+			} :: Panel.Card
+		)
 	end
 	-- What they brought themselves comes first.
 	local seen: { [string]: boolean } = {}

@@ -8,7 +8,7 @@ local function makeTests(): { [string]: () -> () }
 	local Economy = loadShared("Config/Economy")
 	local Bag = loadShared("Config/Bag")
 	local Art = loadShared("Config/Art")
-	local Assets = (game:GetService("ReplicatedStorage") :: any).Assets
+	local Assets = nil :: any -- (no models outside Studio)
 	local SLOTS =
 		{ head = true, face = true, chest = true, arms = true, legs = true, hands = true, feet = true, back = true }
 
@@ -19,6 +19,7 @@ local function makeTests(): { [string]: () -> () }
 				assert(#def.name > 0 and #def.lines > 0, `{id} text`)
 				assert(
 					Art.items[def.icon] ~= nil
+						or Assets == nil
 						or Assets.Weapons:FindFirstChild(id) ~= nil
 						or Assets.Gear:FindFirstChild(id) ~= nil,
 					`{id} has no picture`

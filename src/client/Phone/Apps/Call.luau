@@ -46,17 +46,12 @@ local function open(page: Frame, phone: any): () -> ()
 			28,
 			{ font = Kit.HEAVY, align = CENTRE, at = UDim2.fromOffset(16, 236), size = UDim2.new(1, -32, 0, 36) }
 		)
-		status = Kit.text(
-			layer,
-			"",
-			17,
-			{
-				color = Color3.fromRGB(190, 206, 230),
-				align = CENTRE,
-				at = UDim2.fromOffset(16, 274),
-				size = UDim2.new(1, -32, 0, 24),
-			}
-		)
+		status = Kit.text(layer, "", 17, {
+			color = Color3.fromRGB(190, 206, 230),
+			align = CENTRE,
+			at = UDim2.fromOffset(16, 274),
+			size = UDim2.new(1, -32, 0, 24),
+		})
 		if Line.state == "talking" then
 			Kit.text(layer, `Type in the chat to talk. Only {Line.name} and whoever stands near you can read it.`, 15, {
 				color = Color3.fromRGB(160, 176, 204),

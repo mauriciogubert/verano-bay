@@ -107,7 +107,13 @@ local Remotes: { [string]: RemoteDef } = {
 	-- Marketplace item up (answer LookFound(id, kind?, name or why not)), LookBuyId(id) buys it. Looks travel encoded.
 	LookSync = { dir = "s2c", reliable = true },
 	LookFound = { dir = "s2c", reliable = true },
-	LookWear = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 320 } }, ratePerSec = 5, burst = 10 },
+	LookWear = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "string", maxLen = 320 } },
+		ratePerSec = 5,
+		burst = 10,
+	},
 	LookBuy = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 24 } }, ratePerSec = 3, burst = 5 },
 	LookFind = {
 		dir = "c2s",

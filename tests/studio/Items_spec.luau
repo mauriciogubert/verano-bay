@@ -20,6 +20,7 @@ return function(Shared: Instance): { [string]: () -> () }
 				assert(#def.name > 0 and #def.lines > 0, `{id} text`)
 				assert(
 					Art.items[def.icon] ~= nil
+						or Assets == nil
 						or Assets.Weapons:FindFirstChild(id) ~= nil
 						or Assets.Gear:FindFirstChild(id) ~= nil,
 					`{id} has no picture`

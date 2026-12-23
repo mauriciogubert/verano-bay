@@ -12,7 +12,6 @@ local Workspace = game:GetService("Workspace")
 
 local Cabin = require(ReplicatedStorage.Shared.Vehicles.Cabin)
 local Vehicles = require(ReplicatedStorage.Shared.Config.Vehicles)
-local AimState = require(ReplicatedStorage.Shared.Util.AimState)
 local HudText = require(ReplicatedStorage.Shared.Util.HudText)
 local Modal = require(ReplicatedStorage.Shared.Util.Modal)
 
@@ -277,7 +276,7 @@ local function draw()
 			continue
 		end
 		local key, image = keyText(prompt)
-		local hold = prompt.HoldDuration > 0 and not tapOnly[prompt]
+		local hold = prompt.HoldDuration > 0
 		local says, about = wording(prompt)
 		row.action.Text = if image then ` - {says}` else `{if hold and not touch then "Hold " else ""}{key} - {says}`
 		row.object.Text = about

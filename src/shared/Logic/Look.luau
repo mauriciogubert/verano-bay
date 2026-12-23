@@ -110,9 +110,8 @@ function Look.clean(raw: any, allowed: (string) -> boolean, customs: Customs?): 
 	if type(raw) == "table" then
 		for _, kind in Look.KINDS do
 			local key = raw[kind]
-			if key == Look.NONE and kind ~= "Face" then
-				look[kind] = key
-			elseif type(key) == "string" and Look.kindOf(key, customs) == kind and allowed(key) then
+			local nothing = key == Look.NONE and kind ~= "Face"
+			if nothing or (type(key) == "string" and Look.kindOf(key, customs) == kind and allowed(key)) then
 				look[kind] = key
 			end
 		end

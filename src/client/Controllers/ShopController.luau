@@ -207,23 +207,23 @@ local function fill(tab: string)
 			for _, id in Config.order do
 				local def = Config.list[id]
 				if def.kind == tab then
-					table.insert(cards, {
-						id = id,
-						name = def.name,
-						note = if have[id]
-							then whereIs(id)
-							elseif def.price == 0 then "Free"
-							else Kit.cash(def.price),
-						noteColor = if have[id]
-							then ACCENT
-							elseif cash() >= def.price then Kit.GREEN
-							else Kit.SOFT,
-						item = id,
-						on = have[id],
-						tap = function()
-							show(tab, id)
-						end,
-					} :: Panel.Card)
+					table.insert(
+						cards,
+						{
+							id = id,
+							name = def.name,
+							note = if have[id]
+								then whereIs(id)
+								elseif def.price == 0 then "Free"
+								else Kit.cash(def.price),
+							noteColor = if have[id] then ACCENT elseif cash() >= def.price then Kit.GREEN else Kit.SOFT,
+							item = id,
+							on = have[id],
+							tap = function()
+								show(tab, id)
+							end,
+						} :: Panel.Card
+					)
 				end
 			end
 		end

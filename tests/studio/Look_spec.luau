@@ -49,9 +49,12 @@ return function(Shared: Instance): { [string]: () -> () }
 		end,
 		["clean drops what is not theirs and what does not belong"] = function()
 			local shirt, hat = Look.catalog("Shirt")[2].key, Look.catalog("Hat")[1].key
-			local look = Look.clean({ Shirt = shirt, Pants = hat, Hat = hat, Hair = 4, Back = Look.NONE, Face = Look.NONE }, function(key)
-				return key ~= hat
-			end)
+			local look = Look.clean(
+				{ Shirt = shirt, Pants = hat, Hat = hat, Hair = 4, Back = Look.NONE, Face = Look.NONE },
+				function(key)
+					return key ~= hat
+				end
+			)
 			expect.eq(look.Shirt, shirt)
 			expect.eq(look.Pants, nil)
 			expect.eq(look.Hat, nil)

@@ -191,7 +191,9 @@ local function press(key: string, pad: boolean)
 		if not e.run.held[as] then
 			feed(e, as, true)
 		end
-	elseif (pad and key == "Q") or (MOVES[key] and not e.walk and not uses.A and os.clock() - e.stageAt > MOVE_GRACE) then
+	elseif
+		(pad and key == "Q") or (MOVES[key] and not e.walk and not uses.A and os.clock() - e.stageAt > MOVE_GRACE)
+	then
 		cancel()
 	end
 end
