@@ -65,6 +65,15 @@ local function update()
 end
 
 function TrafficLightController:Start()
+	for _, tag in { "TrafficSignal", "WalkSignal" } do
+		CollectionService:GetInstanceAddedSignal(tag):Connect(function(inst: Instance)
+			task.defer(function()
+				if inst.Parent then
+					lastKey[inst.Parent] = nil -- streamed in after its junction was painted
+				end
+			end)
+		end)
+	end
 	CollectionService:GetInstanceRemovedSignal("Intersection"):Connect(function(inst: Instance)
 		lastKey[inst] = nil -- repaint when it streams back in
 	end)

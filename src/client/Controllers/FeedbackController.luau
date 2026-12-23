@@ -2,7 +2,7 @@
 -- FeedbackController: what a hit looks and feels like to the shooter.
 --   HitFx(pos, damage, headshot, killed): a floating damage number at the hit (gold, or red with
 --     a CRITICAL line on a headshot), a green wash over the top of the screen (stronger and longer
---     on a kill), and a "TARGET DOWN" line near the bottom on a kill.
+--     on a kill).
 --   The local Humanoid losing health: a pink-red tint on the top and bottom edges.
 -- Damage numbers are a fixed pool of BillboardGuis on invisible anchored parts. All animation runs
 -- in one RenderStepped connection, wrapped in pcall so one error cannot stop the frame loop.
@@ -21,7 +21,6 @@ local NUMBER_COLOR = Color3.fromRGB(255, 214, 90)
 local CRIT_COLOR = Color3.fromRGB(255, 70, 60)
 local HIT_WASH_COLOR = Color3.fromRGB(120, 255, 170)
 local HURT_COLOR = Color3.fromRGB(255, 90, 110)
-local DOWN_COLOR = Color3.fromRGB(230, 60, 50)
 local NUMBER_LIFT = 1.5 -- studs above the hit
 local NUMBER_BASE_SIZE = 30
 local NUMBER_MAX_SCALE = 1.6
@@ -29,8 +28,6 @@ local NUMBER_FADE_START = 0.5 -- fraction of the life after which the number fad
 local NUMBER_MAX_DISTANCE = 500
 local TOP_BAND = 0.35 -- share of the screen height the hit wash covers
 local HURT_BAND = 0.25 -- share of the screen height of each hurt edge
-local DOWN_SHOW_SECONDS = 1.1
-local DOWN_FADE_SECONDS = 0.3
 
 type NumberSlot = {
 	part: Part,
@@ -51,14 +48,12 @@ local slots: { NumberSlot } = {}
 local hitWash: Frame? = nil
 local hurtTop: Frame? = nil
 local hurtBottom: Frame? = nil
-local downLabel: TextLabel? = nil
 
 local washLeft = 0
 local washDuration = 1
 local washAlpha = 0
 local washIsKill = false
 local hurtLeft = 0
-local downLeft = 0
 
 local function getFolder(): Folder
 	local existing = Workspace:FindFirstChild(FOLDER_NAME)
@@ -109,23 +104,6 @@ local function buildGui()
 	bottom.Position = UDim2.fromScale(0, 1)
 	bottom.Size = UDim2.fromScale(1, HURT_BAND)
 	hurtBottom = bottom
-
-	local down = Instance.new("TextLabel")
-	down.Name = "TargetDown"
-	down.AnchorPoint = Vector2.new(0.5, 1)
-	down.Position = UDim2.fromScale(0.5, 0.86)
-	down.Size = UDim2.fromOffset(480, 44)
-	down.BackgroundTransparency = 1
-	down.Font = Enum.Font.GothamBlack
-	down.TextSize = 36
-	down.TextColor3 = DOWN_COLOR
-	down.TextStrokeColor3 = Color3.new(0, 0, 0)
-	down.TextStrokeTransparency = 0.2
-	down.Text = "TARGET DOWN"
-	down.TextTransparency = 1
-	down.TextStrokeTransparency = 1
-	down.Parent = gui
-	downLabel = down
 
 	-- Start must not yield: parent the gui once PlayerGui exists.
 	task.spawn(function()
@@ -248,9 +226,11 @@ local function onHitFx(pos: any, damage: any, headshot: any, killed: any)
 	local isKill = killed == true
 	pcall(showNumber, pos, damage, isHead)
 	startWash(isKill)
-	if isKill then
-		downLeft = DOWN_SHOW_SECONDS + DOWN_FADE_SECONDS
-	end
+end
+
+-- A hit this client worked out itself (the ambient crowd).
+function FeedbackController:Hit(pos: Vector3, damage: number, headshot: boolean, killed: boolean)
+	onHitFx(pos, damage, headshot, killed)
 end
 
 local function animateNumbers(dt: number)
@@ -293,16 +273,6 @@ local function animateWashes(dt: number)
 	if hurtTop and hurtBottom then
 		hurtTop.BackgroundTransparency = 1 - strength
 		hurtBottom.BackgroundTransparency = 1 - strength
-	end
-	local down = downLabel
-	if down then
-		local fade = 1
-		if downLeft > 0 then
-			downLeft = math.max(0, downLeft - dt)
-			fade = if downLeft >= DOWN_FADE_SECONDS then 0 else 1 - downLeft / DOWN_FADE_SECONDS
-		end
-		down.TextTransparency = fade
-		down.TextStrokeTransparency = 0.2 + 0.8 * fade
 	end
 end
 

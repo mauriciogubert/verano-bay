@@ -5,11 +5,17 @@
 -- Every traffic car is an agent with a route of graph edges and a progress along the
 -- first one. One driver brain serves both tiers, at 10 Hz:
 --   * IDM car following. The car ahead is found from agents of either tier on the
---     same or next route edges; physical cars also blockcast ahead for players,
---     pedestrians and anything else in the lane.
+--     same or next route edges. People on foot and cars that are not traffic are found by
+--     where they are and where they are heading (hazardAhead), so both tiers brake for them.
 --   * Stop for red, and for yellow when it can stop comfortably; left turns yield to
---     oncoming traffic; never enter the box without room on the exit lane.
+--     oncoming traffic; right turns on red after a full stop; never enter the box without
+--     room on the exit lane.
 --   * Slow for turns, pick a random allowed link at each node.
+-- Most cars are on a trip (Util.Trips): they drive to a kerb bay or a garage somewhere on the island. At a bay the
+-- driver gets out and walks to the building; a while later somebody comes out, gets in, and the next trip starts. Cars
+-- that enter a garage are gone, others come out. Buses, vans and ambulances just cruise.
+-- Laws: lights; stop signs (a full stop, then first come first served); giving way where a small street meets a big
+-- one; the train at level crossings; speed limits ahead.
 -- Logical cars are integrated as data. Physical cars are real chassis cars
 -- (VehicleService) whose AI turns the brain's target speed into pedals and steers
 -- toward the point 1.5 s ahead on the route.
@@ -28,9 +34,13 @@ local VehicleMath = require(Shared.Logic.VehicleMath)
 local RoadGraph = require(Shared.Traffic.RoadGraph)
 local Chassis = require(Shared.Vehicles.Chassis)
 local Net = require(Shared.Net.Net)
-local HeatService = require(script.Parent.HeatService)
+local LockService = require(script.Parent.LockService)
+local WitnessService = require(script.Parent.WitnessService)
 local VehicleService = require(script.Parent.VehicleService)
+local Graybox = require(Shared.Vehicles.Graybox)
+local Body = require(game:GetService("ReplicatedStorage").Shared.Util.Body)
 local NpcRig = require(script.Parent.Parent.Util.NpcRig)
+local Trips = require(script.Parent.Parent.Util.Trips)
 local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
 local PoliceEvents = require(script.Parent.Parent.Util.PoliceEvents)
 
@@ -51,7 +61,10 @@ export type Agent = {
 	chassis: Chassis.Chassis?,
 	waiting: boolean, -- stopped for a light or a yield, or queued behind a car that is
 	committed: boolean, -- decided to go through the light ahead
-	blockedByRay: boolean,
+	blocked: boolean, -- somebody is in the way
+	cutOff: boolean, -- a player's car made it brake hard
+	idm: TrafficLogic.IdmParams, -- how this driver drives
+	pace: number,
 	stoppedFor: number,
 	blockedFor: number,
 	honkedAt: number,
@@ -66,9 +79,20 @@ export type Agent = {
 	ignorePlayer: Player?, -- after ramming: never brakes for that player again
 	dead: boolean, -- the driver was shot: the car brakes, then is released as abandoned
 	deadAt: number,
+	-- the trip
+	place: Trips.Place?, -- where it is going, or parked
+	stage: string, -- "drive" | "parked" | "boarding" (somebody is walking to the car) | "leaving" (waits for a gap) | "serving" (a bus at its stop)
+	stageUntil: number,
+	glide: { progress: number, height: number, leaving: boolean, curve: Curve? }?, -- moved by script: through a garage door, or a bus at the kerb
+	walker: Model?, -- the next driver, on the way to the car
+	wander: boolean, -- has no destinations
+	haltNode: number?, -- the stop line it has come to a stop at
+	haltedAt: number,
+	queuedFor: number,
+	crossing: IntersectionState?, -- the junction it has set out to cross
 }
 
-type StopInfo = { intersection: string, axis: string, heading: Vector3 }
+export type StopInfo = { intersection: string, axis: string, heading: Vector3 }
 type IntersectionState = {
 	id: string,
 	offset: number,
@@ -77,11 +101,18 @@ type IntersectionState = {
 	center: Vector3,
 	model: Instance?,
 	stops: { number },
+	halted: { [number]: number }, -- agent id -> since when it stands at a stop line here
+	crossing: { [number]: { stop: number, kind: string, at: number } }, -- agent id -> its way through
 }
 
 local TURN_SPEED = 16 -- studs/s through a left or right turn
+-- A bus swings to the kerb and away from it: `ahead` studs on, `aside` to the right.
+type Curve = { from: Vector3, dir: Vector3, ahead: number, aside: number, done: number, speed: number }
+local PLACE_SPEED = 11 -- into a bay or a driveway
+local GLIDE_SPEED = 9
+local WANDER = { BoxVan = true, Ambulance = true }
+local BUS = "VeranoTransitBus" -- drives from stop to stop (BusService: the people)
 local STOP_MARGIN = 1.5 -- the nose stops this far before the line
-local CAST_HEIGHT = 1.5
 local SKIN = {
 	Color3.fromRGB(255, 220, 185),
 	Color3.fromRGB(225, 175, 130),
@@ -106,6 +137,9 @@ local TrafficService = {}
 
 local graph: RoadGraph.Graph? = nil
 local agents: { [number]: Agent } = {}
+local viewSpots: { Vector3 } = {} -- where the players are, refreshed twice a second
+local trainAt: { Vector3 } = {} -- where moving trains are
+local trainWas: { [Instance]: Vector3 } = {}
 local occupancy: { [number]: { Agent } } = {}
 local stopInfo: { [number]: StopInfo } = {}
 local turnKind: { [number]: string } = {} -- edges inside an intersection box: "S", "L" or "R"
@@ -114,11 +148,25 @@ local intersections: { [string]: IntersectionState } = {}
 local spawnEdges: { Edge } = {}
 local nextId = 0
 local physicalCap = Traffic.physicalCap
-local castParams = RaycastParams.new()
-castParams.FilterType = Enum.RaycastFilterType.Include
-local castFilterDirty = false -- set by events; the Heartbeat rebuilds the Include list
+-- Everything a car has to brake for besides other traffic, refreshed every tick, in square cells.
+type Hazard = {
+	pos: Vector3,
+	vel: Vector3,
+	reach: number, -- half its width
+	long: number, -- half its length
+	player: Player?,
+	car: boolean,
+}
+local HAZARD_CELL = 48
+local HAZARD_FOLDERS = { "Pedestrians", "Police", "Guards", "Clerks", "PrisonOfficers" }
+local hazards: { [number]: { Hazard } } = {}
+local crowds: { [Player]: { at: number, list: { Hazard } } } = {} -- the people each client draws for itself
+local drivers: { TrafficLogic.IdmParams } = {}
+for _, headway in Traffic.headways do
+	table.insert(drivers, { accel = Traffic.idm.accel, decel = Traffic.idm.decel, minGap = Traffic.idm.minGap, headway = headway, delta = Traffic.idm.delta })
+end
 local rng = Random.new()
-local stats = { promotions = 0, demotions = 0, stuckDespawns = 0, spawned = 0, despawned = 0, carjacks = 0, fled = 0 }
+local stats = { promotions = 0, demotions = 0, stuckDespawns = 0, spawned = 0, despawned = 0, carjacks = 0, fled = 0, arrived = 0, departed = 0, garaged = 0 }
 
 -- Geometry ---------------------------------------------------------------------------
 
@@ -137,6 +185,15 @@ local function positionOf(a: Agent): Vector3
 	return RoadGraph.pointOnEdge(a.route[1], a.progress)
 end
 
+-- The way a car on this edge faces: along the road, also in a bay.
+local function facing(a: Agent): Vector3
+	local place = a.place
+	if place and place.kind ~= "garage" and (a.stage ~= "drive" or (#a.route == 1 and a.route[1].to == place.node and a.route[1].length - a.progress < 4)) then
+		return place.dir
+	end
+	return flat(a.route[1].dir).Unit
+end
+
 local function isTurn(edge: Edge): boolean
 	return turnKind[edge.index] ~= nil
 end
@@ -150,8 +207,8 @@ local function analyzeGraph(g: RoadGraph.Graph)
 			local heading = Vector3.new(0, 0, -1)
 			for _, e in g.into[id] do
 				heading = flat(e.dir).Unit
-				if math.abs(heading.X) > 0.999 or math.abs(heading.Z) > 0.999 then
-					break -- prefer the straight lane edge over a lane change
+				if g.out[e.from][1] == e then
+					break -- a node's first way out is its own lane; the others are lane changes
 				end
 			end
 			stopInfo[id] = { intersection = node.intersection, axis = node.approach, heading = heading }
@@ -165,6 +222,8 @@ local function analyzeGraph(g: RoadGraph.Graph)
 					center = Vector3.zero,
 					model = nil,
 					stops = {},
+					halted = {},
+					crossing = {},
 				}
 				intersections[node.intersection] = state
 			end
@@ -178,14 +237,13 @@ local function analyzeGraph(g: RoadGraph.Graph)
 		end
 		state.center = sum / #state.stops
 	end
-	-- Each way through a box: stop node -> (right turns: two short arc edges) -> the
-	-- entry node of the next lane. Arc nodes have one short way out; entries a long one.
+	-- Each way through a box: stop node -> arc nodes ("turn") -> the entry node of the next lane.
 	for stopId, info in stopInfo do
 		local chains = {}
 		for _, first in g.out[stopId] do
 			local edges = { first }
 			local node = first.to
-			while #g.out[node] == 1 and g.out[node][1].length < 40 and #edges < 6 do
+			while g.nodes[node].kind == "turn" and #edges < 10 do
 				table.insert(edges, g.out[node][1])
 				node = g.out[node][1].to
 			end
@@ -201,8 +259,15 @@ local function analyzeGraph(g: RoadGraph.Graph)
 		stopChains[stopId] = chains
 	end
 	for _, edge in g.edges do
-		if turnKind[edge.index] == nil and (math.abs(edge.dir.X) > 0.999 or math.abs(edge.dir.Z) > 0.999) then
-			table.insert(spawnEdges, edge) -- straight lane edges only
+		local from, to = g.nodes[edge.from].kind, g.nodes[edge.to].kind
+		if
+			turnKind[edge.index] == nil
+			and edge.length > 20
+			and g.out[edge.from][1] == edge
+			and (from == "lane" or from == "entry")
+			and (to == "lane" or to == "stop")
+		then
+			table.insert(spawnEdges, edge) -- along a lane, no lane changes
 		end
 	end
 	local folder = Workspace:FindFirstChild("Map") and Workspace.Map:FindFirstChild("Intersections")
@@ -217,6 +282,9 @@ end
 local function updateLights()
 	local t = Workspace:GetServerTimeNow()
 	for _, state in intersections do
+		if state.model == nil then
+			continue -- no lights here
+		end
 		local phase, left = TrafficLogic.phaseAt(t, state.offset)
 		state.timeLeft = left
 		if phase ~= state.phase then
@@ -228,13 +296,64 @@ local function updateLights()
 	end
 end
 
+-- Only a moving train closes the crossings (it also stands at stations).
+local function updateTrains()
+	table.clear(trainAt)
+	for _, model in CollectionService:GetTagged("HeistTrain") do
+		if model:IsA("Model") then
+			local pos = model:GetPivot().Position
+			local was = trainWas[model]
+			trainWas[model] = pos
+			if was and (pos - was).Magnitude > 1 then
+				table.insert(trainAt, pos)
+			end
+		end
+	end
+end
+
 -- Routes ---------------------------------------------------------------------------------
+
+local function setPlace(a: Agent, place: Trips.Place?)
+	local old = a.place
+	if old and old.owner == a.id then
+		old.owner = nil
+	end
+	a.place = place
+	if place then
+		place.owner = a.id
+	end
+end
+
+local function choosePlace(a: Agent, from: Vector3): Trips.Place?
+	return if a.specId == BUS then Trips.pickStop(from, viewSpots) else Trips.pick(from, viewSpots)
+end
+
+local function buses(): any
+	local module = script.Parent:FindFirstChild("BusService")
+	return if module then (require :: any)(module) else nil
+end
 
 local function extendRoute(a: Agent)
 	local g = graph :: RoadGraph.Graph
-	while #a.route < 5 do
+	while #a.route < 8 do
 		local last = a.route[#a.route]
-		local options = g.out[last.to]
+		local place = a.place
+		if place then
+			if last.to == place.node then
+				break -- there
+			end
+			local way = Trips.next(place, last.to)
+			if way then
+				table.insert(a.route, way)
+				continue
+			end
+		end
+		local options: { Edge } = {}
+		for _, e in g.out[last.to] do
+			if not Trips.isPrivate(e.index) then
+				table.insert(options, e)
+			end
+		end
 		if #options == 0 then
 			break
 		end
@@ -260,12 +379,34 @@ local function extendRoute(a: Agent)
 	end
 end
 
-local function popEdge(a: Agent)
+local function leaveJunction(a: Agent)
+	local state = a.crossing
+	if state then
+		state.crossing[a.id] = nil
+		a.crossing = nil
+	end
+	local halt = a.haltNode
+	if halt then
+		intersections[stopInfo[halt].intersection].halted[a.id] = nil
+		a.haltNode = nil
+	end
+	a.committed = false
+end
+
+-- Moves on to the next edge; false at the end of the route.
+local function popEdge(a: Agent): boolean
+	if #a.route < 2 then
+		extendRoute(a)
+		if #a.route < 2 then
+			return false
+		end
+	end
 	local passed = table.remove(a.route, 1) :: Edge
-	if isTurn(passed) then
-		a.committed = false
+	if isTurn(passed) and not isTurn(a.route[1]) then
+		leaveJunction(a)
 	end
 	extendRoute(a)
+	return true
 end
 
 -- Point `ahead` studs along the route from the agent's progress.
@@ -277,8 +418,11 @@ local function pointAhead(a: Agent, ahead: number): (Vector3, Edge)
 		end
 		p -= e.length
 	end
+	-- Beyond the end of the route: straight on, so a parking car ends up parallel to the kerb.
 	local last = a.route[#a.route]
-	return last.b, last
+	local place = a.place
+	local on = if place and place.kind ~= "garage" then place.dir else flat(last.dir).Unit
+	return last.b + on * p, last
 end
 
 -- Agents ---------------------------------------------------------------------------------
@@ -293,7 +437,7 @@ local function allocId(): number
 	error("[Traffic] out of agent ids")
 end
 
-local function newAgent(edge: Edge, progress: number, speed: number): Agent
+local function newAgent(edge: Edge, progress: number, speed: number, place: Trips.Place?): Agent
 	local id = allocId()
 	local specId, colorIndex = TrafficLogic.lookFor(id)
 	local spec = Vehicles[specId]
@@ -312,7 +456,10 @@ local function newAgent(edge: Edge, progress: number, speed: number): Agent
 		chassis = nil,
 		waiting = false,
 		committed = false,
-		blockedByRay = false,
+		blocked = false,
+		cutOff = false,
+		idm = drivers[id % #drivers + 1],
+		pace = Traffic.paces[id % #Traffic.paces + 1],
 		stoppedFor = 0,
 		blockedFor = 0,
 		honkedAt = 0,
@@ -327,7 +474,22 @@ local function newAgent(edge: Edge, progress: number, speed: number): Agent
 		ignorePlayer = nil,
 		dead = false,
 		deadAt = 0,
+		place = nil,
+		stage = "drive",
+		stageUntil = 0,
+		glide = nil,
+		walker = nil,
+		wander = WANDER[specId] == true,
+		haltNode = nil,
+		haltedAt = 0,
+		queuedFor = 0,
+		crossing = nil,
 	}
+	if place then
+		setPlace(a, place)
+	elseif not a.wander then
+		setPlace(a, choosePlace(a, RoadGraph.pointOnEdge(edge, progress)))
+	end
 	extendRoute(a)
 	agents[id] = a
 	stats.spawned += 1
@@ -336,6 +498,9 @@ end
 
 local function removeAgent(a: Agent, despawnModel: boolean)
 	agents[a.id] = nil
+	leaveJunction(a)
+	setPlace(a, nil)
+	a.walker = nil -- whoever was coming finds no car and strolls on
 	if despawnModel and a.model then
 		VehicleService:Despawn(a.model)
 	end
@@ -377,17 +542,36 @@ end
 
 -- Nearest agent ahead along the route: bumper gap, its speed, and the agent.
 local function leaderAhead(a: Agent): (number, number, Agent?)
+	local g = graph :: RoadGraph.Graph
 	local travelled = 0
-	for k = 1, math.min(#a.route, 3) do
+	for k = 1, math.min(#a.route, 7) do
 		local e = a.route[k]
 		local list = occupancy[e.index]
+		local found: Agent? = nil
+		local along = 0
 		if list then
 			for _, b in list do
 				if b ~= a and (k > 1 or b.progress > a.progress) then
-					local along = if k == 1 then b.progress - a.progress else travelled + b.progress
-					return along - (a.spec.size.Z + b.spec.size.Z) / 2, b.speed, b
+					along = if k == 1 then b.progress - a.progress else travelled + b.progress
+					found = b
+					break
 				end
 			end
+		end
+		if k > 1 then
+			-- The tail of a car that is just turning off into a bay or a driveway.
+			for _, side in g.out[e.from] do
+				if side ~= e and Trips.isPrivate(side.index) then
+					for _, b in occupancy[side.index] or {} do
+						if b ~= a and b.progress < 11 and b.stage == "drive" and (found == nil or travelled + b.progress < along) then
+							found, along = b, travelled + b.progress
+						end
+					end
+				end
+			end
+		end
+		if found then
+			return along - (a.spec.size.Z + found.spec.size.Z) / 2, found.speed, found
 		end
 		travelled += if k == 1 then e.length - a.progress else e.length
 		if travelled > 150 then
@@ -397,21 +581,51 @@ local function leaderAhead(a: Agent): (number, number, Agent?)
 	return math.huge, 0, nil
 end
 
+-- Does somebody reach `node` from up to `reach` studs away? Cars that stand still further off don't count.
+local function trafficInto(node: number, reach: number, me: Agent): boolean
+	local g = graph :: RoadGraph.Graph
+	local function look(at: number, left: number, depth: number): boolean
+		for _, e in g.into[at] do
+			for _, b in occupancy[e.index] or {} do
+				local d = e.length - b.progress
+				if b ~= me and d < left and b.stage == "drive" and (b.speed > 2 or (reach - left) + d < 14) then
+					return true
+				end
+			end
+			if e.length < left and depth < 6 and look(e.from, left - e.length, depth + 1) then
+				return true
+			end
+		end
+		return false
+	end
+	if look(node, reach, 1) then
+		return true
+	end
+	-- Player and police cars on their way there.
+	local pos = g.nodes[node].pos
+	for _, model in VehicleService:GetCars() do
+		local root = model.PrimaryPart
+		if root and model:GetAttribute("TrafficId") == nil and model ~= me.model then
+			local rel = flat(pos - root.Position)
+			local v = root.AssemblyLinearVelocity
+			if rel.Magnitude < 10 or (rel.Magnitude < reach and v.Magnitude > 8 and v.Unit:Dot(rel.Unit) > 0.8) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- Is anything coming the other way into this intersection (for a left turn)?
 local function oncoming(info: StopInfo, _a: Agent): boolean
-	local g = graph :: RoadGraph.Graph
 	local state = intersections[info.intersection]
 	for _, stopId in state.stops do
 		local other = stopInfo[stopId]
 		if other.heading:Dot(info.heading) > -0.9 then
 			continue
 		end
-		for _, e in g.into[stopId] do
-			for _, b in occupancy[e.index] or {} do
-				if e.length - b.progress < Traffic.leftTurnClearance and b.speed > 1 then
-					return true
-				end
-			end
+		if trafficInto(stopId, Traffic.leftTurnClearance, _a) then
+			return true
 		end
 		for _, chain in stopChains[stopId] do
 			if chain.kind ~= "L" then
@@ -441,11 +655,113 @@ local function oncoming(info: StopInfo, _a: Agent): boolean
 	return false
 end
 
+-- Would the way (stop, kind) cross the way of somebody who is already in the junction?
+local function boxTaken(state: IntersectionState, me: Agent, stop: number, kind: string, now: number): boolean
+	local mine = stopInfo[stop].heading
+	for id, other in state.crossing do
+		local them = agents[id]
+		if them == nil or (them.crossing ~= state and now - other.at > 15) then
+			state.crossing[id] = nil
+			continue
+		end
+		if id == me.id or other.stop == stop then
+			continue
+		end
+		local facing = stopInfo[other.stop].heading:Dot(mine)
+		if facing > 0.9 or (facing < -0.9 and kind ~= "L" and other.kind ~= "L") then
+			continue -- side by side, or passing each other
+		end
+		return true
+	end
+	return false
+end
+
+-- A green light does not empty the junction: somebody from another street may still be in it.
+local function boxClearing(state: IntersectionState, me: Agent, axis: string): boolean
+	for id, other in state.crossing do
+		local them = agents[id]
+		if them and id ~= me.id and them.crossing == state and stopInfo[other.stop].axis ~= axis then
+			return true
+		end
+	end
+	return false
+end
+
+-- Junctions without a green light for this car. True = wait at the line.
+local function mustWait(a: Agent, stop: number, info: StopInfo, gap: number, kind: string, exit: Edge?, now: number): boolean
+	local state = intersections[info.intersection]
+	local axis = info.axis
+	if axis == "RAIL" then
+		for _, pos in trainAt do
+			if math.abs(pos.X - state.center.X) < 330 and math.abs(pos.Z - state.center.Z) < 120 then
+				return true
+			end
+		end
+		return false
+	end
+	if a.haltNode ~= stop then
+		if axis == "YIELD" and gap > 45 then
+			return true -- slow down and look first
+		elseif axis ~= "YIELD" or a.speed < 1.2 then
+			if a.speed > 1.2 or gap > 11 then
+				return true
+			end
+			a.haltNode, a.haltedAt = stop, now
+			state.halted[a.id] = now
+			return true
+		end
+	end
+	local waited = if a.haltNode == stop then now - a.haltedAt else 0
+	if axis ~= "YIELD" and waited < 0.5 then
+		return true
+	end
+	if boxTaken(state, a, stop, kind, now) then
+		return true
+	end
+	if axis == "STOP" then
+		-- Whoever stopped first goes first; somebody who can't go loses the turn after 6 s.
+		for id, since in state.halted do
+			local other = agents[id]
+			if other == nil or other.haltNode == nil then
+				state.halted[id] = nil
+			elseif id ~= a.id and since < a.haltedAt and now - since < waited + 6 and waited < 6 then
+				return true
+			end
+		end
+		return false
+	end
+	local reach = if waited > 20 then 26 else 62
+	if axis == "DIAG" then
+		for _, id in state.stops do
+			local other = stopInfo[id]
+			if id ~= stop and (other.axis == "DIAG" or TrafficLogic.signalFor(state.phase, other.axis) ~= "R") and trafficInto(id, reach, a) then
+				return true
+			end
+		end
+		return false
+	end
+	if exit and trafficInto(exit.from, reach, a) then
+		return true
+	end
+	if kind ~= "R" then
+		-- Crossing the near lanes: nobody may be bearing down on the junction.
+		for _, b in agents do
+			if b ~= a and b.stage == "drive" and b.speed > 4 then
+				local rel = flat(state.center - positionOf(b))
+				if rel.Magnitude < reach and flat(b.route[1].dir):Dot(rel) > rel.Magnitude * 0.7 and math.abs(flat(b.route[1].dir):Dot(info.heading)) < 0.9 then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
 -- Gap to the stop line ahead if the car must stop there, else nil.
 local function stopLineGap(a: Agent, now: number): number?
 	local travelled = 0
 	local half = a.spec.size.Z / 2
-	for k = 1, math.min(#a.route, 3) do
+	for k = 1, math.min(#a.route, 6) do
 		local e = a.route[k]
 		travelled += if k == 1 then e.length - a.progress else e.length
 		if travelled > 160 then
@@ -463,15 +779,8 @@ local function stopLineGap(a: Agent, now: number): number?
 			return nil
 		end
 		local state = intersections[info.intersection]
-		local signal = TrafficLogic.signalFor(state.phase, info.axis)
-		if TrafficLogic.shouldStop(signal, gap, a.speed, Traffic.idm.decel) then
-			return gap
-		end
 		local turn = a.route[k + 1]
-		if turn and turnKind[turn.index] == "L" and oncoming(info, a) then
-			return gap
-		end
-		-- Don't block the box: the exit lane needs room for this car.
+		local kind = if turn then turnKind[turn.index] or "S" else "S"
 		local exit: Edge? = nil
 		for m = k + 1, #a.route do
 			if not isTurn(a.route[m]) then
@@ -479,50 +788,195 @@ local function stopLineGap(a: Agent, now: number): number?
 				break
 			end
 		end
+		local lights = info.axis == "EW" or info.axis == "NS"
+		local signal = "R"
+		if lights then
+			signal = TrafficLogic.signalFor(state.phase, info.axis)
+			if gap < 11 and a.speed < 1.2 then
+				if signal == "R" and kind == "R" and exit then
+					-- Right on red: a full stop, a look to the left, then go.
+					if a.haltNode ~= e.to then
+						a.haltNode, a.haltedAt = e.to, now
+					end
+					if now - a.haltedAt > Traffic.redTurnPause and not trafficInto(exit.from, 62, a) and not boxTaken(state, a, e.to, kind, now) then
+						signal = "G"
+					end
+				elseif signal == "G" and k == 1 then
+					-- Nobody reacts at once.
+					local least, most = Traffic.greenDelay[1], Traffic.greenDelay[2]
+					if Traffic.light.green - state.timeLeft < least + (a.id * 0.618 % 1) * (most - least) then
+						return gap
+					end
+				end
+			end
+			if TrafficLogic.shouldStop(signal, gap, a.speed, Traffic.idm.decel) then
+				return gap
+			end
+			if turn and kind == "L" and oncoming(info, a) then
+				return gap
+			end
+			if signal == "G" and gap < 40 and boxClearing(state, a, info.axis) then
+				return gap
+			end
+		elseif mustWait(a, e.to, info, gap, kind, exit, now) then
+			return gap + 4 -- a full stop, right at the line
+		end
+		-- Don't block the box: the exit lane needs room for this car.
 		if exit then
+			local room = a.spec.size.Z + Traffic.idm.minGap + 4
+			if a.haltNode == e.to and now - a.haltedAt > 12 then
+				room = math.min(room, 20) -- a long bus would never find that much
+			end
 			for _, b in occupancy[exit.index] or {} do
-				if b ~= a and b.progress < a.spec.size.Z + Traffic.idm.minGap + 4 and b.speed < 3 then
+				if b ~= a and b.progress < room and b.speed < 3 then
 					return gap
 				end
 			end
 		end
-		if signal ~= "G" or gap < 30 then
+		if (lights and signal ~= "G") or gap < 30 then
 			a.committed = true -- going through: don't change our mind on the line
+			if info.axis ~= "RAIL" then
+				a.crossing = state
+				state.crossing[a.id] = { stop = e.to, kind = kind, at = now }
+			end
 		end
 		return nil
 	end
 	return nil
 end
 
--- Physical cars also look ahead for anything in the lane.
-local function castAhead(a: Agent): (number, number)
-	local model = a.model
-	local root = model and model.PrimaryPart
-	if root == nil then
-		return math.huge, 0
+local function addHazard(h: Hazard)
+	local key = math.floor(h.pos.X / HAZARD_CELL) * 8192 + math.floor(h.pos.Z / HAZARD_CELL)
+	local list = hazards[key]
+	if list == nil then
+		list = {}
+		hazards[key] = list
 	end
-	local spec = a.spec
-	local cf = root.CFrame
-	local length = math.max(15, a.speed * 2.5)
-	-- Cast from the nose toward where the car is steering, so a turning car sees the
-	-- crosswalk it is turning into.
-	local nose = cf * CFrame.new(0, CAST_HEIGHT - 0.8, -(spec.size.Z / 2 + 1.5))
-	local target = pointAhead(a, math.max(Traffic.minLookahead, a.speed * Traffic.lookaheadSeconds) + spec.size.Z / 2)
-	local toward = flat(target - nose.Position)
-	local dir = if toward.Magnitude > 1 and toward.Unit:Dot(flat(cf.LookVector).Unit) > 0.3
-		then toward.Unit
-		else flat(cf.LookVector).Unit
-	local origin = CFrame.lookAt(nose.Position, nose.Position + dir)
-	local hit = Workspace:Blockcast(origin, Vector3.new(spec.size.X * 0.85, 3, 1), dir * length, castParams)
-	if hit == nil or hit.Instance:IsDescendantOf(model :: Model) then
-		return math.huge, 0
+	table.insert(list, h)
+end
+
+local function person(pos: Vector3, vel: Vector3, player: Player?): Hazard
+	return { pos = pos, vel = flat(vel), reach = Traffic.person.reach, long = 1, player = player, car = false }
+end
+
+local function collectHazards(now: number)
+	table.clear(hazards)
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if root and root:IsA("BasePart") and humanoid and humanoid.SeatPart == nil then
+			addHazard(person(root.Position, root.AssemblyLinearVelocity, player))
+		end
+		local crowd = crowds[player]
+		if crowd and now - crowd.at < 0.7 then
+			for _, h in crowd.list do
+				addHazard(h)
+			end
+		end
 	end
-	local ignored = a.ignorePlayer and a.ignorePlayer.Character
-	if ignored and hit.Instance:IsDescendantOf(ignored) then
-		return math.huge, 0
+	for _, name in HAZARD_FOLDERS do
+		local folder = Workspace:FindFirstChild(name)
+		for _, model in if folder then folder:GetChildren() else {} do
+			local root = model:FindFirstChild("HumanoidRootPart")
+			if root and root:IsA("BasePart") then
+				addHazard(person(root.Position, root.AssemblyLinearVelocity))
+			end
+		end
 	end
-	local otherSpeed = hit.Instance.AssemblyLinearVelocity:Dot(dir)
-	return hit.Distance + 0.5, math.max(otherSpeed, 0)
+	for _, model in VehicleService:GetCars() do
+		local root = model.PrimaryPart
+		local spec = Vehicles[tostring(model:GetAttribute("VehicleId"))]
+		if root == nil or spec == nil or model:GetAttribute("TrafficId") ~= nil then
+			continue
+		end
+		local id = model:GetAttribute("DriverUserId")
+		local driver = if type(id) == "number" then Players:GetPlayerByUserId(id) else nil
+		local long = spec.size.Z / 6
+		for i = -1, 1 do
+			local at = root.CFrame * Vector3.new(0, 0, i * long * 2)
+			addHazard({ pos = at, vel = flat(root.AssemblyLinearVelocity), reach = spec.size.X / 2, long = long, player = driver, car = true })
+		end
+	end
+end
+
+-- The nearest person or car in the way: bumper gap, its speed along the lane, the player it belongs to. Also whether
+-- somebody is on foot right beside the lane, which is a reason to slow down.
+local function hazardAhead(a: Agent): (number, number, Player?, boolean)
+	local best, bestSpeed, bestPlayer, careful = math.huge, 0, nil :: Player?, false
+	if next(hazards) == nil then
+		return best, bestSpeed, bestPlayer, careful
+	end
+	local half, nose = a.spec.size.X / 2, a.spec.size.Z / 2
+	local reach = math.clamp(a.speed * a.speed / 18 + a.speed * 0.8 + 16, 24, 130)
+	local travelled = 0 -- from this car to the start of the edge
+	for k = 1, math.min(#a.route, 8) do
+		local e = a.route[k]
+		local from = if k == 1 then a.progress else 0
+		local to = math.min(e.length, from + reach + nose - travelled)
+		local start, dir = e.a, flat(e.dir)
+		if dir.Magnitude < 1e-3 or to <= from then
+			break
+		end
+		dir = dir.Unit
+		local right = rightOf(dir)
+		local p0, p1 = start + e.dir * from, start + e.dir * to
+		local x0, x1 = math.floor((math.min(p0.X, p1.X) - 26) / HAZARD_CELL), math.floor((math.max(p0.X, p1.X) + 26) / HAZARD_CELL)
+		local z0, z1 = math.floor((math.min(p0.Z, p1.Z) - 26) / HAZARD_CELL), math.floor((math.max(p0.Z, p1.Z) + 26) / HAZARD_CELL)
+		for cx = x0, x1 do
+			for cz = z0, z1 do
+				for _, h in hazards[cx * 8192 + cz] or {} do
+					local who = h.player
+					if who and (who == a.ignorePlayer or who == a.ramTarget) then
+						continue
+					end
+					local rel = h.pos - start
+					local s = rel:Dot(dir)
+					if s < from or s > to + 2 or math.abs(rel.Y - e.dir.Y * s) > 9 then
+						continue
+					end
+					local along = travelled + s - from
+					local side = rel:Dot(right)
+					local kind = if h.car then Traffic.car else Traffic.person
+					local room = half + h.reach + kind.spare
+					local soonest = if h.car then Traffic.car.soonest else 6
+					if TrafficLogic.conflict(along, side, h.vel:Dot(right), a.speed, room, soonest) then
+						local gap = math.max(along - nose - h.long, 0.1)
+						if gap < best then
+							best, bestSpeed, bestPlayer = gap, math.max(h.vel:Dot(dir), -20), if h.car then who else nil
+						end
+					elseif not h.car and math.abs(side) < room + Traffic.person.slowWithin then
+						careful = true
+					end
+				end
+			end
+		end
+		travelled += e.length - from
+		if travelled > reach then
+			break
+		end
+	end
+	return best, bestSpeed, bestPlayer, careful
+end
+
+-- "x z vx vz;..." from a client: the people it draws near its own player.
+local function onCrowd(player: Player, text: string)
+	local me = PlayerPositions.of(player)
+	if me == nil then
+		return
+	end
+	local list: { Hazard } = {}
+	for x, z, vx, vz in string.gmatch(text, "(%-?%d+) (%-?%d+) (%-?%d+) (%-?%d+)") do
+		local pos = Vector3.new(tonumber(x) :: number, me.Y, tonumber(z) :: number)
+		local vel = Vector3.new(tonumber(vx) :: number, 0, tonumber(vz) :: number)
+		if (pos - me).Magnitude < 260 and vel.Magnitude < 30 then
+			table.insert(list, person(pos, vel))
+		end
+		if #list >= 30 then
+			break
+		end
+	end
+	crowds[player] = { at = os.clock(), list = list }
 end
 
 local function desiredSpeed(a: Agent, now: number): number
@@ -536,8 +990,13 @@ local function desiredSpeed(a: Agent, now: number): number
 	end
 	local v0 = limit
 	local travelled = 0
-	for k = 1, math.min(#a.route, 4) do
+	for k = 1, math.min(#a.route, 7) do
 		local e = a.route[k]
+		-- Slow down in time for a lower limit, a bay or a driveway.
+		local here = if Trips.isPrivate(e.index) then PLACE_SPEED else g.nodes[e.to].speedLimit
+		if here < v0 then
+			v0 = math.min(v0, math.sqrt(here * here + 2 * Traffic.idm.decel * 0.6 * travelled))
+		end
 		local kind = turnKind[e.index]
 		if kind == "L" or kind == "R" then
 			v0 = math.min(v0, math.sqrt(TURN_SPEED * TURN_SPEED + 2 * Traffic.idm.decel * 0.6 * travelled))
@@ -553,6 +1012,8 @@ end
 
 local function think(a: Agent, now: number)
 	local gap, dv = math.huge, 0
+	local wanted = desiredSpeed(a, now) * a.pace
+	local cutBy: Player? = nil
 	local why: any = nil
 	local lg, lspeed, leader = leaderAhead(a)
 	if lg < gap then
@@ -562,16 +1023,29 @@ local function think(a: Agent, now: number)
 	if sg and sg < gap then
 		gap, dv, why = sg, a.speed, "stop"
 	end
-	if a.tier == "physical" then
-		local rg, rspeed = castAhead(a)
-		if rg < gap then
-			gap, dv, why = rg, a.speed - rspeed, "ray"
+	local last = a.route[#a.route]
+	local place = a.place
+	if place and place.kind ~= "garage" and last.to == place.node then
+		local left = -a.progress
+		for _, e in a.route do
+			left += e.length
+		end
+		if left + 5 < gap then
+			gap, dv, why = left + 5, a.speed, "park"
 		end
 	end
-	local accel = TrafficLogic.idmAccel(a.speed, desiredSpeed(a, now), gap, dv, Traffic.idm)
+	local hg, hspeed, who, careful = hazardAhead(a)
+	if hg < gap then
+		gap, dv, why, cutBy = hg, a.speed - hspeed, "hazard", who
+	end
+	if careful and a.panicUntil <= now then
+		wanted = math.min(wanted, Traffic.person.slowTo)
+	end
+	local accel = TrafficLogic.idmAccel(a.speed, wanted, gap, dv, a.idm)
 	a.accel = math.clamp(accel, -40, Traffic.idm.accel)
-	a.waiting = why == "stop" or (type(why) == "table" and (why :: Agent).waiting)
-	a.blockedByRay = why == "ray"
+	a.waiting = why == "stop" or why == "park" or (type(why) == "table" and (why :: Agent).waiting)
+	a.blocked = why == "hazard"
+	a.cutOff = a.blocked and cutBy ~= nil and a.speed > 8 and a.accel < -Traffic.hardBrake
 end
 
 -- Physical driving ------------------------------------------------------------------------
@@ -587,7 +1061,10 @@ local function trackProgress(a: Agent, pos: Vector3, look: Vector3)
 			a.progress = math.max(t, 0)
 			break
 		end
-		popEdge(a)
+		if not popEdge(a) then
+			a.progress = e.length
+			break
+		end
 	end
 	local e = a.route[1]
 	local onLine = RoadGraph.pointOnEdge(e, a.progress)
@@ -595,12 +1072,14 @@ local function trackProgress(a: Agent, pos: Vector3, look: Vector3)
 		-- Knocked off its route (a crash, a shove): find the lane it's on now.
 		local heading = flat(look).Unit
 		local edge, progress = RoadGraph.nearestEdge(g, pos, function(candidate: Edge): boolean
-			return turnKind[candidate.index] == nil and flat(candidate.dir).Unit:Dot(heading) > 0.5
+			return turnKind[candidate.index] == nil
+				and not Trips.isPrivate(candidate.index)
+				and flat(candidate.dir).Unit:Dot(heading) > 0.5
 		end)
 		if edge then
 			a.route = { edge }
 			a.progress = progress
-			a.committed = false
+			leaveJunction(a)
 			extendRoute(a)
 		end
 	end
@@ -610,7 +1089,7 @@ local HOLD: Chassis.Input = { throttle = 0, steer = 0, handbrake = true }
 
 local function aiFor(a: Agent): VehicleService.AIInput
 	return function(_car: Model, chassis: Chassis.Chassis): Chassis.Input
-		if a.carjacking or agents[a.id] ~= a then
+		if a.carjacking or a.stage ~= "drive" or a.glide or agents[a.id] ~= a then
 			return HOLD
 		end
 		local root = chassis.root
@@ -688,12 +1167,23 @@ end
 -- driver (unless keepDriver: a shot driver stays slumped at the wheel), and the
 -- stolen-car despawn rule.
 local function releaseCar(a: Agent, model: Model, keepDriver: boolean?)
+	if a.glide and model.PrimaryPart then
+		model.PrimaryPart.Anchored = false
+		VehicleService:Adopt(model)
+	end
+	model:SetAttribute("Parked", nil)
+	VehicleService:SetLock(model, nil)
 	removeAgent(a, false)
 	model:SetAttribute("TrafficId", nil)
-	castFilterDirty = true -- no longer traffic: the look-ahead must see this car
 	VehicleService:SetAI(model, nil)
 	VehicleService:SetPrompt(model, nil)
 	VehicleService:MarkStolen(model)
+	if a.specId == BUS then
+		local service = buses()
+		if service then
+			service:Evacuate(model)
+		end
+	end
 	if keepDriver ~= true then
 		local driver = model:FindFirstChild("NpcDriver")
 		if driver then
@@ -737,7 +1227,7 @@ local function carjack(a: Agent, player: Player)
 	a.carjacking = true
 	VehicleService:SetPromptEnabled(model, false)
 	-- The pull-out takes 1.2 s; then check again.
-	task.delay(Traffic.carjack.pullOutSeconds, function()
+	task.delay(if a.driver then Traffic.carjack.pullOutSeconds else 0.05, function()
 		local stillOk, reason = carjackChecks(a, player)
 		if not stillOk then
 			print(`[Traffic] carjack by {player.Name} failed: {reason}`)
@@ -747,6 +1237,7 @@ local function carjack(a: Agent, player: Player)
 			return
 		end
 		local door = doorPosition(model)
+		local empty = a.driver == nil
 		local hrp = (player.Character :: Model):FindFirstChild("HumanoidRootPart") :: BasePart
 		releaseCar(a, model)
 		VehicleService:Sit(model, player)
@@ -754,9 +1245,11 @@ local function carjack(a: Agent, player: Player)
 		print(`[Traffic] {player.Name} carjacked {a.specId} #{a.id}`)
 		local peds = pedestrians()
 		if peds then
-			peds:SpawnFleeing(door + Vector3.new(0, 2, 0), hrp.Position)
-			peds:ReportCrime(player, "Carjack", (model.PrimaryPart :: BasePart).Position)
+			if not empty then
+				peds:SpawnFleeing(door + Vector3.new(0, 2, 0), hrp.Position)
+			end
 		end
+		WitnessService:Report(player, "Carjack", (model.PrimaryPart :: BasePart).Position)
 	end)
 end
 
@@ -835,10 +1328,10 @@ local function threaten(a: Agent, player: Player)
 	local root = model.PrimaryPart :: BasePart
 	a.threatened = true
 	destroyThreatenPrompt(a.driver)
-	HeatService:Crime(player, "Carjack", root.Position)
 	if rng:NextNumber() < RAM_CHANCE then
 		a.ramTarget = player
 		a.ramUntil = os.clock() + RAM_SECONDS
+		WitnessService:Report(player, "Carjack", root.Position)
 		print(`[Traffic] driver of {a.specId} #{a.id} is ramming {player.Name}`)
 		return
 	end
@@ -857,8 +1350,8 @@ local function threaten(a: Agent, player: Player)
 		local peds = pedestrians()
 		if peds then
 			peds:SpawnFleeing(door + Vector3.new(0, 2, 0), threat)
-			peds:ReportCrime(player, "Carjack", root.Position)
 		end
+		WitnessService:Report(player, "Carjack", root.Position)
 	end)
 end
 
@@ -868,10 +1361,11 @@ local function addThreatenPrompt(a: Agent, rig: Model)
 		return
 	end
 	local prompt = Instance.new("ProximityPrompt")
+	prompt.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
 	prompt.Name = "ThreatenPrompt"
 	prompt.ActionText = "Threaten"
 	prompt.ObjectText = "Driver"
-	prompt.KeyboardKeyCode = Enum.KeyCode.F
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 30
@@ -912,35 +1406,279 @@ end
 
 -- Tiers ---------------------------------------------------------------------------------
 
-local function seatDriver(a: Agent, model: Model)
+local function buildDriver(a: Agent): Model?
+	local ok, result = pcall(function()
+		return NpcRig.build({
+			skin = SKIN[a.id % #SKIN + 1],
+			shirt = Traffic.colors[(a.id * 7) % #Traffic.colors + 1],
+			pants = PANTS[a.id % #PANTS + 1],
+		}, "NpcDriver", if rng:NextNumber() < 0.25 then "office" else "street")
+	end)
+	if not ok then
+		warn(`[Traffic] could not build a driver for car #{a.id}: {result}`)
+		return nil
+	end
+	return result :: Model
+end
+
+local function seatDriver(a: Agent, model: Model, somebody: Model?)
 	local seat = model:FindFirstChild("DriverSeat")
 	if seat == nil or not seat:IsA("BasePart") then
 		return
 	end
-	local ok, result = pcall(function()
-		local rig = NpcRig.build({
-			skin = SKIN[a.id % #SKIN + 1],
-			shirt = Traffic.colors[(a.id * 7) % #Traffic.colors + 1],
-			pants = PANTS[a.id % #PANTS + 1],
-		}, "NpcDriver")
-		NpcRig.seat(rig, seat.CFrame, model)
-		return rig
-	end)
-	if not ok then
-		warn(`[Traffic] could not seat a driver in car #{a.id}: {result}`)
+	local rig = somebody or buildDriver(a)
+	if rig == nil then
 		return
 	end
-	local rig = result :: Model
+	rig.Name = "NpcDriver"
+	NpcRig.seat(rig, seat.CFrame, model)
 	a.driver = rig
 	if not a.threatened then
 		addThreatenPrompt(a, rig)
 	end
 end
 
+-- Parking and leaving -------------------------------------------------------------------------
+
+-- Floor points between the driver's door and where the driver goes: round the back of the car, over the pavement.
+local function wayFromCar(a: Agent, model: Model, place: Trips.Place): { Vector3 }
+	local root = model.PrimaryPart :: BasePart
+	local cf, size = root.CFrame, a.spec.size
+	local y = place.pos.Y
+	local function at(x: number, z: number): Vector3
+		local p = cf * Vector3.new(x, 0, z)
+		return Vector3.new(p.X, y, p.Z)
+	end
+	local side, back = size.X / 2 + 2, size.Z / 2 + 2.6
+	return { at(-side, 0.4), at(-side, back), at(side + 1.5, back), at(side + 3.5, back - 5), place.door }
+end
+
+local function standAt(rig: Model, at: Vector3, toward: Vector3)
+	local spot = at + Vector3.new(0, 3.1, 0)
+	local dir = flat(toward - at)
+	NpcRig.unseat(rig, CFrame.lookAt(spot, spot + (if dir.Magnitude > 0.1 then dir else Vector3.zAxis)))
+end
+
+local function park(a: Agent, now: number)
+	if a.specId == BUS then
+		-- At the stop: doors open, people off, people on.
+		a.stage = "serving"
+		a.stageUntil = now + rng:NextNumber(10, 13)
+		a.speed, a.accel, a.targetSpeed = 0, 0, 0
+		a.waiting, a.blocked, a.stoppedFor = false, false, 0
+		stats.stops = (stats.stops or 0) + 1
+		local model, service = a.model, buses()
+		if model and service then
+			service:Serve(model, a.place)
+		end
+		return
+	end
+	a.stage = "parked"
+	a.stageUntil = now + rng:NextNumber(9, 30)
+	a.speed, a.accel, a.targetSpeed = 0, 0, 0
+	a.waiting, a.blocked, a.stoppedFor = false, false, 0
+	stats.arrived += 1
+	local model, rig, place = a.model, a.driver, a.place :: Trips.Place
+	if a.tier ~= "physical" or model == nil then
+		return
+	end
+	model:SetAttribute("Parked", true)
+	if rig == nil then
+		return
+	end
+	-- A moment to switch off, then out.
+	task.delay(1.2, function()
+		if agents[a.id] ~= a or a.driver ~= rig or a.model ~= model or rig.Parent ~= model or a.carjacking or a.stage ~= "parked" then
+			return
+		end
+		a.driver = nil
+		destroyThreatenPrompt(rig)
+		LockService:Fit(model, true)
+		local path = wayFromCar(a, model, place)
+		standAt(rig, path[1], path[2])
+		rig.Name = "Driver"
+		local peds = pedestrians()
+		local house = place.house
+		local sent = peds
+			and peds:Walk(rig, { path[2], path[3], path[4], path[5] }, 26, function(arrived: boolean)
+				if arrived and house then
+					peds:Leave(rig)
+					rig:Destroy() -- through the door
+				end
+			end)
+		if not sent then
+			rig:Destroy()
+		end
+	end)
+end
+
+-- Somebody comes out of the building and walks to the car.
+local function board(a: Agent, now: number)
+	local model, place = a.model, a.place
+	local peds = pedestrians()
+	local rig = if model and place and peds then buildDriver(a) else nil
+	if model == nil or place == nil or rig == nil then
+		a.stage = "leaving"
+		return
+	end
+	a.stage = "boarding"
+	a.stageUntil = now + 40
+	a.walker = rig
+	local path = wayFromCar(a, model, place)
+	standAt(rig, path[5], path[4])
+	rig.Name = "Driver"
+	peds:Walk(rig, { path[4], path[3], path[2], path[1] }, 26, function(arrived: boolean)
+		if agents[a.id] ~= a or a.walker ~= rig or a.model ~= model then
+			return -- the car is gone: they stroll on
+		end
+		a.walker = nil
+		if not arrived or a.carjacking then
+			a.stage = "parked" -- scared off, or lost: the car waits for the next one
+			a.stageUntil = os.clock() + 12
+			return
+		end
+		peds:Leave(rig)
+		VehicleService:SetLock(model, nil)
+		seatDriver(a, model, rig)
+		model:SetAttribute("Parked", nil)
+		a.stage = "leaving"
+		a.stageUntil = os.clock() + 1.5
+	end)
+end
+
+-- 40 studs of bus can't be steered against a kerb: it follows a smooth curve instead.
+local function startCurve(a: Agent, to: Vector3, dir: Vector3, leaving: boolean)
+	local root = a.model and a.model.PrimaryPart
+	if root == nil then
+		return
+	end
+	local rel = flat(to - root.Position)
+	local ahead = rel:Dot(dir)
+	if ahead < 8 or root.CFrame.LookVector:Dot(dir) < 0.75 then
+		return
+	end
+	a.glide = {
+		progress = a.progress,
+		height = 0,
+		leaving = leaving,
+		curve = {
+			from = root.Position,
+			dir = dir,
+			ahead = ahead,
+			aside = rel:Dot(rightOf(dir)),
+			done = 0,
+			speed = math.clamp(root.AssemblyLinearVelocity:Dot(dir), 0, 26),
+		},
+	}
+	root.Anchored = true
+end
+
+-- Off to the next place, when nobody is coming.
+local function depart(a: Agent, now: number)
+	local g = graph :: RoadGraph.Graph
+	local place = a.place :: Trips.Place
+	local out = g.out[place.leave][1]
+	if now < a.stageUntil then
+		return
+	end
+	if trafficInto(out.to, 52, a) and now - a.stageUntil < 25 then
+		return
+	end
+	local list = occupancy[out.index]
+	if list and #list > 0 then
+		return
+	end
+	local nextPlace = choosePlace(a, place.pos)
+	setPlace(a, nextPlace)
+	a.route = { out }
+	a.progress = 0
+	a.stage = "drive"
+	a.speed = 0
+	extendRoute(a)
+	stats.departed += 1
+	if a.specId == BUS then
+		startCurve(a, out.b, place.dir, true)
+	end
+end
+
+-- Through a garage door the car is moved by script: behind the door there is a building, not a road.
+local function startGlide(a: Agent, leaving: boolean)
+	local root = a.model and a.model.PrimaryPart
+	if root == nil then
+		return
+	end
+	local at = RoadGraph.pointOnEdge(a.route[1], a.progress)
+	a.glide = { progress = a.progress, height = root.Position.Y - at.Y, leaving = leaving }
+	root.Anchored = true
+end
+
+local function stepCurve(a: Agent, model: Model, root: BasePart, curve: Curve, leaving: boolean, dt: number)
+	local left = curve.ahead - curve.done
+	local wanted = if a.blocked then 0 elseif leaving then 24 else math.min(24, math.sqrt(18 * math.max(left, 0)) + 1.5)
+	curve.speed += math.clamp(wanted - curve.speed, -40 * dt, 9 * dt)
+	curve.done = math.min(curve.done + curve.speed * dt, curve.ahead)
+	local t = curve.done / curve.ahead
+	local slope = curve.aside / curve.ahead * 6 * t * (1 - t)
+	local right = rightOf(curve.dir)
+	local pos = curve.from + curve.dir * curve.done + right * curve.aside * t * t * (3 - 2 * t)
+	root.CFrame = root.CFrame:Lerp(CFrame.lookAt(pos, pos + curve.dir + right * slope), 1 - math.exp(-dt * 9))
+	local e = a.route[1]
+	a.progress = e.length - (1 - t) * math.min(e.length, curve.ahead)
+	a.speed = curve.speed
+	if t >= 0.999 then
+		a.glide = nil
+		root.Anchored = false
+		root.AssemblyLinearVelocity = if leaving then curve.dir * curve.speed else Vector3.zero
+		VehicleService:Adopt(model)
+		if not leaving then
+			a.speed = 0
+		end
+	end
+end
+
+local function stepGlides(dt: number)
+	for _, a in agents do
+		local glide = a.glide
+		local model = a.model
+		local root = model and model.PrimaryPart
+		if glide == nil or root == nil or a.carjacking then
+			continue
+		end
+		if glide.curve then
+			stepCurve(a, model :: Model, root, glide.curve, glide.leaving, dt)
+			continue
+		end
+		local e = a.route[1]
+		local blocked = a.blocked
+		if not blocked then
+			glide.progress += GLIDE_SPEED * dt
+		end
+		a.progress = math.min(glide.progress, e.length)
+		a.speed = if blocked then 0 else GLIDE_SPEED
+		local dir = flat(e.dir).Unit
+		local pos = RoadGraph.pointOnEdge(e, a.progress) + Vector3.new(0, glide.height, 0)
+		local goal = CFrame.lookAt(pos, pos + dir)
+		root.CFrame = root.CFrame:Lerp(goal, 1 - math.exp(-dt * 7))
+		if glide.leaving then
+			local rideHeight = Graybox.rideHeight(a.spec)
+			glide.height += (rideHeight - glide.height) * math.min(1, dt * 3)
+			if a.progress > e.length - 9 then
+				a.glide = nil
+				root.Anchored = false
+				root.AssemblyLinearVelocity = dir * GLIDE_SPEED * 0.6
+				VehicleService:Adopt(model :: Model)
+			end
+		elseif glide.progress >= e.length + 4 then
+			stats.garaged += 1
+			removeAgent(a, true)
+		end
+	end
+end
+
 local function promote(a: Agent)
 	local e = a.route[1]
 	local pos = RoadGraph.pointOnEdge(e, a.progress)
-	local dir = flat(e.dir).Unit
+	local dir = facing(a)
 	local model = VehicleService:Spawn(a.specId, CFrame.lookAt(pos, pos + dir), aiFor(a), {
 		color = a.color,
 		attributes = { TrafficId = a.id },
@@ -950,14 +1688,33 @@ local function promote(a: Agent)
 		end,
 		promptText = "Carjack",
 		holdDuration = Traffic.carjack.holdSeconds,
+		riders = a.specId == BUS,
 	})
 	model.Name = `Traffic{a.id}_{a.specId}`
-	seatDriver(a, model)
+	if a.specId == BUS then
+		local service = buses()
+		if service then
+			service:Fill(model, a.id)
+		end
+	end
+	if a.stage == "drive" or a.stage == "leaving" or a.stage == "serving" then
+		seatDriver(a, model)
+	else
+		a.stage = "parked"
+		model:SetAttribute("Parked", true)
+	end
+	LockService:Fit(model, a.stage == "parked")
 	local root = model.PrimaryPart :: BasePart
 	root.AssemblyLinearVelocity = dir * a.speed
 	a.model = model
 	a.tier = "physical"
 	a.farSince = nil
+	local g = graph :: RoadGraph.Graph
+	if g.nodes[e.to].kind == "garage" then
+		startGlide(a, false)
+	elseif g.nodes[e.from].kind == "garage" then
+		startGlide(a, true)
+	end
 	stats.promotions += 1
 end
 
@@ -965,13 +1722,20 @@ local function demote(a: Agent)
 	local model = a.model
 	if model and model.PrimaryPart then
 		local root = model.PrimaryPart :: BasePart
-		trackProgress(a, root.Position, root.CFrame.LookVector)
+		if a.stage == "drive" and a.glide == nil then
+			trackProgress(a, root.Position, root.CFrame.LookVector)
+		end
 		a.speed = math.max(0, root.AssemblyLinearVelocity:Dot(flat(a.route[1].dir).Unit))
 		VehicleService:Despawn(model)
 	end
 	a.model = nil
 	a.chassis = nil
 	a.driver = nil
+	a.glide = nil
+	a.walker = nil
+	if a.stage == "boarding" then
+		a.stage = "leaving"
+	end
 	a.tier = "logical"
 	a.farSince = nil
 	stats.demotions += 1
@@ -990,6 +1754,7 @@ end
 local function updateTiers(now: number)
 	local viewers = PlayerPositions.all()
 	local candidates: { { agent: Agent, distance: number } } = {}
+	local spare: { { agent: Agent, distance: number } } = {} -- physical cars that could go back to being drawn only
 	local _, physical = counts()
 	for _, a in agents do
 		local pos = positionOf(a)
@@ -1011,7 +1776,10 @@ local function updateTiers(now: number)
 		elseif not a.carjacking then
 			local model = a.model :: Model
 			local healthy = model:GetAttribute("Health") == model:GetAttribute("MaxHealth")
-			if nearest > Traffic.demoteRadius then
+			if nearest > 45 and a.glide == nil and a.stage == "drive" and healthy and not a.dead then
+				table.insert(spare, { agent = a, distance = nearest })
+			end
+			if nearest > Traffic.demoteRadius and a.glide == nil then
 				a.farSince = a.farSince or now
 				if now - (a.farSince :: number) > Traffic.demoteSeconds and healthy and onLane(a) then
 					demote(a)
@@ -1025,12 +1793,24 @@ local function updateTiers(now: number)
 	table.sort(candidates, function(x, y)
 		return x.distance < y.distance
 	end)
+	table.sort(spare, function(x, y)
+		return x.distance < y.distance
+	end)
 	if not NpcRig.isReady() then
 		return -- the driver template is still being built: promoting would yield
 	end
 	for _, c in candidates do
 		if physical >= physicalCap then
-			break
+			-- Full: the closest cars matter most, so the furthest one makes room.
+			local far = table.remove(spare)
+			while far and (agents[far.agent.id] ~= far.agent or far.agent.tier ~= "physical" or not onLane(far.agent)) do
+				far = table.remove(spare)
+			end
+			if far == nil or far.distance < c.distance + 30 then
+				break
+			end
+			demote(far.agent)
+			physical -= 1
 		end
 		promote(c.agent)
 		physical += 1
@@ -1039,9 +1819,65 @@ end
 
 -- Spawning and despawning ---------------------------------------------------------------
 
+-- An empty bay near a player that nobody is looking at.
+local function freeBay(pos: Vector3, viewers: { PlayerPositions.Viewer }): Trips.Place?
+	local places = Trips.places()
+	for _ = 1, 60 do
+		local p = places[rng:NextInteger(1, #places)]
+		if p.kind == "bay" and p.owner == nil then
+			local d = (p.pos - pos).Magnitude
+			if d > 60 and d < Traffic.spawnRingMax then
+				local near = PlayerPositions.nearestDistance(p.pos, viewers)
+				if near > Traffic.snapshotRadius + 20 or not PlayerPositions.canAnyoneSee(p.pos, Traffic.sightDistance, viewers) then
+					return p
+				end
+			end
+		end
+	end
+	return nil
+end
+
+-- Cars come out of garages near players: out of the dark, so also in plain sight.
+local garageAt: { [number]: number } = {}
+local function leaveGarages(viewers: { PlayerPositions.Viewer })
+	local g = graph :: RoadGraph.Graph
+	local now = os.clock()
+	local logical = counts()
+	for _, p in Trips.places() do
+		if p.kind ~= "garage" or now < (garageAt[p.node] or 0) or logical >= Traffic.logicalCap + 8 then
+			continue
+		end
+		if PlayerPositions.nearestDistance(p.pos, viewers) > Traffic.snapshotRadius then
+			continue
+		end
+		garageAt[p.node] = now + rng:NextNumber(9, 28)
+		local out = g.out[p.leave][1]
+		if #(occupancy[out.index] or {}) == 0 then
+			local a = newAgent(out, 0, 5)
+			if a.wander or a.specId == BUS then
+				removeAgent(a, false)
+			else
+				logical += 1
+				stats.departed += 1
+			end
+		end
+	end
+end
+
 local function spawnAround(_now: number)
 	local viewers = PlayerPositions.all()
+	-- Logical cars far from everyone go away. First, so a player who has just moved far gets their places in the cap.
+	for _, a in agents do
+		if
+			a.tier == "logical"
+			and PlayerPositions.nearestDistance(positionOf(a), viewers) > Traffic.logicalKeepRadius
+		then
+			removeAgent(a, false)
+			stats.despawned += 1
+		end
+	end
 	local logical = counts()
+	leaveGarages(viewers)
 	for _, v in viewers do
 		local near = 0
 		for _, a in agents do
@@ -1049,9 +1885,30 @@ local function spawnAround(_now: number)
 				near += 1
 			end
 		end
-		local need = math.min(Traffic.targetCarsPerPlayer - near, Traffic.spawnPerSecondPerPlayer)
+		-- As many cars as the streets around can take.
+		local lanes = 0
+		for _, edge in spawnEdges do
+			if (edge.a - v.position).Magnitude < Traffic.spawnRingMax then
+				lanes += edge.length
+			end
+		end
+		local target = math.min(Traffic.targetCarsPerPlayer, math.round(lanes / Traffic.laneStudsPerCar))
+		local need = math.min(target - near, Traffic.spawnPerSecondPerPlayer)
+		-- The map is large: draw only from streets near this player.
+		local nearby: { Edge } = {}
+		if need > 0 then
+			for _, edge in spawnEdges do
+				local d = (RoadGraph.pointOnEdge(edge, edge.length / 2) - v.position).Magnitude
+				if d < Traffic.spawnRingMax + edge.length / 2 then
+					table.insert(nearby, edge)
+				end
+			end
+			if #nearby == 0 then
+				continue
+			end
+		end
 		-- A player who just arrived gets cars closer in (still out of sight).
-		local ringMin = if near < Traffic.targetCarsPerPlayer / 2 then Traffic.promoteRadius else Traffic.spawnRingMin
+		local ringMin = if near < target / 2 then Traffic.promoteRadius else Traffic.spawnRingMin
 		for _ = 1, need do
 			if logical >= Traffic.logicalCap then
 				return
@@ -1060,11 +1917,11 @@ local function spawnAround(_now: number)
 			-- mostly drive away and despawn.
 			local best: { edge: Edge, progress: number, d: number }? = nil
 			local found = 0
-			for _ = 1, 60 do
+			for _ = 1, 24 do
 				if found >= 4 then
 					break
 				end
-				local edge = spawnEdges[rng:NextInteger(1, #spawnEdges)]
+				local edge = nearby[rng:NextInteger(1, #nearby)]
 				local progress = rng:NextNumber(10, math.max(10, edge.length - 10))
 				local pos = RoadGraph.pointOnEdge(edge, progress)
 				local d = (pos - v.position).Magnitude
@@ -1091,7 +1948,19 @@ local function spawnAround(_now: number)
 					best = { edge = edge, progress = progress, d = d }
 				end
 			end
-			if best then
+			-- A good part of the cars are already at the kerb, their drivers indoors.
+			local bay = if rng:NextNumber() < 0.38 then freeBay(v.position, viewers) else nil
+			if bay then
+				local into = (graph :: RoadGraph.Graph).into[bay.node][1]
+				local a = newAgent(into, into.length, 0, bay)
+				if a.wander or a.specId == BUS then
+					removeAgent(a, false)
+				else
+					a.stage = "parked"
+					a.stageUntil = os.clock() + rng:NextNumber(1, 35)
+					logical += 1
+				end
+			elseif best then
 				local a =
 					newAgent(best.edge, best.progress, (graph :: RoadGraph.Graph).nodes[best.edge.to].speedLimit * 0.8)
 				local list = occupancy[best.edge.index] or {}
@@ -1099,16 +1968,6 @@ local function spawnAround(_now: number)
 				table.insert(list, a)
 				logical += 1
 			end
-		end
-	end
-	-- Logical cars far from everyone go away.
-	for _, a in agents do
-		if
-			a.tier == "logical"
-			and PlayerPositions.nearestDistance(positionOf(a), viewers) > Traffic.logicalKeepRadius
-		then
-			removeAgent(a, false)
-			stats.despawned += 1
 		end
 	end
 end
@@ -1135,34 +1994,44 @@ local function abandon(a: Agent, model: Model, threat: Vector3?)
 	end
 end
 
--- What the look-ahead ray sees: pedestrians, players, and cars that are not traffic.
--- Traffic cars follow each other through the lane data instead; letting their rays
--- see each other deadlocked side-by-side cars at lane changes.
-local function refreshCastFilter()
-	local list: { Instance } = {}
-	local vehicles = Workspace:FindFirstChild("Vehicles")
-	if vehicles then
-		for _, model in vehicles:GetChildren() do
-			if model:GetAttribute("TrafficId") == nil then
-				table.insert(list, model)
-			end
+-- A parked car: its driver is indoors, then somebody comes, then it waits for a gap. True while it is not under way.
+local function waitsAtKerb(a: Agent, now: number): boolean
+	if a.stage == "drive" then
+		return false
+	end
+	a.speed, a.accel, a.targetSpeed = 0, 0, 0
+	if a.carjacking then
+		return true
+	end
+	if a.stage == "serving" and now > a.stageUntil then
+		a.stage = "leaving"
+		a.stageUntil = now
+	elseif a.stage == "parked" and now > a.stageUntil then
+		if a.tier == "physical" then
+			board(a, now)
+		else
+			a.stage = "leaving"
+			a.stageUntil = now
+		end
+	elseif a.stage == "boarding" and now > a.stageUntil then
+		a.stage = "parked"
+		a.walker = nil
+		a.stageUntil = now + 10
+	elseif a.stage == "leaving" then
+		if a.tier == "physical" and a.driver == nil then
+			a.stage = "parked"
+		else
+			depart(a, now)
 		end
 	end
-	local peds = Workspace:FindFirstChild("Pedestrians")
-	if peds then
-		table.insert(list, peds)
-	end
-	for _, player in Players:GetPlayers() do
-		if player.Character then
-			table.insert(list, player.Character)
-		end
-	end
-	castParams.FilterDescendantsInstances = list
+	return a.stage ~= "drive"
 end
 
 local function tick(dt: number, now: number)
 	updateLights()
+	updateTrains()
 	rebuildOccupancy()
+	collectHazards(now)
 
 	local sirens: { BasePart } = {}
 	for _, model in VehicleService:GetCars() do
@@ -1182,6 +2051,11 @@ local function tick(dt: number, now: number)
 			local root = model.PrimaryPart :: BasePart
 			a.speed = math.max(0, root.AssemblyLinearVelocity:Dot(root.CFrame.LookVector))
 			local health = model:GetAttribute("Health") :: number
+			if model:GetAttribute("Wreck") == true then
+				removeAgent(a, false) -- blown up: VehicleService clears it away
+				model:SetAttribute("TrafficId", nil)
+				continue
+			end
 			-- A dead driver can't flee: the a.dead path below handles that car.
 			if not a.dead and health <= a.spec.health * Traffic.fleeHealthFraction then
 				abandon(a, model, nil)
@@ -1195,6 +2069,10 @@ local function tick(dt: number, now: number)
 				end
 				continue
 			end
+		end
+
+		if waitsAtKerb(a, now) then
+			continue
 		end
 
 		local pos = positionOf(a)
@@ -1212,13 +2090,21 @@ local function tick(dt: number, now: number)
 			a.speed = math.max(0, a.speed + a.accel * dt)
 			a.progress += a.speed * dt
 			while a.progress >= a.route[1].length do
-				a.progress -= a.route[1].length
-				popEdge(a)
+				local length = a.route[1].length
+				if not popEdge(a) then
+					a.progress = length
+					break
+				end
+				a.progress -= length
 			end
 		else
 			a.targetSpeed = math.max(0, a.speed + a.accel * 0.5)
 			-- Honk after being blocked (not by a light) for 3 s.
-			if a.blockedByRay and a.speed < 1 then
+			if a.cutOff and now - a.honkedAt > 5 then
+				a.honkedAt = now
+				honk(model :: Model)
+			end
+			if a.blocked and a.speed < 1 then
 				a.blockedFor += dt
 				if a.blockedFor > Traffic.honkAfterSeconds and now - a.honkedAt > 4 then
 					a.honkedAt = now
@@ -1229,11 +2115,52 @@ local function tick(dt: number, now: number)
 			end
 		end
 
+		-- At its destination?
+		local place = a.place
+		if place and #a.route == 1 and a.route[1].to == place.node and a.glide == nil then
+			local left = a.route[1].length - a.progress
+			if a.specId == BUS and a.tier == "physical" and left > 6 then
+				startCurve(a, place.pos, place.dir, false)
+			elseif place.kind == "garage" then
+				if a.tier == "physical" then
+					startGlide(a, false)
+				elseif left < 1.5 then
+					stats.garaged += 1
+					removeAgent(a, false)
+					continue
+				end
+			elseif (left < 1.6 and a.speed < 2) or (left < 5 and a.speed < 0.4) then
+				park(a, now)
+				continue
+			end
+		elseif place == nil and not a.wander and rng:NextNumber() < 0.02 then
+			setPlace(a, choosePlace(a, pos)) -- none was ready when it set out
+		end
+
 		-- Stuck rule: under 1 stud/s for 20 s while not waiting at a light.
 		if a.speed < Traffic.stuckSpeed and not a.waiting then
 			a.stoppedFor += dt
 		else
 			a.stoppedFor = 0
+		end
+		-- A queue that does not dissolve loses its unseen cars.
+		a.queuedFor = if a.speed < Traffic.stuckSpeed then a.queuedFor + dt else math.max(0, a.queuedFor - dt * 4)
+		if a.queuedFor > 70 and a.tier == "logical" then
+			viewers = viewers or PlayerPositions.all()
+			if not PlayerPositions.canAnyoneSee(pos, Traffic.sightDistance, viewers) then
+				stats.stuckDespawns += 1
+				removeAgent(a, false)
+				continue
+			end
+		end
+		-- Cars that block each other in the middle of a junction would hold up the whole district.
+		if a.crossing and a.queuedFor > 22 then
+			viewers = viewers or PlayerPositions.all()
+			if a.queuedFor > 45 or not PlayerPositions.canAnyoneSee(pos, 120, viewers) then
+				stats.stuckDespawns += 1
+				removeAgent(a, false)
+				continue
+			end
 		end
 		if a.stoppedFor > Traffic.stuckSeconds then
 			viewers = viewers or PlayerPositions.all()
@@ -1268,7 +2195,7 @@ local function sendSnapshots()
 					local e = a.route[1]
 					table.insert(
 						cars,
-						{ id = a.id, edge = e.index, fraction = a.progress / math.max(e.length, 1e-3), speed = a.speed }
+						{ id = a.id, edge = e.index, fraction = a.progress / math.max(e.length, 1e-3), speed = if a.stage == "drive" then math.min(a.speed, 250) else 255 }
 					)
 				end
 			end
@@ -1319,17 +2246,23 @@ function TrafficService:GetGraph(): RoadGraph.Graph?
 	return graph
 end
 
--- Traffic drivers who could witness a crime at `pos` (physical cars only: logical
--- cars are far from every player by definition).
-function TrafficService:GetWitnesses(pos: Vector3, radius: number): { { name: string, position: Vector3 } }
+-- For WitnessService: drivers of physical cars (logical ones are far from every player by definition).
+local function witnesses(pos: Vector3, radius: number)
 	local list = {}
 	for _, a in agents do
-		-- A shot driver is no witness (to their own shooting or anything after).
-		if a.tier == "physical" and not a.dead and a.model and a.model.PrimaryPart then
-			local p = (a.model.PrimaryPart :: BasePart).Position + Vector3.new(0, 2, 0)
-			if (p - pos).Magnitude <= radius then
-				table.insert(list, { name = `driver #{a.id}`, position = p })
-			end
+		local rig, model = a.driver, a.model
+		if a.tier ~= "physical" or a.dead or rig == nil or model == nil or model.PrimaryPart == nil then
+			continue
+		end
+		local eye = model.PrimaryPart.Position + Vector3.new(0, 2, 0)
+		if (eye - pos).Magnitude <= radius then
+			table.insert(list, {
+				model = rig,
+				pos = eye,
+				ok = function()
+					return agents[a.id] == a and a.driver == rig and not a.dead and rig.Parent == model
+				end,
+			})
 		end
 	end
 	return list
@@ -1340,7 +2273,7 @@ end
 -- the car brakes to a stop and is then left on the road with a normal "Drive" prompt.
 -- When a player takes it, the slumped driver is pulled out and falls. Returns false when
 -- the shot did nothing (not a live traffic driver).
-function TrafficService:ShootOccupant(rig: Model, shooter: Player, damage: number, _headshot: boolean): boolean
+function TrafficService:ShootOccupant(rig: Model, shooter: Player, damage: number, hit: Body.Hit?): boolean
 	local car = rig.Parent
 	local humanoid = rig:FindFirstChildOfClass("Humanoid")
 	if car == nil or not car:IsA("Model") or humanoid == nil or humanoid.Health <= 0 then
@@ -1351,8 +2284,7 @@ function TrafficService:ShootOccupant(rig: Model, shooter: Player, damage: numbe
 	if a == nil or a.driver ~= rig or a.model ~= car or a.dead then
 		return false
 	end
-	humanoid:TakeDamage(damage)
-	if humanoid.Health > 0 then
+	if not Body.take(rig, damage, hit) then
 		return true
 	end
 	NpcRig.pose(rig, "slump")
@@ -1366,11 +2298,7 @@ function TrafficService:ShootOccupant(rig: Model, shooter: Player, damage: numbe
 	local head = rig:FindFirstChild("Head") :: BasePart?
 	local pos = if head then head.Position else (car.PrimaryPart :: BasePart).Position
 	print(`[Traffic] {shooter.Name} shot the driver of {a.specId} #{a.id}`)
-	HeatService:Crime(shooter, "KnockdownCivilian", pos)
-	local peds = pedestrians()
-	if peds then
-		peds:ReportCrime(shooter, "KnockdownCivilian", pos)
-	end
+	WitnessService:Report(shooter, "KnockdownCivilian", pos)
 	if shooter:GetAttribute("Police") == true then
 		PoliceEvents.strike:Fire(shooter, "knocked down a civilian")
 	end
@@ -1392,13 +2320,19 @@ end
 
 function TrafficService:GetStats(): { [string]: number }
 	local logical, physical = counts()
-	local moving, waiting = 0, 0
+	local moving, waiting, parked, bound = 0, 0, 0, 0
 	for _, a in agents do
 		if a.speed > 2 then
 			moving += 1
 		end
 		if a.waiting then
 			waiting += 1
+		end
+		if a.stage ~= "drive" then
+			parked += 1
+		end
+		if a.place then
+			bound += 1
 		end
 	end
 	return {
@@ -1414,6 +2348,13 @@ function TrafficService:GetStats(): { [string]: number }
 		despawned = stats.despawned,
 		carjacks = stats.carjacks,
 		fled = stats.fled,
+		parked = parked,
+		bound = bound,
+		arrived = stats.arrived,
+		departed = stats.departed,
+		garaged = stats.garaged,
+		stops = stats.stops or 0,
+		places = Trips.readyCount(),
 	}
 end
 
@@ -1431,6 +2372,12 @@ function TrafficService:DebugAgents(): { { [string]: any } }
 			speed = a.speed,
 			edge = a.route[1].index,
 			waiting = a.waiting,
+			stage = a.stage,
+			queued = a.queuedFor,
+			glide = a.glide ~= nil,
+			stopped = a.stoppedFor,
+			kind = (graph :: RoadGraph.Graph).nodes[a.route[1].to].kind,
+			axis = if stopInfo[a.route[1].to] then stopInfo[a.route[1].to].axis else nil,
 			model = if a.model then a.model.Name else nil,
 		})
 	end
@@ -1453,10 +2400,13 @@ function TrafficService:Init()
 		return
 	end
 	graph = g
+	local roads = Shared.Traffic:FindFirstChild("LocalRoads")
+	Trips.init(g, if roads then (require :: any)(roads) else nil)
 	analyzeGraph(g)
 end
 
 function TrafficService:Start()
+	WitnessService:AddSource(witnesses)
 	if graph == nil then
 		return
 	end
@@ -1464,39 +2414,12 @@ function TrafficService:Start()
 	updateLights()
 	local tickEvery = 1 / Traffic.logicalHz
 	local snapshotEvery = 1 / Traffic.snapshotHz
-	local tickClock, snapshotClock, tierClock, spawnClock, filterClock = 0, 0, 0, 0, 0
+	local tickClock, snapshotClock, tierClock, spawnClock = 0, 0, 0, 0
 	windowStart = os.clock()
-	-- Event-driven filter refresh; the 2 s timer below stays as a fallback. Events only
-	-- raise a flag, so a burst of joins or spawns costs one rebuild on the next Heartbeat,
-	-- when the new character or car is parented. One CharacterAdded connection per player,
-	-- disconnected when the player leaves.
-	local characterConns: { [Player]: RBXScriptConnection } = {}
-	local function watchPlayer(player: Player)
-		if characterConns[player] then
-			return
-		end
-		characterConns[player] = player.CharacterAdded:Connect(function()
-			castFilterDirty = true
-		end)
-		castFilterDirty = true
-	end
-	Players.PlayerAdded:Connect(watchPlayer)
+	Net.onServerEvent("CrowdOnFoot", onCrowd)
 	Players.PlayerRemoving:Connect(function(player: Player)
-		local conn = characterConns[player]
-		if conn then
-			conn:Disconnect()
-			characterConns[player] = nil
-		end
+		crowds[player] = nil
 	end)
-	for _, player in Players:GetPlayers() do
-		watchPlayer(player)
-	end
-	local vehiclesFolder = Workspace:FindFirstChild("Vehicles")
-	if vehiclesFolder then
-		vehiclesFolder.ChildAdded:Connect(function()
-			castFilterDirty = true
-		end)
-	end
 	RunService.Heartbeat:Connect(function(dt: number)
 		local now = os.clock()
 		adaptCap(dt, now)
@@ -1504,12 +2427,8 @@ function TrafficService:Start()
 		snapshotClock += dt
 		tierClock += dt
 		spawnClock += dt
-		filterClock += dt
-		if filterClock >= 2 or castFilterDirty then
-			filterClock = 0
-			castFilterDirty = false
-			refreshCastFilter()
-		end
+		stepGlides(dt)
+		Trips.step(viewSpots)
 		if tickClock >= tickEvery then
 			local step = math.min(tickClock, 0.25)
 			tickClock = 0
@@ -1517,6 +2436,10 @@ function TrafficService:Start()
 		end
 		if tierClock >= 0.5 then
 			tierClock = 0
+			table.clear(viewSpots)
+			for _, v in PlayerPositions.all() do
+				table.insert(viewSpots, v.position)
+			end
 			updateTiers(now)
 		end
 		if spawnClock >= 1 then

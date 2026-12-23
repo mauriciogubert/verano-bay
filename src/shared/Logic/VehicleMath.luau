@@ -25,12 +25,7 @@ VehicleMath.MPH_PER_STUD_PER_SECOND = 0.626
 -- compression: studs the spring is shorter than rest (0 when the ray misses).
 -- compressionSpeed: dx/dt, positive while compressing.
 -- Never negative: a suspension can push the car up but not pull it down.
-function VehicleMath.suspensionForce(
-	compression: number,
-	compressionSpeed: number,
-	stiffness: number,
-	damping: number
-): number
+function VehicleMath.suspensionForce(compression: number, compressionSpeed: number, stiffness: number, damping: number): number
 	if compression <= 0 then
 		return 0
 	end
@@ -105,13 +100,7 @@ function VehicleMath.torqueAt(curve: { TorquePoint }, rpm: number): number
 end
 
 -- Engine rpm from road speed through a gear (no clutch slip), never below idle.
-function VehicleMath.engineRpm(
-	speed: number,
-	wheelRadius: number,
-	gearRatio: number,
-	finalDrive: number,
-	idleRpm: number
-): number
+function VehicleMath.engineRpm(speed: number, wheelRadius: number, gearRatio: number, finalDrive: number, idleRpm: number): number
 	local wheelRpm = math.abs(speed) / wheelRadius * 60 / (2 * math.pi)
 	return math.max(idleRpm, wheelRpm * gearRatio * finalDrive)
 end
@@ -192,6 +181,25 @@ end
 function VehicleMath.steerAngle(input: number, speed: number, maxSteer: number, topSpeed: number): number
 	local t = math.clamp(math.abs(speed) / topSpeed, 0, 1)
 	return math.clamp(input, -1, 1) * maxSteer * (1 - 0.65 * t)
+end
+
+-- The same, but never more than the tires can use: past the angle that takes all the grip a car only ploughs on or
+-- spins. sideways: what the tires can do, studs/s^2. The spare degrees let the front tires reach their peak.
+VehicleMath.STEER_SPARE_DEG = 5
+function VehicleMath.usefulSteer(angle: number, speed: number, wheelbase: number, sideways: number): number
+	local v = math.abs(speed)
+	if v < 12 then
+		return angle
+	end
+	local most = math.deg(math.atan(sideways * wheelbase / (v * v))) + VehicleMath.STEER_SPARE_DEG
+	return math.clamp(angle, -most, most)
+end
+
+-- How fast the car should turn (radians/s, positive = to the left) for this steering angle, within its grip.
+function VehicleMath.yawFor(angle: number, forwardSpeed: number, wheelbase: number, sideways: number): number
+	local yaw = -forwardSpeed * math.tan(math.rad(angle)) / wheelbase
+	local most = sideways / math.max(math.abs(forwardSpeed), 6)
+	return math.clamp(yaw, -most, most)
 end
 
 -- Aerodynamics as accelerations (studs/s^2) for a speed in studs/s.

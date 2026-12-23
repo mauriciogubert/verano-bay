@@ -1,11 +1,12 @@
 --!strict
--- Heat (GAME_PROMPT 7.4): 0-5 per player. Crimes raise it (Logic.Heat). While no
+-- Wanted stars: 0-5 per player, and a sixth nobody is told about (Config.Heat). Crimes raise it (Logic.Heat). While no
 -- police unit can see the player, an evade timer runs; when it ends Heat drops to 0.
 -- Police sight comes from a provider PoliceAIService registers, so this service
--- doesn't depend on it.
+-- doesn't depend on it. Crimes the police don't see come through WitnessService.
 --
 -- Player attributes for the HUD: Heat, HeatSeen (bool), HeatEvade (seconds left),
--- SearchX, SearchZ, SearchR (the search circle while evading).
+-- SearchX, SearchZ, SearchR (the search circle while evading), and what the police know:
+-- Know_seen (in sight now), Know_clothes, Know_face, Know_car.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,7 +21,20 @@ local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
 local Zones = require(script.Parent.Parent.Util.Zones)
 local ProgressionService = require(script.Parent.ProgressionService)
 
-type State = { level: number, seen: boolean, evadeLeft: number, lastSeen: Vector3? }
+type State = {
+	level: number,
+	seen: boolean,
+	evadeLeft: number,
+	lastSeen: Vector3?,
+	clothes: boolean,
+	face: boolean,
+	car: Model?, -- the car they are looking for
+	watched: number, -- seconds in sight
+	atLevel: number, -- seconds in sight at this level
+	officers: number, -- killed in this pursuit
+	carnage: number, -- points towards the sixth star
+}
+export type Told = { face: boolean?, car: boolean? } -- what a caller could describe
 
 local HeatService = {}
 
@@ -33,17 +47,28 @@ local sightProvider: ((player: Player, pos: Vector3) -> boolean)? = nil
 local function stateOf(player: Player): State
 	local s = states[player]
 	if s == nil then
-		s = { level = 0, seen = false, evadeLeft = 0, lastSeen = nil }
+		s = { level = 0, seen = false, evadeLeft = 0, lastSeen = nil, clothes = false, face = false, car = nil, watched = 0, atLevel = 0, officers = 0, carnage = 0 }
 		states[player] = s
 	end
 	return s
 end
 
+-- The car this player sits in.
+local function carOf(player: Player): Model?
+	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	local seat = humanoid and humanoid.SeatPart
+	return if seat then seat:FindFirstAncestorWhichIsA("Model") else nil
+end
+
 local function publish(player: Player, s: State)
+	player:SetAttribute("Know_seen", s.level > 0 and s.seen)
+	player:SetAttribute("Know_clothes", s.clothes)
+	player:SetAttribute("Know_face", s.face)
+	player:SetAttribute("Know_car", s.car ~= nil)
 	player:SetAttribute("Heat", s.level)
 	player:SetAttribute("HeatSeen", s.seen)
-	player:SetAttribute("HeatEvade", math.ceil(s.evadeLeft))
-	if s.level > 0 and not s.seen and s.lastSeen then
+	player:SetAttribute("HeatEvade", if s.evadeLeft == math.huge then 0 else math.ceil(s.evadeLeft))
+	if s.level > 0 and s.level <= HeatConfig.shownLevel and not s.seen and s.lastSeen then
 		player:SetAttribute("SearchX", math.round(s.lastSeen.X))
 		player:SetAttribute("SearchZ", math.round(s.lastSeen.Z))
 		player:SetAttribute("SearchR", HeatLogic.searchRadius(s.level))
@@ -58,34 +83,66 @@ local function setLevel(player: Player, s: State, level: number)
 		return
 	end
 	s.level = level
+	s.atLevel, s.carnage = 0, 0
 	if level > 0 then
 		s.evadeLeft = HeatLogic.evadeSeconds(level, false)
 	else
 		s.evadeLeft = 0
 		s.seen = false
 		s.lastSeen = nil
+		s.clothes, s.face, s.car, s.watched, s.officers = false, false, nil, 0, 0
 	end
 	publish(player, s)
 	HeatService.Changed:Fire(player, level, old)
 end
 
--- A crime the police know about (robberies) or that a witness reported.
-function HeatService:Crime(player: Player, kind: string, pos: Vector3?)
+-- A crime the police know about: they saw it, or (told) somebody called it in and they still have to get there.
+function HeatService:Crime(player: Player, kind: string, pos: Vector3?, told: Told?)
 	if player:GetAttribute("Police") == true then
 		return -- cops on duty don't get Heat
 	end
 	local s = stateOf(player)
 	local level = HeatLogic.applyCrime(s.level, kind)
+	if kind == "KnockdownPolice" then
+		s.officers += 1
+	end
+	if s.level == HeatConfig.shownLevel then
+		s.carnage += HeatLogic.carnage(kind)
+	end
 	s.lastSeen = pos or PlayerPositions.of(player) or s.lastSeen
-	s.seen = true
+	if told then
+		s.seen = s.seen and s.level > 0
+		s.clothes = true
+		s.face = s.face or told.face == true
+		if told.car then
+			s.car = carOf(player) or s.car
+		end
+	else
+		s.seen = true
+		s.clothes = true
+		s.car = carOf(player) or s.car
+	end
 	if level > s.level then
 		setLevel(player, s, level)
 		print(`[Heat] {player.Name}: {kind} -> Heat {level}`)
-		Notify.send(player, `Heat {level}`, "heat")
+		if level > HeatConfig.shownLevel then
+			Notify.send(player, "There is no turning back now.", "doom")
+		else
+			Notify.send(player, if told then "The police are on their way." elseif kind == "Fleeing" then "You didn't stop. They're done asking." else "The police saw that.", "heat")
+		end
 	else
 		s.evadeLeft = HeatLogic.evadeSeconds(s.level, false)
-		publish(player, s)
 	end
+	if told then
+		s.evadeLeft += HeatConfig.dispatchSeconds
+	end
+	publish(player, s)
+end
+
+-- Whether a police unit has this player in sight right now, wanted or not.
+function HeatService:PoliceSee(player: Player): boolean
+	local pos = PlayerPositions.of(player)
+	return pos ~= nil and sightProvider ~= nil and (sightProvider :: any)(player, pos)
 end
 
 function HeatService:GetHeat(player: Player): number
@@ -144,19 +201,31 @@ local function tick(dt: number)
 		if pos == nil then
 			continue
 		end
-		local seen = sightProvider ~= nil and (sightProvider :: any)(player, pos)
+		local seen = s.level > HeatConfig.shownLevel or (sightProvider ~= nil and (sightProvider :: any)(player, pos))
 		s.seen = seen
 		if seen then
 			s.lastSeen = pos
+			s.clothes = true
+			s.watched += dt
+			s.atLevel += dt
+			local more = HeatLogic.escalate(s.level, s.atLevel, s.officers, s.carnage)
+			if more then
+				HeatService:Crime(player, more, pos)
+			end
+			s.face = s.face or s.watched > 4
+			s.car = carOf(player) or s.car
 			s.evadeLeft = HeatLogic.evadeSeconds(s.level, false)
 		else
 			local factor = if Zones.find("Hideout", pos) then HeatConfig.hideoutFactor else 1
+			if s.car and carOf(player) ~= s.car then
+				factor *= HeatConfig.otherCarFactor
+			end
 			s.evadeLeft -= dt * factor
 			if s.evadeLeft <= 0 then
 				local level = s.level
 				setLevel(player, s, 0)
 				print(`[Heat] {player.Name} evaded Heat {level}`)
-				Notify.send(player, "You lost the cops", "good")
+				Notify.send(player, "You lost them.", "good")
 				ProgressionService:AddXP(player, ProgressionConfig.xp.EvadePerLevel * level, "evade")
 				continue
 			end

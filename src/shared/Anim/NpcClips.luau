@@ -413,6 +413,100 @@ clips.SitIdle = {
 	keys = { sitKey(0, 0, 0), sitKey(2.5, 14, 0.015), sitKey(5, 0, 0) },
 }
 
+-- The crowd (AmbientCrowdController): talking, phones, stalls, work, dancing. Loops; the Sit* ones are additive.
+local function crowd(length: number, frames: { { number } }): Clip
+	-- each frame: root pitch, yaw, y | neck pitch, yaw | right arm pitch, roll | left arm pitch, roll | right leg, left leg
+	local keys: { Key } = {}
+	for i = 0, #frames do
+		local f = frames[i % #frames + 1]
+		keys[i + 1] = key(length * i / #frames, {
+			root = { pitch = f[1], roll = 0, yaw = f[2], pos = up(f[3]) },
+			neck = ang(f[4], 0, f[5]),
+			rightArm = ang(f[6], f[7], 0),
+			leftArm = ang(f[8], f[9], 0),
+			rightLeg = ang(f[10], 4, 0),
+			leftLeg = ang(f[11], 4, 0),
+		})
+	end
+	return { length = length, loop = true, keys = keys }
+end
+clips.Talk = crowd(3.6, {
+	{ 3, 0, 0, 2, 0, 46, 8, 10, 4, 0, 4 },
+	{ 5, 6, 0.02, -4, 6, 72, 16, 38, 10, 0, 4 },
+	{ 2, -5, 0, 5, -4, 50, 24, 62, 18, 2, 2 },
+	{ 5, 3, 0.02, -2, 3, 80, 4, 20, 6, 0, 4 },
+})
+clips.Listen = crowd(4.4, {
+	{ 6, 0, 0, 0, 0, 38, -22, 34, -24, 0, 0 },
+	{ 6, 2, 0.01, -9, 4, 38, -22, 34, -24, 0, 0 },
+	{ 7, -2, 0, 3, -3, 39, -22, 35, -24, 0, 0 },
+	{ 6, 0, 0.01, -8, 0, 38, -22, 34, -24, 0, 0 },
+})
+clips.Text = crowd(4, {
+	{ 5, 0, 0, -24, 0, 62, -16, 6, 5, 0, 5 },
+	{ 5, 1, 0.01, -26, 2, 65, -17, 6, 5, 0, 5 },
+	{ 6, 0, 0, -22, -2, 61, -15, 7, 6, 0, 5 },
+})
+clips.Call = crowd(2.4, {
+	{ 4, 0, 0, -4, -10, 148, -26, 6, 5, 0, 5 },
+	{ 7, 8, 0.02, 4, -16, 151, -26, 58, 12, 0, 5 },
+	{ 3, -6, 0, -6, -6, 147, -26, 84, 4, 2, 3 },
+})
+clips.Drink = crowd(5, {
+	{ 4, 0, 0, 0, 0, 48, -10, 6, 5, 0, 5 },
+	{ 4, 4, 0, 2, 8, 50, -10, 6, 5, 0, 5 },
+	{ -3, 0, 0, 14, 0, 128, -18, 6, 5, 0, 5 },
+	{ 4, -4, 0, 0, -6, 50, -10, 6, 5, 0, 5 },
+})
+clips.Serve = crowd(3, {
+	{ 10, 0, 0, -10, 0, 52, -8, 66, -6, 0, 0 },
+	{ 12, 10, 0, -12, 6, 74, 4, 48, -10, 0, 0 },
+	{ 6, 0, 0.02, 4, 0, 56, -8, 60, -6, 0, 0 },
+	{ 12, -10, 0, -12, -6, 48, -10, 76, 4, 0, 0 },
+})
+clips.Browse = crowd(5.2, {
+	{ 8, 0, 0, -10, 10, -10, 22, -10, 22, 0, 0 },
+	{ 12, 8, -0.02, -14, 16, 58, 4, -8, 20, 0, 0 },
+	{ 10, 4, 0, -8, -4, 40, 6, -8, 20, 0, 0 },
+	{ 7, -8, 0, -6, -16, -10, 22, -10, 22, 0, 0 },
+})
+clips.Work = crowd(1.3, {
+	{ 26, 6, -0.05, -8, 0, 150, -6, 132, -10, 8, -8 },
+	{ 40, -4, -0.12, 6, 0, 52, -8, 44, -12, 10, -8 },
+	{ 34, 0, -0.08, 0, 0, 84, -8, 72, -12, 9, -8 },
+})
+clips.Dance = crowd(1.04, {
+	{ 2, 14, -0.12, 6, -8, 120, 30, 40, 26, 14, -6 },
+	{ 6, 0, 0.1, -4, 0, 84, 16, 84, 16, 0, 0 },
+	{ 2, -14, -0.12, 6, 8, 40, 26, 120, 30, -6, 14 },
+	{ 6, 0, 0.1, -4, 0, 84, 16, 84, 16, 0, 0 },
+})
+clips.DanceB = crowd(1.04, {
+	{ -2, 10, -0.08, 10, 0, 168, 16, 168, 16, 6, 0 },
+	{ 4, 0, 0.14, 0, 0, 140, 26, 140, 26, 0, 6 },
+	{ -2, -10, -0.08, 10, 0, 168, 16, 168, 16, 0, 6 },
+	{ 4, 0, 0.14, 0, 0, 140, 26, 140, 26, 6, 0 },
+})
+clips.Cheer = crowd(2.2, {
+	{ 0, 0, 0, 4, 0, 24, 8, 24, 8, 0, 0 },
+	{ -4, 4, 0.2, 10, 0, 170, 18, 164, 18, 0, 0 },
+	{ -2, -4, 0, 8, 0, 150, 24, 150, 24, 0, 0 },
+	{ 4, 0, 0, 0, 0, 64, -20, 64, -20, 0, 0 },
+})
+clips.Wave = crowd(1.8, {
+	{ 2, 0, 0, 4, 0, 160, 10, 4, 5, 0, 3 },
+	{ 2, 2, 0, 4, 0, 160, 34, 4, 5, 0, 3 },
+})
+clips.SitTalk = crowd(3.2, {
+	{ 0, 0, 0, 0, 10, -10, 4, -26, 0, 0, 0 },
+	{ 4, 4, 0, -6, -8, 24, 10, -20, 0, 0, 0 },
+	{ 1, -3, 0, 5, 6, 4, 14, 14, 8, 0, 0 },
+})
+clips.SitText = crowd(4, {
+	{ 4, 0, 0, -24, 0, 6, -16, -30, 0, 0, 0 },
+	{ 5, 0, 0.01, -26, 2, 8, -17, -30, 0, 0, 0 },
+})
+
 -- Load-time check: keys sorted, every pose key a real joint.
 for name, clip in clips do
 	local previous = -1
@@ -441,6 +535,12 @@ NpcClips.RUN_CYCLE = RUN_CYCLE
 NpcClips.RUN_CLIPS = { Jog = true, Chase = true, Flee = true } :: { [string]: boolean }
 
 NpcClips.FIDGETS = { "CheckWatch", "ScratchHead", "LookAround", "Stretch" } :: { string }
+
+-- NpcAnim states of the crowd and the clip each plays.
+NpcClips.AMBIENT = {
+	talk = "Talk", listen = "Listen", text = "Text", call = "Call", drink = "Drink", serve = "Serve", browse = "Browse", work = "Work",
+	dance = "Dance", danceB = "DanceB", cheer = "Cheer", wave = "Wave", sitTalk = "SitTalk", sitText = "SitText",
+} :: { [string]: string }
 
 local WALK_STYLES = { [0] = "Stroll", [1] = "Brisk", [2] = "Slouch" } :: { [number]: string }
 local IDLE_STYLES = { [0] = "IdleA", [1] = "IdleB", [2] = "IdleC" } :: { [number]: string }

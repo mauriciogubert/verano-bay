@@ -3,7 +3,7 @@
 -- and aim pitch onto its character as attributes, so other clients can pose it.
 --   MoveState(state)   -> character attribute MoveState (any of Logic.Movement.names: Walk Sprint Slide
 --                         Dive Prone Roll Vault Crouch WallRun Sidestep; "Mantle" is Vault + VaultKind)
---   AimPitch(radians)  -> character attribute AimPitch, rounded to 0.01
+--   AimPitch(pitch, lookYaw) -> character attributes AimPitch (rounded to 0.01) and LookYaw, radians
 -- Wall side and step side are not sent: other clients infer them (side rays, velocity).
 -- The poses are cosmetic: nothing here moves a character or gates a weapon.
 
@@ -79,7 +79,7 @@ local function onMoveState(player: Player, state: string)
 	character:SetAttribute("MoveState", state)
 end
 
-local function onAimPitch(player: Player, pitch: number)
+local function onAimPitch(player: Player, pitch: number, lookYaw: number)
 	local character = liveCharacter(player)
 	if character == nil then
 		return
@@ -90,11 +90,14 @@ local function onAimPitch(player: Player, pitch: number)
 		s = {}
 		states[player] = s
 	end
-	if s.pitch == rounded then
-		return
+	if s.pitch ~= rounded then
+		s.pitch = rounded
+		character:SetAttribute("AimPitch", rounded)
 	end
-	s.pitch = rounded
-	character:SetAttribute("AimPitch", rounded)
+	local yaw = math.round(lookYaw * 25) / 25
+	if character:GetAttribute("LookYaw") ~= yaw then
+		character:SetAttribute("LookYaw", yaw)
+	end
 end
 
 function MovementService:Init()

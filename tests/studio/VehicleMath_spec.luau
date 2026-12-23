@@ -12,6 +12,19 @@ return function(Shared: Instance): { [string]: () -> () }
 	local Vehicles = (require :: any)((Shared :: any).Config.Vehicles)
 
 	return {
+		["easy handling: steering stays within the grip"] = function()
+			for id, spec in Vehicles do
+				if spec.bike then continue end
+				local sideways = (spec.grip.front + spec.grip.rear) / 2 * 1.95 * 196.2
+				for _, v in { 40, 90, 150 } do
+					local angle = VM.usefulSteer(VM.steerAngle(1, v, spec.maxSteer, spec.topSpeed), v, spec.wheelbase, sideways)
+					expect.truthy(angle > 3, `{id} still steers at {v}`)
+					expect.truthy(math.abs(VM.yawFor(angle, v, spec.wheelbase, sideways)) * v <= sideways + 0.01, `{id} within grip at {v}`)
+				end
+			end
+			expect.eq(VM.usefulSteer(30, 5, 10, 70), 30, "full lock when parking")
+			expect.truthy(VM.yawFor(10, 50, 10, 70) < 0, "right is a negative turn")
+		end,
 		["suspension: spring plus damper"] = function()
 			near(VM.suspensionForce(0.5, 0, 20000, 1500), 10000, 1e-6)
 			near(VM.suspensionForce(0.5, 2, 20000, 1500), 13000, 1e-6, "compressing")
@@ -133,11 +146,9 @@ return function(Shared: Instance): { [string]: () -> () }
 					state.gear = VM.autoShift(state.gear, rpm, #spec.gearRatios)
 					ratio = spec.gearRatios[state.gear]
 					rpm = VM.engineRpm(v, spec.wheelRadius, ratio, spec.finalDrive, spec.idleRpm)
-					local force =
-						VM.driveForce(1, rpm, spec.redline, spec.torqueCurve, ratio, spec.finalDrive, spec.wheelRadius)
+					local force = VM.driveForce(1, rpm, spec.redline, spec.torqueCurve, ratio, spec.finalDrive, spec.wheelRadius)
 					local driven = if spec.drive == "FWD" then spec.grip.front else spec.grip.rear
-					force =
-						math.min(force, spec.mass * (196.2 + VM.downforceAccel(v, spec.aero.downforce)) * 0.5 * driven)
+					force = math.min(force, spec.mass * (196.2 + VM.downforceAccel(v, spec.aero.downforce)) * 0.5 * driven)
 					v += (force / spec.mass - VM.dragAccel(v, spec.aero.drag) - 0.012 * 196.2) * dt
 					t += dt
 				end

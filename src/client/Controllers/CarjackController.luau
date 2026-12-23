@@ -9,7 +9,7 @@
 --       the car it sits in, within RANGE studs of the player. Touch gets a 6 degree assist
 --       toward the rig's head, like the touch aim assist.
 --   While a driver's prompt is shown, that car's hold-to-carjack door prompt is pushed out of
---   range locally, so the two never fight over the F key.
+--   range locally, so the two never fight over the E key.
 -- The server never trusts any of this: it re-validates every Triggered (gun, distance, line of
 -- sight, car speed). Nothing here talks to the server.
 -- A prompt whose server-owned "Blocked" attribute is true is never shown (the client never writes it):

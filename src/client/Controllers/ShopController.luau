@@ -9,7 +9,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local Art = require(ReplicatedStorage.Shared.Config.Art)
 local Config = require(ReplicatedStorage.Shared.Config.Weapons)
+local Economy = require(ReplicatedStorage.Shared.Config.Economy)
+local Items = require(ReplicatedStorage.Shared.Config.Items)
+local InventoryStore = require(ReplicatedStorage.Shared.Util.InventoryStore)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 
 local CLOSE_DISTANCE = 16
@@ -73,6 +77,56 @@ local function row(order: number): Frame
 	return f
 end
 
+local function iconLabel(parent: Instance, icon: string)
+	local image = Instance.new("ImageLabel")
+	image.Name = "Icon"
+	image.Size = UDim2.fromOffset(38, 38)
+	image.BackgroundTransparency = 1
+	image.ResampleMode = Enum.ResamplerMode.Pixelated
+	Art.set(image, Art.items[icon])
+	image.Parent = parent
+end
+
+local function heading(order: number, text: string)
+	local f = row(order)
+	f.Size = UDim2.new(1, -8, 0, 26)
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.new(1, 0, 1, 0)
+	l.BackgroundTransparency = 1
+	l.Font = Enum.Font.GothamBlack
+	l.TextSize = 14
+	l.TextColor3 = Color3.fromRGB(255, 190, 90)
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Text = text
+	l.Parent = f
+end
+
+-- One row per item: icon, name over its effect, and the price button.
+local function itemRow(order: number, id: string, cash: number)
+	local def = Items.list[id]
+	local r = row(order)
+	r.Name = `Item_{id}`
+	iconLabel(r, def.icon)
+	local words = Instance.new("TextLabel")
+	words.Size = UDim2.fromOffset(250, 38)
+	words.BackgroundTransparency = 1
+	words.Font = Enum.Font.GothamBold
+	words.TextSize = 14
+	words.TextColor3 = Color3.new(1, 1, 1)
+	words.TextXAlignment = Enum.TextXAlignment.Left
+	words.TextWrapped = true
+	words.RichText = true
+	words.Text = `{def.name}\n<font color="#b4b8c0">{def.lines[1]}</font>`
+	words.Parent = r
+	if def.kind == "gear" and InventoryStore.has(id) then
+		button(r, "Owned", 110, false, function() end)
+	else
+		button(r, `Buy  ${def.price}`, 110, cash >= def.price, function()
+			Net.fireServer("BuyItem", id)
+		end)
+	end
+end
+
 local function nameLabel(parent: Instance, text: string)
 	local l = Instance.new("TextLabel")
 	l.Size = UDim2.fromOffset(150, 30)
@@ -98,13 +152,14 @@ local function rebuild()
 	for i, id in Config.order do
 		local def = Config.list[id]
 		local r = row(i)
+		iconLabel(r, id)
 		nameLabel(r, def.name)
 		if have[id] then
 			local restock = def.restock
 			local word = if restock then "more" else "ammo"
 			for _, count in if restock then restock.packs else Config.ammoPacks do
 				local cost = count * (if restock then restock.price else Config.ammoPrice)
-				button(r, `+{count} {word}  ${cost}`, 130, cash >= cost, function()
+				button(r, `+{count} {word}  ${cost}`, 118, cash >= cost, function()
 					Net.fireServer("BuyAmmo", id, count)
 				end)
 			end
@@ -117,17 +172,35 @@ local function rebuild()
 		end
 	end
 	local r = row(#Config.order + 1)
-	nameLabel(r, "Armor vest")
+	iconLabel(r, "plate")
+	nameLabel(r, "Armor service")
 	local armor = (player:GetAttribute("Armor") :: number?) or 0
+	local cap = (player:GetAttribute("ArmorCap") :: number?) or Config.armorMax
 	button(
 		r,
-		if armor >= Config.armorMax then "Full" else `Buy  ${Config.armorPrice}`,
+		if armor >= cap then "Full" else `Buy  ${Config.armorPrice}`,
 		130,
-		armor < Config.armorMax and cash >= Config.armorPrice,
+		armor < cap and cash >= Config.armorPrice,
 		function()
 			Net.fireServer("BuyArmor")
 		end
 	)
+	local b = row(#Config.order + 2)
+	local tier = if InventoryStore.has("bag3") then 3 elseif InventoryStore.has("bag2") then 2 else 1
+	iconLabel(b, `bag{math.min(3, tier + 1)}`)
+	nameLabel(b, "Bigger heist bag")
+	local price = Economy.bagTierPrices[tier + 1]
+	button(b, if price then `Buy  ${price}` else "Best one", 130, price ~= nil and cash >= price, function()
+		Net.fireServer("BuyBagTier")
+	end)
+	heading(100, "GEAR")
+	for i, id in Items.gear do
+		itemRow(100 + i, id, cash)
+	end
+	heading(200, "SUPPLIES")
+	for i, id in Items.supplies do
+		itemRow(200 + i, id, cash)
+	end
 end
 
 -- With a gamepad, put the selection on the first thing you can buy (or the X button).
@@ -173,7 +246,11 @@ local function build()
 	panel.Name = "Panel"
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromOffset(470, 300)
+	panel.Size = UDim2.new(0, 480, 0.8, 0)
+	local limit = Instance.new("UISizeConstraint")
+	limit.MinSize = Vector2.new(480, 260)
+	limit.MaxSize = Vector2.new(480, 460)
+	limit.Parent = panel
 	panel.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
 	panel.BackgroundTransparency = 0.1
 	panel.Visible = false
@@ -252,7 +329,7 @@ function ShopController:Start()
 	Net.onClientEvent("ShopOpen", function(_kind: string)
 		open()
 	end)
-	for _, attr in { "OwnedWeapons", "Cash", "Rank", "Armor" } do
+	for _, attr in { "OwnedWeapons", "Cash", "Rank", "Armor", "ArmorCap" } do
 		player:GetAttributeChangedSignal(attr):Connect(function()
 			if panel.Visible then
 				rebuild()
@@ -260,6 +337,12 @@ function ShopController:Start()
 			end
 		end)
 	end
+	InventoryStore.changed:Connect(function()
+		if panel.Visible then
+			rebuild()
+			focusPanel()
+		end
+	end)
 	RunService.Heartbeat:Connect(function()
 		local at = openedAt
 		if at == nil then

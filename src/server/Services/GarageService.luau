@@ -4,13 +4,12 @@
 --   * Garage: the player attribute Garage is a JSON list of {guid, modelId}, set on
 --     load and after every change; the phone's Garage tab reads it. SpawnCar(guid)
 --     puts that car on the nearest road within 400 studs (one personal car at a time,
---     10 s apart, not while jailed, downed or on duty). Only the owner and their crew
---     can drive it.
+--     10 s apart, not while jailed, downed or on duty). Its doors start locked for everybody
+--     but the owner and their crew (LockService). A stolen car can be registered at a garage (Register).
 --   * Dealership: the DealerCounter prompt opens the dealer panel (DealerOpen);
 --     BuyCar(id) needs the player within 40 studs of the counter, the rank, the cash
 --     and a free garage slot, and only sells each model once.
---   * Bag tiers: an "Upgrade bag" prompt on the gun shop counter (or BuyBagTier near
---     it) buys the next tier at Config/Economy.bagTierPrices.
+--   * Bag tiers: BuyBagTier (a row of the gun shop's panel) near its counter buys the next tier at Config/Economy.bagTierPrices.
 
 local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
@@ -20,6 +19,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local BagConfig = require(ReplicatedStorage.Shared.Config.Bag)
 local Economy = require(ReplicatedStorage.Shared.Config.Economy)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
+local CarMods = require(ReplicatedStorage.Shared.Logic.CarMods)
 local Vehicles = require(ReplicatedStorage.Shared.Config.Vehicles)
 local BagService = require(script.Parent.BagService)
 local DataService = require(script.Parent.DataService)
@@ -62,7 +62,8 @@ local function publish(player: Player)
 	end
 	local list = {}
 	for guid, car in data.ownedCars do
-		table.insert(list, { guid = guid, modelId = car.modelId })
+		local mods = CarMods.clean(car.mods)
+		table.insert(list, { guid = guid, modelId = car.modelId, paint = if mods.paint ~= "Stock" then mods.paint else nil })
 	end
 	table.sort(list, function(a, b)
 		return a.modelId < b.modelId
@@ -76,16 +77,6 @@ local function despawn(player: Player)
 	if model and model.Parent then
 		VehicleService:Despawn(model)
 	end
-end
-
--- Owner and crew drive; everyone else finds it locked.
-local function canDrive(model: Model, player: Player): boolean
-	local owner = Players:GetPlayerByUserId((model:GetAttribute("OwnerUserId") :: number?) or 0)
-	if owner == nil or owner == player then
-		return true
-	end
-	local crew = owner:GetAttribute("Crew")
-	return type(crew) == "string" and crew ~= "" and player:GetAttribute("Crew") == crew
 end
 
 function GarageService:SpawnCar(player: Player, guid: string): (boolean, string?)
@@ -116,19 +107,10 @@ function GarageService:SpawnCar(player: Player, guid: string): (boolean, string?
 	lastSpawn[player] = os.clock()
 	local model = VehicleService:Spawn(car.modelId, cf, nil, {
 		attributes = { OwnerUserId = player.UserId, CarGuid = guid, PersonalCar = true },
-		promptText = "Drive",
-		onPrompt = function(who: Player)
-			local m = active[player]
-			if m == nil then
-				return
-			end
-			if canDrive(m, who) then
-				VehicleService:Sit(m, who)
-			else
-				Notify.send(who, "It's locked", "bad")
-			end
-		end,
+		mods = CarMods.clean(car.mods),
+		color = if type(car.color) == "string" then Color3.fromHex(car.color) else nil,
 	})
+	VehicleService:SetLock(model, "owner", player)
 	active[player] = model
 	model.Destroying:Connect(function()
 		if active[player] == model then
@@ -161,7 +143,8 @@ function GarageService:BuyCar(player: Player, id: string): (boolean, string?)
 			return false, "You already own one"
 		end
 	end
-	if count >= data.garageSlots then
+	-- Garages grew with the car list; older saves still hold the small number.
+	if count >= math.max(data.garageSlots, Economy.startingGarageSlots) then
 		return false, "Your garage is full"
 	end
 	if not EconomyService:Spend(player, spec.price, "car") then
@@ -177,6 +160,74 @@ function GarageService:BuyCar(player: Player, id: string): (boolean, string?)
 	Analytics.count(player, "CarBought", id)
 	print(`[Garage] {player.Name} bought {id} for ${spec.price}`)
 	return true, nil
+end
+
+local function hasRoom(player: Player, data: any): boolean
+	local count = 0
+	for _ in data.ownedCars do
+		count += 1
+	end
+	-- Garages grew with the car list; older saves still hold the small number.
+	return count < math.max(data.garageSlots, Economy.startingGarageSlots)
+end
+
+-- Papers for a stolen car: from now on it is one of the player's own. The garage takes the money.
+function GarageService:Register(player: Player, model: Model): (boolean, string?)
+	local data = DataService:GetData(player)
+	local id = model:GetAttribute("VehicleId")
+	if data == nil or type(id) ~= "string" or Vehicles[id] == nil then
+		return false, "Not loaded"
+	end
+	if model:GetAttribute("PersonalCar") == true or model:GetAttribute("OwnerUserId") ~= nil then
+		return false, "This car has an owner"
+	end
+	if not hasRoom(player, data) then
+		return false, "Your garage is full"
+	end
+	local price = CarMods.registerPrice(Vehicles[id])
+	if not EconomyService:Spend(player, price, "register") then
+		return false, `Needs ${price}`
+	end
+	local guid = HttpService:GenerateGUID(false)
+	data.ownedCars[guid] = {
+		modelId = id,
+		paint = "White",
+		wheels = "Stock",
+		upgrades = { engine = 0, brakes = 0, tires = 0, armor = 0 },
+		mods = CarMods.decode(model:GetAttribute("Mods")),
+	}
+	local skin = model:FindFirstChild("Skin")
+	local paint = skin and skin:FindFirstChild("Paint")
+	if paint and paint:IsA("BasePart") then
+		data.ownedCars[guid].color = paint.Color:ToHex() -- the colour it came in, for "Factory" paint
+	end
+	if active[player] and active[player] ~= model then
+		despawn(player)
+	end
+	active[player] = model
+	model:SetAttribute("OwnerUserId", player.UserId)
+	model:SetAttribute("CarGuid", guid)
+	model:SetAttribute("PersonalCar", true)
+	model.Destroying:Connect(function()
+		if active[player] == model then
+			active[player] = nil
+		end
+	end)
+	VehicleService:MarkOwned(model)
+	publish(player)
+	Analytics.count(player, "CarRegistered", id)
+	return true, nil
+end
+
+-- What a garage did to one of the player's cars.
+function GarageService:SaveMods(player: Player, model: Model, mods: CarMods.Mods)
+	local data = DataService:GetData(player)
+	local guid = model:GetAttribute("CarGuid")
+	local car = if data and type(guid) == "string" then data.ownedCars[guid] else nil
+	if car and model:GetAttribute("OwnerUserId") == player.UserId then
+		car.mods = mods
+		publish(player)
+	end
 end
 
 function GarageService:BuyBagTier(player: Player): (boolean, string?)
@@ -229,6 +280,7 @@ end
 function GarageService:Start()
 	for _, counter in CollectionService:GetTagged("DealerCounter") do
 		local prompt = Instance.new("ProximityPrompt")
+		prompt.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
 		prompt.ActionText = "Browse cars"
 		prompt.ObjectText = "Bayview Motors"
 		prompt.HoldDuration = 0.3
@@ -236,22 +288,6 @@ function GarageService:Start()
 		prompt.RequiresLineOfSight = false
 		prompt.Triggered:Connect(function(player: Player)
 			Net.fireClient("DealerOpen", player)
-		end)
-		prompt.Parent = counter
-	end
-	for _, counter in CollectionService:GetTagged("ShopCounter") do
-		local prompt = Instance.new("ProximityPrompt")
-		prompt.ActionText = "Upgrade bag"
-		prompt.ObjectText = "Duffel bag"
-		prompt.HoldDuration = 1
-		prompt.MaxActivationDistance = 10
-		prompt.RequiresLineOfSight = false
-		prompt.UIOffset = Vector2.new(0, 60) -- below the shop's own prompt
-		prompt.KeyboardKeyCode = Enum.KeyCode.F
-		prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
-		prompt.Triggered:Connect(function(player: Player)
-			local ok, why = GarageService:BuyBagTier(player)
-			report(player, ok, why, "Bigger bag bought")
 		end)
 		prompt.Parent = counter
 	end

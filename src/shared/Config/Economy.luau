@@ -5,7 +5,7 @@
 return {
 	version = 1,
 	startingCash = 2500,
-	startingGarageSlots = 4,
+	startingGarageSlots = 12,
 	starterCarModelId = "KaitoMino",
 	starterWeapon = "P9",
 	debugGrant = 100,
@@ -37,8 +37,13 @@ return {
 		weapon = "Shop",
 		ammo = "Shop",
 		armor = "Shop",
+		item = "Shop",
 		car = "Shop",
 		bagTier = "Shop",
+		mods = "Shop",
+		repair = "Shop",
+		tracker = "Shop",
+		register = "Shop",
 		debug = "Gameplay",
 	},
 }

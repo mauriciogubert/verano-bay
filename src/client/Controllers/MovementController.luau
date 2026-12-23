@@ -26,7 +26,6 @@
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
-local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -35,6 +34,9 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage.Shared.Config.Movement)
 local Logic = require(ReplicatedStorage.Shared.Logic.Movement)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
+local Items = require(ReplicatedStorage.Shared.Config.Items)
+local Limbs = require(ReplicatedStorage.Shared.Logic.Limbs)
+local Modal = require(ReplicatedStorage.Shared.Util.Modal)
 
 type ClimbPlan = {
 	p0: Vector3, -- root where the grab started
@@ -106,7 +108,6 @@ local stepFlag = 0 -- -1 / 1 for a double-tapped A / D, consumed by the next ste
 local stepDir: Vector3 = Vector3.xAxis -- the sidestep direction, fixed at the tap
 local lastTapLeft = -math.huge
 local lastTapRight = -math.huge
-local fPrompts: { [ProximityPrompt]: boolean } = {} -- shown prompts on F: F uses them, not the dive
 
 local SEND_INTERVAL = 0.15 -- the server allows 8 MoveState/s (burst 12)
 local lastSent = "Walk"
@@ -201,6 +202,24 @@ local function isBlocked(h: Humanoid): boolean
 	return type(stunnedUntil) == "number" and stunnedUntil > Workspace:GetServerTimeNow()
 end
 
+-- Worn shoes speed up walking and sprinting (attribute SpeedMul), a soda sprinting (until SprintBoostUntil).
+local SODA_BOOST = ((Items.list.soda.effect :: Items.Effect).boost :: number?) or 1
+
+-- What the legs are still good for (Logic/Limbs): 1, less with a broken leg, a crawl with two.
+local function legs(): number
+	return Limbs.pace(tostring(character and character:GetAttribute("Broken") or ""))
+end
+
+local function gearSpeed(sprinting: boolean): number
+	local shoes = player:GetAttribute("SpeedMul")
+	local mul = if type(shoes) == "number" then shoes else 1
+	local boosted = player:GetAttribute("SprintBoostUntil")
+	if sprinting and type(boosted) == "number" and boosted > Workspace:GetServerTimeNow() then
+		mul *= SODA_BOOST
+	end
+	return mul
+end
+
 -- Every frame while not blocked: WalkSpeed follows the state (upright states only) and a
 -- zeroed JumpHeight goes back to its spawn value. Nothing is written while blocked.
 local function applyWalkSpeed()
@@ -226,9 +245,10 @@ local function applyWalkSpeed()
 		end
 		return
 	end
-	-- A crouch or a get-up cannot jump: JumpHeight is zeroed there and restored on every other state.
-	local gettingUp = isGettingUp()
-	if machine.name == "Crouch" or jumpHold or gettingUp then
+	-- A crouch or a get-up cannot jump: JumpHeight is zeroed there and restored on every other state. The open
+	-- inventory stands still the same way.
+	local gettingUp = isGettingUp() or Modal.isOpen("Inventory")
+	if machine.name == "Crouch" or jumpHold or gettingUp or legs() < 1 then
 		if h.JumpHeight ~= 0 then
 			h.JumpHeight = 0
 		end
@@ -238,11 +258,11 @@ local function applyWalkSpeed()
 	if not isUpright(machine.name) and not gettingUp then
 		return
 	end
-	local speed = Config.walk
+	local speed = Config.walk * gearSpeed(false)
 	if gettingUp then
 		speed = 0
 	elseif machine.name == "Sprint" then
-		speed = if movingBackward(h) then Config.sprintBack else Config.sprint
+		speed = (if movingBackward(h) then Config.sprintBack else Config.sprint) * gearSpeed(true)
 	elseif machine.name == "Crouch" then
 		speed = Config.crouch.speed
 		if player:GetAttribute("Aiming") == true then
@@ -251,6 +271,7 @@ local function applyWalkSpeed()
 	elseif player:GetAttribute("Aiming") == true then
 		speed = Config.aimWalk
 	end
+	speed *= legs()
 	if math.abs(h.WalkSpeed - speed) > 0.01 then
 		h.WalkSpeed = speed
 	end
@@ -742,7 +763,7 @@ end
 local MENU_GUIS = { "ShopPanel", "Dealer", "Phone" }
 
 local function isMenuOpen(): boolean
-	if GuiService.SelectedObject ~= nil then
+	if GuiService.SelectedObject ~= nil or Modal.any("Wheel") then
 		return true
 	end
 	local playerGui = player:FindFirstChildOfClass("PlayerGui")
@@ -799,8 +820,12 @@ local function onPreSimulation(dt: number)
 
 	local move = h.MoveDirection
 	local moving = move.Magnitude > 0.1
+	if legs() < 1 then
+		-- A broken leg: no running, jumping, diving or crouching.
+		sprintToggle, crouchFlag, diveFlag, jumpFlag, stepFlag = false, name ~= "Walk" and crouchFlag, false, false, 0
+	end
 	local input: Logic.Input = {
-		sprint = sprintKey or sprintToggle,
+		sprint = (sprintKey or sprintToggle) and legs() == 1,
 		crouchPressed = crouchFlag,
 		divePressed = diveFlag,
 		jumpPressed = jumpFlag,
@@ -1033,17 +1058,6 @@ local function onStepTap(side: number)
 	end
 end
 
--- A shown prompt on F (shop, garage, car): F works the prompt then, not the dive.
-local function fPromptUp(): boolean
-	for prompt in fPrompts do
-		if prompt.Parent ~= nil and prompt.Enabled then
-			return true
-		end
-		fPrompts[prompt] = nil -- destroyed or disabled without PromptHidden
-	end
-	return false
-end
-
 local function isPress(io: InputObject): boolean
 	return io.UserInputType == Enum.UserInputType.Touch or io.UserInputType == Enum.UserInputType.MouseButton1
 end
@@ -1138,10 +1152,8 @@ local function setup()
 		crouchFlag = true
 	end)
 	diveAction.Pressed:Connect(function()
-		if not fPromptUp() then
-			diveFlag = true
-			diveKeyHeld = true
-		end
+		diveFlag = true
+		diveKeyHeld = true
 	end)
 	diveAction.Released:Connect(function()
 		diveKeyHeld = false
@@ -1167,15 +1179,6 @@ local function setup()
 		end
 		lastJumpRequest = now
 	end)
-	ProximityPromptService.PromptShown:Connect(function(prompt: ProximityPrompt)
-		if prompt.KeyboardKeyCode == Enum.KeyCode.F then
-			fPrompts[prompt] = true
-		end
-	end)
-	ProximityPromptService.PromptHidden:Connect(function(prompt: ProximityPrompt)
-		fPrompts[prompt] = nil
-	end)
-
 	player:GetAttributeChangedSignal("Aiming"):Connect(applyWalkSpeed)
 	RunService.PreSimulation:Connect(onPreSimulation)
 

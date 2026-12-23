@@ -8,11 +8,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config.Weapons)
+local Items = require(Shared.Config.Items)
 local Logic = require(Shared.Logic.Weapons)
 local Net = require(Shared.Net.Net)
 local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
 local HealthService = require(script.Parent.HealthService)
+local InventoryService = require(script.Parent.InventoryService)
 local ProgressionService = require(script.Parent.ProgressionService)
 local WeaponService = require(script.Parent.WeaponService)
 local Notify = require(script.Parent.Parent.Util.Notify)
@@ -37,6 +39,7 @@ local function addPrompt(counter: Instance)
 		return
 	end
 	local prompt = Instance.new("ProximityPrompt")
+	prompt.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
 	prompt.Name = "ShopPrompt"
 	prompt.ActionText = "Browse"
 	prompt.ObjectText = "Gun Shop"
@@ -60,6 +63,10 @@ local function buyWeapon(player: Player, id: string)
 	local ok, reason = Logic.canBuy(def, ProgressionService:GetRank(player), data.ownedWeapons[id] == true, data.cash)
 	if not ok or def == nil then
 		Notify.send(player, `Can't buy that: {reason}`, "bad")
+		return
+	end
+	if InventoryService:Room(player, id) < 1 then
+		Notify.send(player, "Your inventory is full", "bad")
 		return
 	end
 	if def.price > 0 and not EconomyService:Spend(player, def.price, `weapon:{id}`) then
@@ -90,11 +97,36 @@ local function buyAmmo(player: Player, id: string, count: number)
 	Notify.send(player, `+{add} {def.name} rounds`, "good")
 end
 
+-- Gear (one of each) and supplies.
+local function buyItem(player: Player, id: string)
+	local def = Items.list[id]
+	if def == nil or (def.kind ~= "gear" and def.kind ~= "consumable") or def.price <= 0 or not atCounter(player) then
+		return
+	end
+	if def.kind == "gear" and InventoryService:Has(player, id) then
+		Notify.send(player, `You already have the {def.name}`, "bad")
+		return
+	end
+	if InventoryService:Room(player, id) < 1 then
+		Notify.send(player, "Your inventory is full", "bad")
+		return
+	end
+	if not EconomyService:Spend(player, def.price, `item:{id}`) then
+		Notify.send(player, "Not enough cash", "bad")
+		return
+	end
+	InventoryService:Give(player, id, 1)
+	print(`[Shop] {player.Name} bought {id} for ${def.price}`)
+	Notify.send(player, `Bought: {def.name}`, "good")
+end
+
+-- The armor service: fills armor up to the player's capacity (50 without any gear).
 local function buyArmor(player: Player)
 	if not atCounter(player) then
 		return
 	end
-	if HealthService:GetArmor(player) >= Config.armorMax then
+	local cap = HealthService:GetArmorCap(player)
+	if HealthService:GetArmor(player) >= cap then
 		Notify.send(player, "Your armor is already full", "bad")
 		return
 	end
@@ -102,14 +134,15 @@ local function buyArmor(player: Player)
 		Notify.send(player, "Not enough cash", "bad")
 		return
 	end
-	HealthService:SetArmor(player, Config.armorMax)
-	Notify.send(player, "Armor vest on", "good")
+	HealthService:SetArmor(player, cap)
+	Notify.send(player, "Armor full", "good")
 end
 
 function ShopService:Init()
 	Net.onServerEvent("BuyWeapon", buyWeapon)
 	Net.onServerEvent("BuyAmmo", buyAmmo)
 	Net.onServerEvent("BuyArmor", buyArmor)
+	Net.onServerEvent("BuyItem", buyItem)
 end
 
 function ShopService:Start()

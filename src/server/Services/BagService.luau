@@ -134,6 +134,7 @@ function BagService:Drop(player: Player, pos: Vector3)
 	pickup:SetAttribute("Cash", cash)
 	CollectionService:AddTag(pickup, "DroppedBag")
 	local prompt = Instance.new("ProximityPrompt")
+	prompt.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
 	prompt.ActionText = "Grab bag"
 	prompt.ObjectText = `${cash}`
 	prompt.HoldDuration = 1

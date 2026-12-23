@@ -11,11 +11,15 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage.Shared
 local Vehicles = require(Shared.Config.Vehicles)
 local VehicleMath = require(Shared.Logic.VehicleMath)
+local Cabin = require(Shared.Vehicles.Cabin)
+local CarMods = require(Shared.Logic.CarMods)
+local Mods = require(Shared.Vehicles.Mods)
 local Graybox = require(Shared.Vehicles.Graybox)
 local Crumple = require(Shared.Vehicles.Crumple)
 local Chassis = require(Shared.Vehicles.Chassis)
 local Net = require(Shared.Net.Net)
 local Traffic = require(Shared.Config.Traffic)
+local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
 
 local ENTER_DISTANCE = 12
@@ -32,8 +36,6 @@ local IMPACT_WINDOW = 0.4
 local IMPACT_SETTLE = 0.3
 local IMPACT_COOLDOWN = 0.5
 local SPAWN_GRACE = 2
-local SMOKE_FRACTION = 0.3
-local FIRE_SECONDS = 20
 local LOT_RETURN_SECONDS = 60
 local FLIPPED_SECONDS = 5
 
@@ -47,14 +49,23 @@ export type SpawnOptions = {
 	onPrompt: ((player: Player) -> ())?, -- replaces the normal "Drive" handler
 	promptText: string?,
 	holdDuration: number?,
+	mods: CarMods.Mods?, -- what a garage did to it
+	riders: boolean?, -- the passenger seats are open although it has AI (a bus)
 }
+
+type Spot = { seat: Seat, prompt: ProximityPrompt, place: Cabin.Place }
 
 type CarRecord = {
 	model: Model,
 	spec: Vehicles.VehicleSpec,
 	chassis: Chassis.Chassis,
-	seat: Seat,
+	seat: Seat, -- the driver's
 	prompt: ProximityPrompt,
+	spots: { Spot }, -- every seat, the driver's first
+	text: string, -- of the driver's prompt, when nothing else is the matter
+	hold: number,
+	enabled: boolean, -- as asked for (SetPromptEnabled)
+	pulling: boolean?, -- somebody is being dragged out
 	ai: AIInput?,
 	lotPad: CFrame?,
 	spawnedAt: number,
@@ -67,11 +78,21 @@ type CarRecord = {
 	onPrompt: ((player: Player) -> ())?,
 	stolen: boolean, -- a stolen NPC car: despawns 60 s after nobody can see it
 	unseenSince: number?,
+	riders: boolean,
 }
 
 local ZERO_INPUT: Chassis.Input = { throttle = 0, steer = 0, handbrake = false }
 
 local VehicleService = {}
+
+-- Fires (model, relativeSpeed, velocityChange, cframe) for every crash hard enough to score.
+VehicleService.Impacted = Signal.new()
+-- Fires (model, by) when a car's health reaches 0 and it catches fire (BlastService blows it up a little later).
+VehicleService.Burnt = Signal.new()
+-- Fires (model, player) when somebody tries the door of a car that is locked and not theirs (LockService).
+VehicleService.Locked = Signal.new()
+-- Fires (victim, player, model): a player dragged another one out from behind the wheel.
+VehicleService.PulledOut = Signal.new()
 local cars: { [Model]: CarRecord } = {}
 local folder: Folder
 
@@ -100,7 +121,7 @@ local function setOwner(record: CarRecord, player: Player?)
 	end
 end
 
-local function carOfPlayer(player: Player): CarRecord?
+local function carOfPlayer(player: Player): (CarRecord?, Spot?)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if humanoid == nil then
@@ -113,23 +134,97 @@ local function carOfPlayer(player: Player): CarRecord?
 	local model = seatPart.Parent
 	if model and model:IsA("Model") then
 		local record = cars[model]
-		if record and record.seat == seatPart then
-			return record
+		for _, spot in if record then record.spots else {} do
+			if spot.seat == seatPart then
+				return record, spot
+			end
 		end
 	end
 	return nil
+end
+
+-- The car a player drives (not one they only ride in).
+local function drivenBy(player: Player): CarRecord?
+	local record, spot = carOfPlayer(player)
+	return if record and spot and spot.seat == record.seat then record else nil
+end
+
+-- May this player open the doors? "owner" locks let their owner and the owner's crew in.
+local function mayOpen(record: CarRecord, player: Player): boolean
+	local lock = record.model:GetAttribute("Lock")
+	if lock == nil then
+		return true
+	elseif lock ~= "owner" then
+		return false
+	end
+	local id = record.model:GetAttribute("LockedBy")
+	if id == player.UserId then
+		return true
+	end
+	local owner = if type(id) == "number" then Players:GetPlayerByUserId(id) else nil
+	local crew = owner and owner:GetAttribute("Crew")
+	return type(crew) == "string" and crew ~= "" and player:GetAttribute("Crew") == crew
+end
+
+-- What every door's prompt says and whether it is there at all.
+local function showDoors(record: CarRecord)
+	local model = record.model
+	local lock = model:GetAttribute("Lock")
+	local driver = driverOf(record)
+	local prompt = record.prompt
+	local wreck = model:GetAttribute("Wreck") == true
+	local text, hold = record.text, record.hold
+	if driver then
+		text, hold = "Pull them out", 0.8
+	elseif lock == "hotwire" then
+		text, hold = "Break in", 0.3
+	elseif lock == "key" then
+		text, hold = "Unlock", 0
+	end
+	if prompt.ActionText ~= text then
+		prompt.ActionText = text
+	end
+	if prompt.HoldDuration ~= hold then
+		prompt.HoldDuration = hold
+	end
+	prompt.Enabled = not wreck and record.enabled and not (driver and (lock ~= nil or record.spec.tracks))
+	local open = not wreck and (record.ai == nil or record.riders) and (lock == nil or lock == "owner")
+	local offered = false
+	for i, spot in record.spots do
+		if i > 1 then
+			local shared = spot.place.shared == true
+			local taken = spot.seat.Occupant ~= nil
+				or spot.seat:GetAttribute("Taken") == true
+				or (i == 2 and not shared and model:FindFirstChild("NpcPassenger") ~= nil)
+			spot.prompt.Enabled = open and not taken and not (shared and offered)
+			offered = offered or (shared and not taken)
+		end
+	end
+end
+
+-- Onto the car's real seat.
+local function settle(record: CarRecord, spot: Spot)
+	local weld = spot.seat:FindFirstChild("SeatWeld")
+	if weld and weld:IsA("JointInstance") then
+		local seatAt = record.chassis.root.CFrame:ToObjectSpace(spot.seat.CFrame)
+		weld.C0 = seatAt:Inverse() * CFrame.new(spot.place.root) * weld.C1
+	end
 end
 
 local function onOccupantChanged(record: CarRecord)
 	local player = driverOf(record)
 	if player then
 		record.model:SetAttribute("DriverUserId", player.UserId)
-		record.prompt.Enabled = false
+		record.model:SetAttribute("LastDriver", player.UserId)
+		record.enabled = true
+		showDoors(record)
 		setOwner(record, player)
+		settle(record, record.spots[1]) -- within reach of the wheel (DriverController does the rest)
 	else
 		record.model:SetAttribute("DriverUserId", nil)
 		record.model:SetAttribute("Horn", false)
-		record.prompt.Enabled = true
+		record.enabled = true
+		showDoors(record)
 		if not isIntact(record) then
 			return
 		end
@@ -140,61 +235,123 @@ local function onOccupantChanged(record: CarRecord)
 	end
 end
 
-local function tryEnter(record: CarRecord, player: Player)
+local function tryEnter(record: CarRecord, player: Player, spot: Spot)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local hrp = character and character:FindFirstChild("HumanoidRootPart")
 	if humanoid == nil or hrp == nil or humanoid.Health <= 0 or humanoid.SeatPart ~= nil then
 		return
 	end
-	if record.seat.Occupant ~= nil or record.ai ~= nil then
+	if spot.seat.Occupant ~= nil or record.model:GetAttribute("Wreck") == true or spot.seat:GetAttribute("Taken") == true then
+		return
+	end
+	if record.ai ~= nil and not (record.riders and spot.seat ~= record.seat and record.chassis.root.AssemblyLinearVelocity.Magnitude < 5) then
 		return
 	end
 	if
 		((hrp :: BasePart).Position - record.chassis.root.Position).Magnitude
-		> ENTER_DISTANCE + record.spec.size.Z / 2
+		> ENTER_DISTANCE + record.spec.size.Z / 2 + 2
 	then
 		return
 	end
-	record.seat:Sit(humanoid)
+	spot.seat:Sit(humanoid)
 end
 
 local function exitCar(player: Player)
-	local record = carOfPlayer(player)
-	if record == nil then
+	local record, spot = carOfPlayer(player)
+	if record == nil or spot == nil then
 		return
 	end
 	local character = player.Character :: Model
 	local humanoid = character:FindFirstChildOfClass("Humanoid") :: Humanoid
-	local weld = record.seat:FindFirstChild("SeatWeld")
+	local weld = spot.seat:FindFirstChild("SeatWeld")
 	if weld then
 		weld:Destroy()
 	end
 	humanoid.Sit = false
-	-- Stand the character up beside the driver's door, upright.
+	-- Stand the character up beside their own door, upright.
 	local cf = record.chassis.root.CFrame
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
 	if look.Magnitude < 0.1 then
 		look = Vector3.new(0, 0, -1)
 	end
-	local spot = cf:PointToWorldSpace(Vector3.new(-(record.spec.size.X / 2 + 2.5), 0, 0)) + Vector3.new(0, 3, 0)
-	character:PivotTo(CFrame.lookAt(spot, spot + look.Unit))
+	local side = spot.place.side
+	local along = if spot.place.shared then spot.place.door.Z elseif spot.place.root.Z > 2 then spot.place.root.Z - 1 else 0
+	local at = cf:PointToWorldSpace(Vector3.new(side * (record.spec.size.X / 2 + 2.5), 0, along))
+		+ Vector3.new(0, 3, 0)
+	character:PivotTo(CFrame.lookAt(at, at + look.Unit))
+end
+
+-- A player at the wheel of an unlocked car is dragged out by another.
+local function pullOut(record: CarRecord, player: Player)
+	local victim = driverOf(record)
+	local character = player.Character
+	local hrp = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if victim == nil or hrp == nil or record.pulling or player:GetAttribute("Police") == true then
+		return
+	end
+	if victim:GetAttribute("Passive") == true or player:GetAttribute("Passive") == true or mayOpen(record, player) == false then
+		return
+	end
+	local root = record.chassis.root
+	if root.AssemblyLinearVelocity.Magnitude >= Traffic.carjack.maxSpeed or (hrp.Position - root.Position).Magnitude > ENTER_DISTANCE + record.spec.size.Z / 2 then
+		return
+	end
+	record.pulling = true
+	exitCar(victim)
+	VehicleService.PulledOut:Fire(victim, player, record.model)
+	task.delay(0.35, function()
+		record.pulling = nil
+		if isIntact(record) then
+			tryEnter(record, player, record.spots[1])
+		end
+	end)
+end
+
+-- Somebody pressed the key at one of the doors.
+local function onDoor(record: CarRecord, spot: Spot, player: Player)
+	if not mayOpen(record, player) then
+		VehicleService.Locked:Fire(record.model, player)
+	elseif spot.seat ~= record.seat then
+		tryEnter(record, player, spot)
+	elseif driverOf(record) then
+		pullOut(record, player)
+	elseif record.onPrompt then
+		record.onPrompt(player)
+	else
+		tryEnter(record, player, spot)
+	end
 end
 
 function VehicleService:Spawn(vehicleId: string, cframe: CFrame, ai: AIInput?, options: SpawnOptions?): Model
-	local spec = Vehicles[vehicleId]
-	assert(spec, `[Vehicle] unknown vehicle: {vehicleId}`)
+	local base = Vehicles[vehicleId]
+	assert(base, `[Vehicle] unknown vehicle: {vehicleId}`)
 	local opts: SpawnOptions = options or {}
+	local mods = CarMods.clean(opts.mods)
+	local spec = CarMods.tune(base, mods)
 	local model = Graybox.build(spec, opts.color)
 	for name, value in opts.attributes or {} do
 		model:SetAttribute(name, value)
 	end
 	model:PivotTo(cframe * CFrame.new(0, Graybox.rideHeight(spec) + 0.3, 0))
+	if not CarMods.isStock(mods) then
+		model:SetAttribute("Mods", CarMods.encode(mods))
+		Mods.apply(model, mods)
+	end
 	local seat = model:FindFirstChild("DriverSeat") :: Seat
 	local prompt = (model.PrimaryPart :: BasePart)
 			:FindFirstChild("Door")
 			:FindFirstChild("EnterPrompt") :: ProximityPrompt
 	model.Parent = folder
+	local spots: { Spot } = {}
+	for i, place in Cabin.places(spec) do
+		local door = (model.PrimaryPart :: BasePart):FindFirstChild(if i == 1 then "Door" else "Door_" .. place.name) :: Attachment
+		spots[i] = {
+			seat = model:FindFirstChild(place.seat) :: Seat,
+			prompt = door:FindFirstChildOfClass("ProximityPrompt") :: ProximityPrompt,
+			place = place,
+		}
+	end
 
 	local record: CarRecord = {
 		model = model,
@@ -202,6 +359,10 @@ function VehicleService:Spawn(vehicleId: string, cframe: CFrame, ai: AIInput?, o
 		chassis = Chassis.new(model, spec),
 		seat = seat,
 		prompt = prompt,
+		spots = spots,
+		text = opts.promptText or "Drive",
+		hold = opts.holdDuration or 0,
+		enabled = ai == nil or opts.promptEnabled == true,
 		ai = ai,
 		lotPad = nil,
 		spawnedAt = os.clock(),
@@ -214,71 +375,165 @@ function VehicleService:Spawn(vehicleId: string, cframe: CFrame, ai: AIInput?, o
 		onPrompt = opts.onPrompt,
 		stolen = false,
 		unseenSince = nil,
+		riders = opts.riders == true,
 	}
 	cars[model] = record
-	if opts.promptText then
-		prompt.ActionText = opts.promptText
-	end
-	if opts.holdDuration then
-		prompt.HoldDuration = opts.holdDuration
-	end
 	if ai then
-		prompt.Enabled = opts.promptEnabled == true
 		model:SetAttribute("AI", true)
 	end
+	showDoors(record)
 	setOwner(record, nil)
+	for _, name in { "Lock", "Wreck" } do
+		model:GetAttributeChangedSignal(name):Connect(function()
+			showDoors(record)
+		end)
+	end
+	for i, spot in spots do
+		spot.prompt.Triggered:Connect(function(player: Player)
+			onDoor(record, spot, player)
+		end)
+		if i > 1 then
+			if spot.place.shared then
+				spot.prompt.ActionText = "Ride the bus"
+				spot.seat:GetAttributeChangedSignal("Taken"):Connect(function()
+					showDoors(record)
+				end)
+			end
+			spot.seat:GetPropertyChangedSignal("Occupant"):Connect(function()
+				if spot.seat.Occupant then
+					settle(record, spot)
+				end
+				showDoors(record)
+			end)
+		end
+	end
 
 	seat:GetPropertyChangedSignal("Occupant"):Connect(function()
 		onOccupantChanged(record)
 	end)
-	prompt.Triggered:Connect(function(player: Player)
-		if record.onPrompt then
-			record.onPrompt(player)
-		else
-			tryEnter(record, player)
-		end
-	end)
 	model.Destroying:Connect(function()
 		cars[model] = nil
 	end)
-	-- Engine effects follow the Health attribute, whoever sets it.
-	local engine = (model.PrimaryPart :: BasePart):FindFirstChild("Engine") :: Attachment
-	local smoke = engine:FindFirstChild("EngineSmoke") :: ParticleEmitter
-	local fire = engine:FindFirstChild("EngineFire") :: Fire
-	local fireToken = 0
+	-- Every client draws the smoke and the flames from the Health attribute (VehicleFxController).
 	model:GetAttributeChangedSignal("Health"):Connect(function()
-		local health = (model:GetAttribute("Health") :: number?) or spec.health
-		smoke.Enabled = health <= spec.health * SMOKE_FRACTION
-		if health <= 0 and not fire.Enabled then
-			fire.Enabled = true
-			fireToken += 1
-			local token = fireToken
-			task.delay(FIRE_SECONDS, function()
-				if token == fireToken and fire.Parent then
-					fire.Enabled = false
-				end
-			end)
-		elseif health > 0 then
-			fireToken += 1
-			fire.Enabled = false
+		if ((model:GetAttribute("Health") :: number?) or 1) <= 0 and model:GetAttribute("Wreck") ~= true then
+			local id = model:GetAttribute("HitBy")
+			VehicleService.Burnt:Fire(model, if type(id) == "number" then Players:GetPlayerByUserId(id) else nil)
 		end
 	end)
 	return model
 end
 
+-- Everybody in it is put out beside it. Returns whoever drove.
+function VehicleService:Eject(model: Model): Player?
+	local record = cars[model]
+	if record == nil then
+		return nil
+	end
+	local driver = driverOf(record)
+	for _, player in VehicleService:Riders(model) do
+		exitCar(player)
+	end
+	return driver
+end
+
+-- The players in it, the driver first.
+function VehicleService:Riders(model: Model): { Player }
+	local list = {}
+	local record = cars[model]
+	for _, spot in if record then record.spots else {} do
+		local occupant = spot.seat.Occupant
+		local player = if occupant then Players:GetPlayerFromCharacter(occupant.Parent) else nil
+		if player then
+			table.insert(list, player)
+		end
+	end
+	return list
+end
+
+-- The car a player is driving.
+function VehicleService:DrivenBy(player: Player): Model?
+	local record = drivenBy(player)
+	return if record then record.model else nil
+end
+
+-- kind: nil (open) | "hotwire" | "key" | "owner" (then by whom).
+function VehicleService:SetLock(model: Model, kind: string?, by: Player?)
+	model:SetAttribute("LockedBy", if by then by.UserId else nil)
+	model:SetAttribute("Lock", kind)
+end
+
+-- As if the player had pressed the key at the open driver's door.
+function VehicleService:Use(model: Model, player: Player)
+	local record = cars[model]
+	if record then
+		onDoor(record, record.spots[1], player)
+	end
+end
+
+-- New paint, new engine: looks and spec from now on.
+function VehicleService:SetMods(model: Model, mods: CarMods.Mods)
+	local record = cars[model]
+	if record == nil or not isIntact(record) then
+		return
+	end
+	local share = ((model:GetAttribute("Health") :: number?) or record.spec.health) / record.spec.health
+	record.spec = CarMods.tune(Vehicles[record.spec.id], mods)
+	Mods.apply(model, mods)
+	model:SetAttribute("MaxHealth", record.spec.health)
+	model:SetAttribute("Health", record.spec.health * share)
+	model:SetAttribute("Mods", CarMods.encode(mods))
+	record.chassis = Chassis.new(model, record.spec)
+end
+
+-- Burnt out for good: nobody drives it, every client blackens it (attribute Wreck), and it goes once nobody looks.
+function VehicleService:Wreck(model: Model)
+	local record = cars[model]
+	if record == nil or model:GetAttribute("Wreck") == true then
+		return
+	end
+	record.ai = nil
+	model:SetAttribute("Wreck", true)
+	model:SetAttribute("Siren", nil)
+	model:SetAttribute("Horn", nil)
+	record.enabled = false
+	showDoors(record)
+	VehicleService:Crumple(model, Vector3.new(0, 0, -1), 0.9)
+	VehicleService:Crumple(model, Vector3.new(0.6, 1, 0.4), 0.55)
+	local lot = record.lotPad ~= nil
+	task.spawn(function()
+		local at = os.clock()
+		while model.Parent and cars[model] == record do
+			task.wait(3)
+			local root = model.PrimaryPart
+			local age = os.clock() - at
+			if not lot and root and (age > 90 or (age > 25 and not PlayerPositions.canAnyoneSee(root.Position, 300))) then
+				VehicleService:Despawn(model)
+			end
+		end
+	end)
+end
+
 function VehicleService:Despawn(model: Model)
 	local record = cars[model]
 	if record then
-		local occupant = record.seat.Occupant
-		if occupant then
-			local player = Players:GetPlayerFromCharacter(occupant.Parent)
-			if player then
-				exitCar(player)
-			end
-		end
+		VehicleService:Eject(model)
 	end
 	cars[model] = nil
 	model:Destroy()
+end
+
+-- The car was anchored and is free again: start from a fresh drive state, and don't take the change for a crash.
+function VehicleService:Adopt(model: Model)
+	local record = cars[model]
+	if record == nil or not isIntact(record) then
+		return
+	end
+	setOwner(record, nil)
+	record.chassis = Chassis.new(model, record.spec)
+	table.clear(record.history)
+	record.pendingHit = nil
+	record.spawnedAt = os.clock()
 end
 
 -- Swap the car's AI (nil = nobody drives it unless a player sits in it).
@@ -289,6 +544,7 @@ function VehicleService:SetAI(model: Model, ai: AIInput?)
 	end
 	record.ai = ai
 	model:SetAttribute("AI", if ai then true else nil)
+	showDoors(record)
 end
 
 -- Replace the door prompt's handler and text; with no handler it goes back to the
@@ -304,15 +560,17 @@ function VehicleService:SetPrompt(
 		return
 	end
 	record.onPrompt = handler
-	record.prompt.ActionText = text or "Drive"
-	record.prompt.HoldDuration = holdDuration or 0
-	record.prompt.Enabled = record.seat.Occupant == nil
+	record.text = text or "Drive"
+	record.hold = holdDuration or 0
+	record.enabled = true
+	showDoors(record)
 end
 
 function VehicleService:SetPromptEnabled(model: Model, enabled: boolean)
 	local record = cars[model]
-	if record and record.prompt.Enabled ~= enabled then
-		record.prompt.Enabled = enabled
+	if record and record.enabled ~= enabled then
+		record.enabled = enabled
+		showDoors(record)
 	end
 end
 
@@ -325,6 +583,30 @@ function VehicleService:Sit(model: Model, player: Player): boolean
 	end
 	record.seat:Sit(humanoid)
 	return true
+end
+
+-- Held still by a garage, and let go again.
+function VehicleService:Hold(model: Model, at: CFrame?)
+	local record = cars[model]
+	if record == nil or not isIntact(record) then
+		return
+	end
+	if at then
+		record.chassis.root.Anchored = true
+		model:PivotTo(at)
+		return
+	end
+	record.chassis.root.Anchored = false
+	VehicleService:Adopt(model)
+	setOwner(record, driverOf(record))
+end
+
+-- It belongs to somebody now: no longer cleared away when it is left alone.
+function VehicleService:MarkOwned(model: Model)
+	local record = cars[model]
+	if record then
+		record.stolen = false
+	end
 end
 
 function VehicleService:MarkStolen(model: Model)
@@ -345,7 +627,8 @@ end
 
 -- Damage ---------------------------------------------------------------------
 
-function VehicleService:Damage(model: Model, amount: number, reason: string)
+-- by: the player behind it; they answer for the explosion too.
+function VehicleService:Damage(model: Model, amount: number, reason: string, by: Player?)
 	local record = cars[model]
 	if record == nil or amount <= 0 then
 		return
@@ -353,6 +636,9 @@ function VehicleService:Damage(model: Model, amount: number, reason: string)
 	local health = model:GetAttribute("Health") :: number
 	if health <= 0 then
 		return
+	end
+	if by then
+		model:SetAttribute("HitBy", by.UserId)
 	end
 	local newHealth = math.max(0, health - amount)
 	model:SetAttribute("Health", newHealth) -- smoke and fire follow (see Spawn)
@@ -366,12 +652,13 @@ function VehicleService:Repair(model: Model)
 	end
 	model:SetAttribute("Health", record.spec.health)
 	model:SetAttribute("Crumple", nil)
+	model:SetAttribute("HitBy", nil)
 end
 
 -- Adds a dent: localDir points from the car's centre toward where it was hit, in the car's own space.
 -- The state is stored as the "Crumple" attribute; every client bends the body from it.
 function VehicleService:Crumple(model: Model, localDir: Vector3, severity: number)
-	if cars[model] == nil or severity <= 0 or localDir.Magnitude < 0.001 then
+	if cars[model] == nil or severity <= 0 or localDir.Magnitude < 0.001 or (cars[model].spec :: any).tracks then
 		return
 	end
 	local current = Crumple.decode(model:GetAttribute("Crumple"))
@@ -409,8 +696,9 @@ local function scoreHit(record: CarRecord, records: { CarRecord }, dvFlat: numbe
 		end
 	end
 	local driver = driverOf(record)
-	if driver and driver:GetAttribute("Passive") == true then
-		return -- passive mode: crashes don't damage or dent your car (GAME_PROMPT 7.12)
+	local passive = driver ~= nil and driver:GetAttribute("Passive") == true
+	if not passive then
+		VehicleService.Impacted:Fire(record.model, relativeSpeed, peakDelta, cframe)
 	end
 	-- Dents come sooner than damage: crumple even when collisionDamage is 0.
 	-- The pose is the car's at the peak change, not 0.3 s later after it may have spun.
@@ -421,7 +709,13 @@ local function scoreHit(record: CarRecord, records: { CarRecord }, dvFlat: numbe
 		local localDir = cframe:VectorToObjectSpace(flat.Unit)
 		VehicleService:Crumple(record.model, localDir, Crumple.severity(relativeSpeed))
 	end
+	if passive then
+		return -- passive mode: a dent is all your car gets (GAME_PROMPT 7.12)
+	end
 	local damage = VehicleMath.collisionDamage(relativeSpeed, ownMass, otherMass)
+	if record.spec.bike and cframe.UpVector.Y > 0.5 then
+		damage *= 0.2 -- a bike is built for stunts: touching down on the freight train is a big speed change
+	end
 	if damage > 0 then
 		local what = if otherMass == math.huge then "hit world" else "hit car"
 		VehicleService:Damage(record.model, damage, `{what} at {math.round(relativeSpeed)} studs/s`)
@@ -587,7 +881,7 @@ function VehicleService:Init()
 		exitCar(player)
 	end)
 	Net.onServerEvent("Horn", function(player: Player, on: boolean)
-		local record = carOfPlayer(player)
+		local record = drivenBy(player)
 		if record == nil then
 			return
 		end
@@ -611,6 +905,9 @@ function VehicleService:Start()
 		for _, record in cars do
 			if record.seat.Occupant ~= nil or not isIntact(record) then
 				continue -- the driver's client steps it, or it's gone (checkLot cleans up)
+			end
+			if record.chassis.root.Anchored then
+				continue -- being moved by script (traffic going through a garage door)
 			end
 			local input = if record.ai then record.ai(record.model, record.chassis) else ZERO_INPUT
 			Chassis.step(record.chassis, input, dt)

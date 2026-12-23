@@ -8,7 +8,9 @@
 -- and the graybox body parts go invisible; the Hull still does the colliding.
 
 local Vehicles = require("../Config/Vehicles")
+local Cabin = require("./Cabin")
 local Skins = require("./Skins")
+local Wheels = require("./Wheels")
 
 local Graybox = {}
 
@@ -207,7 +209,9 @@ function Graybox.build(spec: Vehicles.VehicleSpec, paint: Color3?): Model
 	local seat = Instance.new("Seat")
 	seat.Name = "DriverSeat"
 	seat.Size = Vector3.new(2, 0.4, 2)
-	seat.CFrame = CFrame.new(-W * 0.2, hullTop - 2.0, -L * 0.04)
+	seat.CFrame = if spec.bike
+		then CFrame.new(0, hullTop - 0.6, L * 0.08)
+		else CFrame.new(-W * 0.2, hullTop - 2.0, -L * 0.04)
 	seat.Transparency = 1
 	seat.Massless = true
 	seat.CanCollide = false
@@ -234,54 +238,50 @@ function Graybox.build(spec: Vehicles.VehicleSpec, paint: Color3?): Model
 		Skins.attach(skin, root, spec.wheelbase, groundY, paint)
 	end
 
-	-- Enter prompt at the driver's door.
-	local door = Instance.new("Attachment")
-	door.Name = "Door"
-	door.Position = Vector3.new(-W / 2 - 0.5, 0.5, -L * 0.05)
-	door.Parent = root
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.Name = "EnterPrompt"
-	prompt.ActionText = "Drive"
-	prompt.ObjectText = spec.displayName
-	prompt.KeyboardKeyCode = Enum.KeyCode.F
-	prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
-	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 10
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = door
+	-- A seat and a prompt at every door. The driver's are "DriverSeat" and "Door"; attribute Place numbers them.
+	for i, place in Cabin.places(spec) do
+		if i > 1 then
+			local spot = seat:Clone()
+			spot:ClearAllChildren()
+			spot.Name = place.seat
+			spot.CFrame = CFrame.new(place.root - Vector3.new(0, 1.2, 0))
+			spot.Parent = model
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = root
+			weld.Part1 = spot
+			weld.Parent = spot
+		end
+		local door = Instance.new("Attachment")
+		door.Name = if i == 1 then "Door" else "Door_" .. place.name
+		door.Position = place.door
+		door.Parent = root
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
+		prompt.Name = if i == 1 then "EnterPrompt" else "SeatPrompt"
+		prompt.ActionText = if i == 1 then "Drive" else "Get in"
+		prompt.ObjectText = spec.displayName
+		prompt.KeyboardKeyCode = Enum.KeyCode.E
+		prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
+		prompt.HoldDuration = 0
+		prompt.MaxActivationDistance = if i == 1 then 10 else 7
+		prompt.RequiresLineOfSight = false
+		prompt.Enabled = i == 1
+		prompt:SetAttribute("Place", i)
+		prompt.Parent = door
+	end
 
 	-- Engine damage effects, toggled by VehicleService.
 	local engine = Instance.new("Attachment")
 	engine.Name = "Engine"
 	engine.Position = Vector3.new(0, hullTop, -L * 0.36)
 	engine.Parent = root
-	local smoke = Instance.new("ParticleEmitter")
-	smoke.Name = "EngineSmoke"
-	smoke.Enabled = false
-	smoke.Rate = 18
-	smoke.Lifetime = NumberRange.new(1.5, 2.5)
-	smoke.Speed = NumberRange.new(3, 6)
-	smoke.SpreadAngle = Vector2.new(20, 20)
-	smoke.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 4) })
-	smoke.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(1, 1) })
-	smoke.Color = ColorSequence.new(Color3.fromRGB(90, 90, 90))
-	smoke.Acceleration = Vector3.new(0, 4, 0)
-	smoke.Parent = engine
-	local fire = Instance.new("Fire")
-	fire.Name = "EngineFire"
-	fire.Enabled = false
-	fire.Size = 6
-	fire.Heat = 9
-	fire.Parent = engine
-
 	return model
 end
 
 -- A visual-only copy for the logical traffic tier (TrafficRenderController): an
 -- anchored root with welded, non-colliding parts and four wheels at rest height. Move
 -- it by setting the root's CFrame. No seat, prompt, effects or vehicle attributes.
--- A cheap driver silhouette (torso + head) sits where an NpcRig driver sits in a physical
--- car, so the see-through cabin is not empty. `seed` (the traffic id) picks its colors;
+-- A simple driver figure sits at the wheel exactly like an NpcRig driver in a physical car (Cabin.figure). `seed` (the traffic id) picks its colors;
 -- without one the spec id and paint are hashed, so the same car always looks the same.
 function Graybox.buildProxy(spec: Vehicles.VehicleSpec, paint: Color3?, seed: number?): Model
 	local model = Graybox.build(spec, paint)
@@ -289,11 +289,12 @@ function Graybox.buildProxy(spec: Vehicles.VehicleSpec, paint: Color3?, seed: nu
 		model:SetAttribute(name, nil)
 	end
 	local root = model.PrimaryPart :: BasePart
-	local seatPart = model:FindFirstChild("DriverSeat") :: BasePart
-	local seatOffset = root.CFrame:ToObjectSpace(seatPart.CFrame)
-	local doomed = { model:FindFirstChild("DriverSeat"), root:FindFirstChild("Door"), root:FindFirstChild("Engine") }
-	for _, child in doomed do
-		(child :: Instance):Destroy()
+	for _, list in { model:GetChildren(), root:GetChildren() } do
+		for _, child in list do
+			if child:IsA("Seat") or child.Name == "Engine" or string.sub(child.Name, 1, 4) == "Door" and child:IsA("Attachment") then
+				child:Destroy()
+			end
+		end
 	end
 	root.Anchored = true
 	for _, inst in model:GetDescendants() do
@@ -307,14 +308,13 @@ function Graybox.buildProxy(spec: Vehicles.VehicleSpec, paint: Color3?, seed: nu
 	local s = spec.suspension
 	local drop = s.restLength - spec.mass * Graybox.GRAVITY / 4 / s.stiffness
 	for i, offset in Graybox.mountOffsets(spec) do
-		local wheel = makePart(
-			`Wheel{i}`,
-			Vector3.new(0.9, spec.wheelRadius * 2, spec.wheelRadius * 2),
-			CFrame.new(offset - Vector3.new(0, drop, 0)),
-			Color3.fromRGB(25, 25, 28),
-			Enum.Material.SmoothPlastic
-		)
-		wheel.Shape = Enum.PartType.Cylinder
+		if spec.bike and i % 2 == 0 then
+			continue -- a bike shows one wheel at each end
+		end
+		local wheel = Wheels.make(spec)
+		wheel.Name = `Wheel{i}`
+		wheel.CFrame = CFrame.new((if spec.bike then Vector3.new(0, offset.Y, offset.Z) else offset) - Vector3.new(0, drop, 0))
+		wheel.Anchored = false
 		wheel.CastShadow = false
 		wheel.Parent = model
 		local weld = Instance.new("WeldConstraint")
@@ -323,27 +323,23 @@ function Graybox.buildProxy(spec: Vehicles.VehicleSpec, paint: Color3?, seed: nu
 		weld.Parent = wheel
 	end
 
-	-- NpcRig.seat puts the rig's root 1.6 studs above the seat; an R6 torso is centered on
-	-- the root and the head sits 1.5 above the torso's center.
 	local hash = seed or proxyHash(spec, paint)
 	local skin = PROXY_SKINS[hash % #PROXY_SKINS + 1]
 	local shirt = PROXY_SHIRTS[(hash // #PROXY_SKINS) % #PROXY_SHIRTS + 1]
-	local torso = makePart(
-		"Torso",
-		Vector3.new(1.8, 2, 1),
-		root.CFrame * seatOffset * CFrame.new(0, 1.6, 0),
-		shirt,
-		Enum.Material.SmoothPlastic
-	)
-	local head = makePart(
-		"Head",
-		Vector3.new(1.2, 1.2, 1.2),
-		root.CFrame * seatOffset * CFrame.new(0, 3.1, 0),
-		skin,
-		Enum.Material.SmoothPlastic
-	)
-	head.Shape = Enum.PartType.Ball
-	for _, part in { torso, head } do
+	local figure = Cabin.figure(spec)
+	for name, cf in figure do
+		local isHead = name == "Head"
+		local part = makePart(
+			name,
+			if isHead then Vector3.new(1.2, 1.2, 1.2) elseif name == "Torso" then Vector3.new(2, 2, 1) else Vector3.new(0.96, 2, 0.96),
+			root.CFrame * cf,
+			if isHead then skin elseif string.find(name, "Leg") then Color3.fromRGB(44, 50, 70) else shirt,
+			Enum.Material.SmoothPlastic
+		)
+		if isHead then
+			part.Shape = Enum.PartType.Cylinder
+			part.CFrame *= CFrame.Angles(0, 0, math.rad(90))
+		end
 		part.CastShadow = false
 		part.Parent = model
 		local weld = Instance.new("WeldConstraint")

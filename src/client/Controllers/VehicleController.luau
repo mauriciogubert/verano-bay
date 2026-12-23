@@ -1,7 +1,8 @@
 --!strict
 -- VehicleController (GAME_PROMPT 7.1, classic networking): when the local player sits
 -- in a car's DriverSeat it enables the Driving input context, steps the car every
--- physics frame, runs the chase camera, and shows the driving HUD (mph, gear, damage)
+-- physics frame, runs the chase camera, and shows the driving HUD (a round speedometer
+-- with a needle, gear, damage)
 -- and, on touch devices, the on-screen controls.
 
 local Players = game:GetService("Players")
@@ -11,7 +12,11 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local HudLayout = require(ReplicatedStorage.Shared.Logic.HudLayout)
+local Caption = require(ReplicatedStorage.Shared.Util.Caption)
+local HudText = require(ReplicatedStorage.Shared.Util.HudText)
 local Vehicles = require(Shared:WaitForChild("Config"):WaitForChild("Vehicles") :: ModuleScript)
+local CarMods = require(Shared:WaitForChild("Logic"):WaitForChild("CarMods") :: ModuleScript)
 local VehicleMath = require(Shared:WaitForChild("Logic"):WaitForChild("VehicleMath") :: ModuleScript)
 local Chassis = require(Shared:WaitForChild("Vehicles"):WaitForChild("Chassis") :: ModuleScript)
 local Net = require(Shared:WaitForChild("Net"):WaitForChild("Net") :: ModuleScript)
@@ -56,6 +61,7 @@ type Active = {
 	lastOrbitAt: number,
 	shake: number,
 	lastHealth: number,
+	dial: number, -- 0..1, where the needle is
 }
 
 local VehicleController = {}
@@ -228,34 +234,111 @@ local function buildTouchControls(hud: ScreenGui, conns: { RBXScriptConnection }
 	return touch
 end
 
+-- The last figure on the dial: a little over what the car can do.
+local function dialTop(spec: Vehicles.VehicleSpec): number
+	return math.ceil((VehicleMath.toMph(spec.topSpeed) + 5) / 20) * 20
+end
+
 local function buildHud(spec: Vehicles.VehicleSpec, conns: { RBXScriptConnection }): ScreenGui
 	local hud = Instance.new("ScreenGui")
 	hud.Name = "DrivingHud"
 	hud.ResetOnSpawn = false
 
+	hud.IgnoreGuiInset = true
+	-- A round dial, bottom right: the needle sweeps up to the car's top speed; the figure, the gear and the car's
+	-- condition sit in its lower half.
 	local panel = Instance.new("Frame")
 	panel.Name = "Panel"
-	panel.AnchorPoint = Vector2.new(0.5, 1)
-	panel.Position = UDim2.new(0.5, 0, 1, -16)
-	panel.Size = UDim2.fromOffset(240, 92)
-	panel.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
-	panel.BackgroundTransparency = 0.4
+	panel.BackgroundColor3 = Color3.fromRGB(10, 12, 18)
+	panel.BackgroundTransparency = 0.38
+	panel.BorderSizePixel = 0
+	local circle = Instance.new("UICorner")
+	circle.CornerRadius = UDim.new(0.5, 0)
+	circle.Parent = panel
+	local rim = Instance.new("UIStroke")
+	rim.Color = Color3.fromRGB(232, 236, 244)
+	rim.Thickness = 2
+	rim.Transparency = 0.25
+	rim.Parent = panel
 	panel.Parent = hud
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 12)
-	corner.Parent = panel
-
-	label(panel, "Speed", "0", UDim2.fromOffset(150, 52), UDim2.fromOffset(10, 4), 44).TextXAlignment =
-		Enum.TextXAlignment.Right
-	label(panel, "Unit", "mph", UDim2.fromOffset(50, 20), UDim2.fromOffset(164, 32), 16).TextXAlignment =
-		Enum.TextXAlignment.Left
-	label(panel, "Gear", "1", UDim2.fromOffset(40, 40), UDim2.fromOffset(192, 6), 30)
-	label(panel, "Name", spec.displayName, UDim2.fromOffset(220, 14), UDim2.fromOffset(10, 56), 12)
+	-- A frame as big as the dial, turned about its middle: whatever sits at its top edge goes around.
+	local function spoke(name: string, angle: number): Frame
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.BackgroundTransparency = 1
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = UDim2.fromScale(0.5, 0.5)
+		f.Size = UDim2.fromScale(1, 1)
+		f.Rotation = angle
+		f.Parent = panel
+		return f
+	end
+	local function bit(parent: Instance, y: number, w: number, h: number, color: Color3)
+		local f = Instance.new("Frame")
+		f.AnchorPoint = Vector2.new(0.5, 0)
+		f.Position = UDim2.fromScale(0.5, y)
+		f.Size = UDim2.fromScale(w, h)
+		f.BackgroundColor3 = color
+		f.BorderSizePixel = 0
+		f.Parent = parent
+		return f
+	end
+	local white, red = Color3.fromRGB(236, 238, 244), Color3.fromRGB(240, 58, 48)
+	local top = dialTop(spec)
+	for mph = 0, top, 10 do
+		local fraction = mph / top
+		local major = mph % 40 == 0
+		local tick = spoke("Tick", HudLayout.needle(fraction))
+		bit(tick, 0.03, if major then 0.016 else 0.008, if major then 0.075 else 0.045, if fraction > 0.85 then red else white)
+		if major then
+			local a = math.rad(HudLayout.needle(fraction))
+			local number = HudText.new("Mark", panel, 14, HudText.NUMBERS, 8)
+			number.AnchorPoint = Vector2.new(0.5, 0.5)
+			number.Position = UDim2.fromScale(0.5 + 0.335 * math.sin(a), 0.5 - 0.335 * math.cos(a))
+			number.Size = UDim2.fromScale(0.2, 0.1)
+			number.Text = tostring(mph)
+		end
+	end
+	local needle = spoke("Needle", HudLayout.needle(0))
+	needle.ZIndex = 4
+	local hand = bit(needle, 0.07, 0.022, 0.5, red)
+	hand.ZIndex = 4
+	local taper = Instance.new("UICorner")
+	taper.CornerRadius = UDim.new(0.5, 0)
+	taper.Parent = hand
+	local hub = Instance.new("Frame")
+	hub.Name = "Hub"
+	hub.AnchorPoint = Vector2.new(0.5, 0.5)
+	hub.Position = UDim2.fromScale(0.5, 0.5)
+	hub.Size = UDim2.fromScale(0.1, 0.1)
+	hub.BackgroundColor3 = Color3.fromRGB(30, 33, 42)
+	hub.ZIndex = 5
+	local hubRound = Instance.new("UICorner")
+	hubRound.CornerRadius = UDim.new(0.5, 0)
+	hubRound.Parent = hub
+	hub.Parent = panel
+	local speed = HudText.new("Speed", panel, 40, HudText.NUMBERS, 20)
+	speed.Text = "0"
+	speed.Size = UDim2.fromScale(0.6, 0.2)
+	speed.AnchorPoint = Vector2.new(0.5, 0)
+	speed.Position = UDim2.fromScale(0.5, 0.62)
+	local unit = HudText.new("Unit", panel, 13, HudText.BOLD, 9)
+	unit.Text = "MPH"
+	unit.Size = UDim2.fromScale(0.3, 0.08)
+	unit.AnchorPoint = Vector2.new(0.5, 0)
+	unit.Position = UDim2.fromScale(0.5, 0.81)
+	local gear = HudText.new("Gear", panel, 20, HudText.NUMBERS, 12)
+	gear.Size = UDim2.fromScale(0.16, 0.12)
+	gear.AnchorPoint = Vector2.new(0.5, 0)
+	gear.Position = UDim2.fromScale(0.5, 0.29)
+	gear.TextColor3 = Color3.fromRGB(255, 206, 92)
 	local bar = Instance.new("Frame")
 	bar.Name = "DamageBar"
-	bar.Position = UDim2.fromOffset(12, 76)
-	bar.Size = UDim2.fromOffset(216, 8)
-	bar.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+	bar.AnchorPoint = Vector2.new(0.5, 0)
+	bar.Position = UDim2.fromScale(0.5, 0.905)
+	bar.Size = UDim2.fromScale(0.34, 0.026)
+	bar.BackgroundColor3 = Color3.fromRGB(12, 16, 26)
+	bar.BackgroundTransparency = 0.35
 	bar.BorderSizePixel = 0
 	bar.Parent = panel
 	local fill = Instance.new("Frame")
@@ -264,6 +347,18 @@ local function buildHud(spec: Vehicles.VehicleSpec, conns: { RBXScriptConnection
 	fill.BackgroundColor3 = Color3.fromRGB(80, 210, 90)
 	fill.BorderSizePixel = 0
 	fill.Parent = bar
+	local function place()
+		local camera = Workspace.CurrentCamera
+		local rect = HudLayout.speed(
+			if camera then camera.ViewportSize else Vector2.new(1600, 900),
+			UserInputService.PreferredInput == Enum.PreferredInput.Touch
+		)
+		panel.Position = UDim2.fromOffset(rect.x, rect.y)
+		panel.Size = UDim2.fromOffset(rect.w, rect.h)
+	end
+	place()
+	table.insert(conns, hud:GetPropertyChangedSignal("AbsoluteSize"):Connect(place))
+	Caption.say(spec.displayName, 2)
 
 	local touch = buildTouchControls(hud, conns)
 	local function refreshTouch()
@@ -276,14 +371,18 @@ local function buildHud(spec: Vehicles.VehicleSpec, conns: { RBXScriptConnection
 	return hud
 end
 
-local function updateHud(a: Active)
+local function updateHud(a: Active, dt: number)
 	local panel = a.hud:FindFirstChild("Panel") :: Frame
 	local root = a.chassis.root
 	-- True speed over the ground, the same number a timed straight measures.
 	local v = root.AssemblyLinearVelocity
 	local speed = Vector3.new(v.X, 0, v.Z).Magnitude
 	local speedLabel = panel:FindFirstChild("Speed") :: TextLabel
-	speedLabel.Text = tostring(math.round(VehicleMath.toMph(speed)))
+	local mph = VehicleMath.toMph(speed)
+	speedLabel.Text = tostring(math.round(mph))
+	a.dial += (mph / dialTop(a.spec) - a.dial) * (1 - math.exp(-dt * 12))
+	local needle = panel:FindFirstChild("Needle") :: Frame
+	needle.Rotation = HudLayout.needle(a.dial)
 	local state = a.chassis.driveState
 	local gearLabel = panel:FindFirstChild("Gear") :: TextLabel
 	gearLabel.Text = if state.reverse then "R" else tostring(state.gear)
@@ -388,10 +487,10 @@ local function leave()
 	end
 end
 
-local function enter(model: Model)
+local enter: (Model) -> ()
+enter = function(model: Model)
 	leave()
-	local id = model:GetAttribute("VehicleId")
-	local spec = if type(id) == "string" then Vehicles[id] else nil
+	local spec = CarMods.specOf(model) -- tuning included
 	if spec == nil or model.PrimaryPart == nil then
 		return
 	end
@@ -412,6 +511,7 @@ local function enter(model: Model)
 		lastOrbitAt = 0,
 		shake = 0,
 		lastHealth = (model:GetAttribute("Health") :: number?) or spec.health,
+		dial = 0,
 	}
 	active = a
 	onFoot.Enabled = false
@@ -420,6 +520,9 @@ local function enter(model: Model)
 	table.insert(
 		a.connections,
 		RunService.PreSimulation:Connect(function(dt: number)
+			if chassis.root.Anchored then
+				return -- in a garage
+			end
 			local pedals = (actions.throttle:GetState() :: number) - (actions.brake:GetState() :: number)
 			local steer = (actions.steer:GetState() :: Vector2).X
 			Chassis.step(
@@ -439,10 +542,22 @@ local function enter(model: Model)
 			a.lastHealth = health
 		end)
 	)
+	table.insert(
+		a.connections,
+		model:GetAttributeChangedSignal("InShop"):Connect(function()
+			-- Out of the garage: a different engine, maybe.
+			if model:GetAttribute("InShop") == nil and active == a then
+				enter(model)
+			end
+		end)
+	)
 	RunService:BindToRenderStep(CAMERA_RENDER, Enum.RenderPriority.Camera.Value + 1, function(dt: number)
 		if active == a then
+			if model:GetAttribute("InShop") ~= nil then
+				return -- ModShopController has the camera
+			end
 			updateCamera(a, dt)
-			updateHud(a)
+			updateHud(a, dt)
 		end
 	end)
 end

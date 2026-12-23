@@ -8,7 +8,7 @@
 --     from the "NpcAnim" attribute, which setAnim writes. Axis signs come from
 --     docs/plans/r6-rig-calibration.md.
 --   * seat / unseat: weld a posed rig into a car, or stand it up beside it.
---   * knockDown: the same server ragdoll HealthService uses, then destroy the rig.
+--   * knockDown: the ragdoll everybody uses (Util.Ragdoll), then destroy the rig.
 --
 -- Building the first rig calls Players:CreateHumanoidModelFromDescription, which yields.
 -- Every later build is a Clone of that template and does not yield. Callers that cannot
@@ -17,6 +17,12 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
+
+local Shared = game:GetService("ReplicatedStorage").Shared
+local Cabin = require(Shared.Vehicles.Cabin)
+local Vehicles = require(Shared.Config.Vehicles)
+local Outfit = require(Shared.Util.Outfit)
+local Ragdoll = require(Shared.Util.Ragdoll)
 
 export type Look = { skin: Color3, shirt: Color3, pants: Color3 }
 
@@ -180,7 +186,8 @@ local function paint(rig: Model, partName: string, color: Color3)
 	end
 end
 
-function NpcRig.build(look: Look, name: string): Model
+-- role: dresses the rig in full clothes ("street", "office"; see Outfit) instead of the plain colors.
+function NpcRig.build(look: Look, name: string, clothes: string?): Model
 	local base = ensureTemplate()
 	if base == nil then
 		error("[NpcRig] no R6 template")
@@ -221,6 +228,13 @@ function NpcRig.build(look: Look, name: string): Model
 	if rig.PrimaryPart == nil then
 		rig.PrimaryPart = rig:FindFirstChild("HumanoidRootPart") :: BasePart?
 	end
+	-- Clothes for clerks and guards; everyone else keeps the uniform colors above and gets a face and hair.
+	local role = clothes or ({ Clerk = "vendor", Guard = "guard", Officer = "police", ["Correctional Officer"] = "guard" } :: any)[name]
+	if role then
+		Outfit.dress(rig, math.random(1, 1000000), role)
+	else
+		Outfit.head(rig, math.random(1, 1000000))
+	end
 	ensureStock(rig)
 	CollectionService:AddTag(rig, "AnimNpc")
 	rig:SetAttribute("NpcAnim", "")
@@ -253,7 +267,8 @@ end
 -- Sits the rig at seatCFrame inside carModel, welded to the car's PrimaryPart. The rig is
 -- named "NpcDriver" (seat left of the car's centre line) or "NpcPassenger", unless the
 -- caller already gave it one of those names.
-function NpcRig.seat(rig: Model, seatCFrame: CFrame, carModel: Model)
+-- place: one of Cabin.places, for the seats behind the front ones.
+function NpcRig.seat(rig: Model, seatCFrame: CFrame, carModel: Model, place: Cabin.Place?)
 	local hrp = rig:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local carRoot = carModel.PrimaryPart
 	local humanoid = rig:FindFirstChildOfClass("Humanoid")
@@ -284,7 +299,31 @@ function NpcRig.seat(rig: Model, seatCFrame: CFrame, carModel: Model)
 		NpcRig.setAnim(rig, "drive")
 	end
 	humanoid.PlatformStand = true
-	rig:PivotTo(seatCFrame * CFrame.new(0, SIT_HEIGHT, 0))
+	local id = carModel:GetAttribute("VehicleId")
+	local spec = if type(id) == "string" then Vehicles[id] else nil
+	local front = seatCFrame.Position - carRoot.Position
+	if spec and place then
+		rig:PivotTo(carRoot.CFrame * CFrame.new(place.root) * hrp.CFrame:ToObjectSpace(rig:GetPivot()))
+		for name, rel in Cabin.ride(spec, place, 0) do
+			local joint = jointOf(rig, name)
+			if joint then
+				joint.C0 = rel * joint.C1
+			end
+		end
+	elseif spec and (rig.Name == "NpcDriver" or front:Dot(carRoot.CFrame.LookVector) > -1.5) then
+		-- The front seats are where the car model has them; a driver holds the wheel (DriverController moves it from there).
+		rig:PivotTo(carRoot.CFrame * Cabin.root(spec, rig.Name ~= "NpcDriver") * hrp.CFrame:ToObjectSpace(rig:GetPivot()))
+		if rig.Name == "NpcDriver" then
+			for name, rel in Cabin.pose(spec, { angle = 0 }) do
+				local joint = jointOf(rig, name)
+				if joint then
+					joint.C0 = rel * joint.C1
+				end
+			end
+		end
+	else
+		rig:PivotTo(seatCFrame * CFrame.new(0, SIT_HEIGHT, 0))
+	end
 	rig.Parent = carModel
 	local old = hrp:FindFirstChild("NpcSeatWeld")
 	if old then
@@ -316,13 +355,13 @@ function NpcRig.unseat(rig: Model, at: CFrame)
 		rig.Name = original
 	end
 	rig.Parent = Workspace
-	rig:PivotTo(at)
+	rig:PivotTo(at * hrp.CFrame:ToObjectSpace(rig:GetPivot()))
 	freeNetwork(hrp)
 end
 
 -- Knock down ----------------------------------------------------------------------------------
 
--- The server ragdoll: a BallSocketConstraint per Motor6D, the Motor6D off. Gone after 20 s.
+-- Limp (Util.Ragdoll), and gone after 20 s.
 function NpcRig.knockDown(rig: Model)
 	if rig:GetAttribute("NpcDown") == true then
 		return
@@ -339,40 +378,7 @@ function NpcRig.knockDown(rig: Model)
 		restoreFlags(rig)
 		rig.Parent = Workspace
 	end
-	for _, part in rig:GetDescendants() do
-		if part:IsA("BasePart") then
-			part.Anchored = false
-		end
-	end
-	humanoid.RequiresNeck = false
-	humanoid.BreakJointsOnDeath = false
-	for _, motor in rig:GetDescendants() do
-		if motor:IsA("Motor6D") and motor.Part0 and motor.Part1 and motor.Name ~= "RootJoint" then
-			local a0 = Instance.new("Attachment")
-			a0.Name = "RagdollA0"
-			a0.CFrame = motor.C0
-			a0.Parent = motor.Part0
-			local a1 = Instance.new("Attachment")
-			a1.Name = "RagdollA1"
-			a1.CFrame = motor.C1
-			a1.Parent = motor.Part1
-			local socket = Instance.new("BallSocketConstraint")
-			socket.Name = "Ragdoll"
-			socket.Attachment0 = a0
-			socket.Attachment1 = a1
-			socket.LimitsEnabled = true
-			socket.UpperAngle = 70
-			socket.TwistLimitsEnabled = true
-			socket.TwistLowerAngle = -45
-			socket.TwistUpperAngle = 45
-			socket.Parent = motor.Part0
-			motor.Enabled = false
-			motor.Part1.CanCollide = true
-		end
-	end
-	freeNetwork(hrp)
-	humanoid.PlatformStand = true
-	humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+	Ragdoll.limp(rig)
 	hrp.AssemblyLinearVelocity += Vector3.new(0, 6, 0)
 	task.delay(DESTROY_AFTER, function()
 		if rig.Parent then

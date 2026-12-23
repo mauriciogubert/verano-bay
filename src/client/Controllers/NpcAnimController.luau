@@ -19,8 +19,8 @@
 --   Hit:      a change of "HitAt" adds a 0.35 s stagger (lean back, arms flung out) over any layer.
 --   Lean:     a rig on the move tips toward where it is going and pivots at the feet (shared/Anim/Lean.luau),
 --             the same way players do.
---   Budget:  nothing beyond 130 studs from the camera, the 40 nearest at most (every frame: a half-rate rig
---             reads as 30 fps).
+--   Budget:  nothing beyond 130 studs from the camera, the 72 nearest at most; every frame within 85 studs
+--             (a half-rate rig close by reads as 30 fps), every other frame further out.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -29,6 +29,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Lean = require(ReplicatedStorage.Shared.Anim.Lean)
+local Injury = require(ReplicatedStorage.Shared.Anim.Injury)
 local Rig6 = require(ReplicatedStorage.Shared.Anim.Rig6)
 local NpcClips = require(ReplicatedStorage.Shared.Anim.NpcClips)
 local Sampler = require(ReplicatedStorage.Shared.Anim.Sampler)
@@ -46,6 +47,7 @@ type Actor = {
 	tempo: number, -- speed of the time-driven clips
 	dist: number, -- from the camera, this frame
 	released: boolean,
+	owed: number, -- frame time of the skipped frames (half rate far away)
 	-- Base layer.
 	cur: string,
 	curTime: number,
@@ -86,7 +88,8 @@ type Actor = {
 
 local TAG = "AnimNpc"
 local RANGE = 130 -- studs from the camera: beyond it the rig is released
-local MAX_ANIMATED = 40
+local MAX_ANIMATED = 72
+local HALF_RATE = 85 -- studs: beyond it a rig is posed every other frame
 local RETRY_SECONDS = 1 -- between joint searches for a rig that lacks them
 local MAX_DT = 0.1
 local FADE = 0.22
@@ -132,7 +135,7 @@ local HIT_ARM_ROLL = 30
 local HIT_ARM_PITCH = 20
 local HIT_NECK_PITCH = 10
 
-local SEATED_STATES: { [string]: boolean } = { drive = true, sit = true, slump = true }
+local SEATED_STATES: { [string]: boolean } = { drive = true, sit = true, slump = true, sitTalk = true, sitText = true }
 
 -- A number attribute, or 0 when it is missing.
 local function numberAttr(inst: Instance, name: string): number
@@ -143,7 +146,7 @@ end
 -- True for police officers (they carry a weapon without a Tool) or while the rig holds a weapon Tool.
 local function isArmed(rig: Model): boolean
 	local tool = rig:FindFirstChildOfClass("Tool")
-	return CollectionService:HasTag(rig, "PoliceOfficer") or (tool ~= nil and tool:GetAttribute("WeaponId") ~= nil)
+	return CollectionService:HasTag(rig, "PoliceOfficer") or rig:FindFirstChild("HeldGun") ~= nil or (tool ~= nil and tool:GetAttribute("WeaponId") ~= nil)
 end
 
 local NpcAnimController = {}
@@ -198,6 +201,7 @@ local function buildActor(rig: Model, now: number): Actor?
 		tempo = 0.9 + (seed % 21) / 100,
 		dist = 0,
 		released = true,
+		owed = 0,
 		cur = "",
 		curTime = 0,
 		phase = 0,
@@ -311,7 +315,10 @@ local function scaleWalk(pose: Pose, amp: number): Pose
 end
 
 local function chooseClip(actor: Actor, state: string, speed: number, armed: boolean): string
-	if state == "cower" then
+	local ambient = NpcClips.AMBIENT[state]
+	if ambient ~= nil then
+		return ambient
+	elseif state == "cower" then
 		return "Cower"
 	elseif state == "handsUp" then
 		return "HandsUp"
@@ -564,7 +571,9 @@ end
 
 local function animate(actor: Actor, state: string, dt: number, now: number)
 	actor.released = false -- the clips start afresh (cur is "" after a release)
-	local v = actor.root.AssemblyLinearVelocity
+	-- An anchored crowd figure has no velocity of its own: its controller writes the speed.
+	local given: any = actor.rig:GetAttribute("NpcSpeed")
+	local v = if type(given) == "number" then actor.root.CFrame.LookVector * given else actor.root.AssemblyLinearVelocity
 	local speed = math.sqrt(v.X * v.X + v.Z * v.Z)
 
 	-- Base layer.
@@ -662,6 +671,13 @@ local function animate(actor: Actor, state: string, dt: number, now: number)
 		rightArm = { pitch = armPitchR, roll = armRollR, yaw = 0 },
 		leftArm = { pitch = armPitchL, roll = armRollL, yaw = 0 },
 	})
+	local hurt = Injury.read(actor.rig:GetAttribute("Broken"))
+	if hurt ~= nil and not SEATED_STATES[state] then
+		pose = Injury.walk(pose, hurt, actor.phase, speed, now)
+		if hurt.crawl then
+			actor.plantW = 0
+		end
+	end
 	writePose(actor, pose)
 end
 
@@ -671,6 +687,10 @@ local function step(actor: Actor, now: number, dt: number)
 	if state == "slump" then
 		releaseActor(actor) -- the server's slump C0 pose shows as it is
 		return
+	end
+	if state == "drive" then
+		actor.released = true
+		return -- DriverController moves whoever is at the wheel
 	end
 	animate(actor, state, dt, now)
 end
@@ -736,8 +756,14 @@ local function onFrame(frameDt: number)
 		if i > MAX_ANIMATED then
 			releaseActor(actor)
 		else
+			if actor.dist > HALF_RATE and actor.owed == 0 then
+				actor.owed = dt
+				continue
+			end
+			local stepDt = math.min(dt + actor.owed, MAX_DT)
+			actor.owed = 0
 			-- One broken rig must not stop the others, or the next frame's poses.
-			local ok, err = pcall(step, actor, now, dt)
+			local ok, err = pcall(step, actor, now, stepDt)
 			if not ok and not warned then
 				warned = true
 				warn(`[NpcAnimController] {actor.rig.Name}: {err}`)

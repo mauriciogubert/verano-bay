@@ -18,15 +18,7 @@ end
 
 -- Can this player go on duty? `police` = players already on the Police team;
 -- `players` = everyone in the server, the joiner included. Returns (ok, reason).
-function Police.canJoin(
-	rank: number,
-	banUntil: number,
-	now: number,
-	police: number,
-	players: number,
-	heat: number,
-	bag: number
-): (boolean, string?)
+function Police.canJoin(rank: number, banUntil: number, now: number, police: number, players: number, heat: number, bag: number): (boolean, string?)
 	if rank < Police.minRank then
 		return false, `Police needs rank {Police.minRank}`
 	end

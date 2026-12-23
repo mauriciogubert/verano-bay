@@ -5,19 +5,17 @@
 --   Fire: left mouse, R2, or the touch FIRE button. Reload: R, X, or the touch button. Aim: right mouse or L2
 --   (CameraFeelController pushes the camera in and narrows the FOV). With a class "grenade" weapon these do
 --   nothing here: the grenade controller owns the throw.
---   Crosshair: a thin ring of 4 arcs, always at the screen centre, sized from def.cross (reference pixels of a
---   Config.aim.crosshairRefWidth-wide frame, scaled by the viewport width). A shot leaves the muzzle (kept within
---   2 studs of the head, never through a wall) toward the point the screen-centre ray hits, turned by a random
---   offset inside the ring; pellet guns add their pellet cone on top.
+--   Aim is physical. The barrel hangs on a spring that swings after the camera (Weapons.heft: how heavy the class is),
+--   with sway and recoil on top; the arms and the gun follow it (Util/AimState, AnimController). A bullet leaves the
+--   muzzle along the barrel, straying at most as far as the ring is wide: it opens with every shot. The thin closed ring
+--   is not a crosshair: it is drawn where the barrel points right now, wherever on the screen that is.
 --   Scope (class "sniper"): aiming shows a full-screen scope; the mouse wheel steps through def.scope.
 --   Shoulder: Q pressed twice (or DPadRight) swaps the camera shoulder, in the always-on InputContext "Camera".
 --   On foot, armed or not, the camera sits over the shoulder (in camera space, see writeOffset) with the mouse
 --   locked, and the body turns on a spring to face the camera (aiming, firing, a grenade in hand, a sidestep,
---   standing still) or its travel (see Aim.facingYaw). The barrel still springs toward the centre ray's hit point,
---   with sway and recoil, for the arm pose only.
+--   standing still, a gun out) or its travel (see Aim.facingYaw).
 --   Touch: the target gets a 6 degree aim assist. Mouse and gamepad: no assist.
--- Player attributes written here (client only): LocalAimPitch (barrel pitch, radians), LocalAimYaw (barrel yaw
--- minus camera yaw, radians), Aiming and Scoped (booleans), ScopeStep (1-based index into def.scope while scoped),
+-- Player attributes written here (client only): LocalAimPitch (barrel pitch, radians), Aiming and Scoped (booleans), ScopeStep (1-based index into def.scope while scoped),
 -- ShoulderSide (1 right shoulder, -1 left), LocalShotAt (os.clock of the last shot), LocalPumpAt (os.clock
 -- when a shotgun pump starts) and LocalFaceYaw (the yaw the body is turning to, radians, Roblox yaw; nil while the
 -- body is not turned here), read by AnimController and CameraFeelController.
@@ -39,26 +37,26 @@ local Aim = require(ReplicatedStorage.Shared.Logic.Aim)
 local CameraConfig = require(ReplicatedStorage.Shared.Config.Camera)
 local CameraFeel = require(ReplicatedStorage.Shared.Logic.CameraFeel)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
+local Modal = require(ReplicatedStorage.Shared.Util.Modal)
 local Tracer = require(ReplicatedStorage.Shared.Fx.Tracer)
 local Muzzle = require(ReplicatedStorage.Shared.Fx.Muzzle)
 local Blood = require(ReplicatedStorage.Shared.Fx.Blood)
+local AimState = require(ReplicatedStorage.Shared.Util.AimState)
+local Limbs = require(ReplicatedStorage.Shared.Logic.Limbs)
+local AmbientCrowd = require(script.Parent.AmbientCrowdController)
+local Feedback = require(script.Parent.FeedbackController)
 
 local ASSIST_DEGREES = 6
 local AIM_SEND_INTERVAL = 0.1 -- seconds; at most 10 AimPitch messages a second
-local AIM_SEND_DELTA = 0.02 -- radians
+local AIM_SEND_DELTA = 0.03 -- radians
 local SWAY_SPEED = 6
-local AIM_IN_SECONDS = 0.3 -- the ring eases to its aim size over this
-local FIRE_FACE_SECONDS = 0.4 -- the body faces the camera this long after a shot
+local CLOSE = 5 -- studs from the muzzle: anything nearer than this is aimed at as if it were further off
+local REACH_TAU = 0.04 -- seconds: how fast the ring's depth follows what the barrel points at
+local DROP_TAU = 0.09 -- the muzzle going down for a reload and back
 local PUMP_DELAY = 0.15 -- seconds from a shotgun shot to its pump (LocalPumpAt)
-local RING_STROKE = 1.5 -- px
-local RING_TRANSPARENCY = 0.15 -- white at 0.85 opacity
-local RING_PAD = 3 -- px around the ring kept for the stroke
-local RING_GAP_SIN = math.sin(math.rad(9)) -- each of the 4 gaps is 18 degrees wide
+local BLOOM_TAU = 0.045 -- seconds: how fast the drawn ring follows the bloom
 local RING_COLOR = Color3.new(1, 1, 1)
-local RING_TARGET = Color3.fromRGB(170, 30, 30) -- ring colour over a body
--- The ring's four arcs: one clipped copy of the circle per screen quadrant, (x, y) signs; the gaps sit at the top,
--- bottom, left and right.
-local QUADRANTS = { Vector2.new(1, -1), Vector2.new(1, 1), Vector2.new(-1, 1), Vector2.new(-1, -1) }
+local RING_TARGET = Color3.fromRGB(235, 40, 36) -- ring colour over a body
 local HIT_REF = 12 -- hit marker size, reference pixels
 local HIT_SECONDS = 0.15
 local HIT_KILL_WINDOW = 0.3 -- seconds: a shot target going down this close to a confirm turns the marker red
@@ -80,7 +78,6 @@ local SCOPE_TICK = 7 -- px long
 local SCOPE_DOT = 2 -- px
 local SCOPE_RIM_COLOR = Color3.fromRGB(35, 35, 35)
 local SCOPE_DOT_COLOR = Color3.fromRGB(230, 30, 30)
-local AMMO_FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Light)
 -- MovementController's AlignOrientation owns the body in these states.
 local BODY_OWNED: { [string]: boolean } = { Slide = true, Dive = true, Prone = true, Vault = true, WallRun = true }
 -- Leaving these lying states the camera height snaps back (offsetLeaveLowSeconds): the reference takes 0.1 s.
@@ -112,6 +109,8 @@ local prevAutoRotate = true
 local prevMouseIcon = true
 local spring: Aim.Spring? = nil
 local recoil = Aim.newRecoil()
+local bloom = 0 -- degrees shots stray from the barrel; the ring is drawn this wide
+local bloomShown = 0
 local swayAmp = 0
 local bodyYaw: number? = nil -- the eased facing of the body, radians; nil while the body is not ours
 local bodyYawVel = 0 -- rad/s of the body-yaw spring (the rate of the body's lag behind its target)
@@ -125,7 +124,10 @@ local camYTau = Config.aim.offsetEaseSeconds -- fixed when the move state change
 local camAimed = false
 local camSide = 1
 local camMove = "Walk"
-local lastYawAttr = 0
+local lastYawSent = 0
+local reach = 100 -- studs from the muzzle to what the barrel points at, eased
+local drop = 0 -- degrees the muzzle is down for a reload
+local ringAt = Vector2.zero -- where the barrel points, viewport pixels
 local lastScoped = false
 local lastAimSent = 0
 local lastAimSentAt = -math.huge
@@ -139,12 +141,7 @@ local lastViewport = Vector2.zero
 local shoulderSide = 1 -- 1 right shoulder, -1 left
 local lastShoulderTap = -math.huge
 
--- Crosshair, bloom and scope.
-local aimT = 0 -- the ring's aim-in blend, 0 hip to 1 aimed
-local bloomPeak = 0 -- ring bloom right after the last shot, reference pixels
-local moveSpeed = 0 -- horizontal speed last frame, studs/s
-local coneDeg = 0 -- radius of the next shot's random offset, degrees
-local ringDiameter = -1 -- px, as last laid out
+-- Scope.
 local scopeStep = 1
 local scopeAlpha = 0 -- 0 hidden to 1 fully shown
 local blurStart = -math.huge
@@ -159,14 +156,8 @@ local killAt = -math.huge
 
 local gui: ScreenGui -- crosshair, scope and hit marker; ignores insets so it lines up with the camera ray
 local controlsGui: ScreenGui -- ammo and touch buttons; default safe insets
-local ammoFrame: Frame
-local magLabel: TextLabel
-local nameLabel: TextLabel
-local reserveLabel: TextLabel
 local crosshair: Frame
-local ringClips: { Frame } = {}
-local ringFrames: { Frame } = {}
-local ringStrokes: { UIStroke } = {}
+local ringStroke: UIStroke
 local scope: CanvasGroup
 local scopeTop: Frame
 local scopeBottom: Frame
@@ -234,25 +225,16 @@ local function refreshHud()
 			blurStart = os.clock()
 		end
 	end
-	ammoFrame.Visible = show and not scopedNow
 	touchFire.Visible = show and isTouch()
 	touchReload.Visible = show and isTouch() and not isGrenade(d)
 	if tool and d then
+		-- HudController draws these at the top right.
 		local total = (tool:GetAttribute("Total") :: number?) or 0
-		nameLabel.Text = d.name
-		if isGrenade(d) then
-			magLabel.Text = tostring(total)
-			reserveLabel.Visible = false
-		else
-			magLabel.Text = tostring(localMag)
-			reserveLabel.Visible = true
-			if os.clock() < reloadingUntil then
-				reserveLabel.Text = "RELOADING"
-			else
-				reserveLabel.Text = tostring(math.max(0, total - localMag)) -- Total includes the magazine
-			end
-		end
+		player:SetAttribute("HudMag", if isGrenade(d) then total else localMag)
+		player:SetAttribute("HudReserve", if isGrenade(d) then nil else math.max(0, total - localMag)) -- Total includes the magazine
+		player:SetAttribute("HudReloading", os.clock() < reloadingUntil)
 	end
+	player:SetAttribute("HudWeapon", if show and d then d.id else nil)
 end
 
 -- Other characters, officers and pedestrians: aim assist targets.
@@ -331,26 +313,6 @@ local function isFlesh(inst: Instance): boolean
 	return model ~= nil and model:FindFirstChildOfClass("Humanoid") ~= nil
 end
 
--- Lays the 4 arcs out for a ring this many pixels across (skipped when it barely changed).
-local function layoutRing(diameter: number)
-	if math.abs(diameter - ringDiameter) < 0.25 then
-		return
-	end
-	ringDiameter = diameter
-	local half = diameter / 2 + RING_PAD
-	local gap = diameter / 2 * RING_GAP_SIN
-	local side = math.max(0, half - gap)
-	crosshair.Size = UDim2.fromOffset(half * 2, half * 2)
-	for i, q in QUADRANTS do
-		local x0 = if q.X > 0 then half + gap else 0
-		local y0 = if q.Y > 0 then half + gap else 0
-		ringClips[i].Position = UDim2.fromOffset(x0, y0)
-		ringClips[i].Size = UDim2.fromOffset(side, side)
-		ringFrames[i].Position = UDim2.fromOffset(half - x0, half - y0)
-		ringFrames[i].Size = UDim2.fromOffset(diameter, diameter)
-	end
-end
-
 local function layoutScope(viewport: Vector2)
 	local side = math.floor(viewport.Y * SCOPE_CIRCLE)
 	local radius = side / 2
@@ -400,10 +362,7 @@ local function layoutHud(viewport: Vector2)
 	layoutScope(viewport)
 	local hitSize = math.floor(HIT_REF * Aim.refScale(viewport.X) + 0.5)
 	hitMarker.Size = UDim2.fromOffset(hitSize, hitSize)
-	local magSize = math.clamp(math.floor(viewport.Y / 30 + 0.5), 24, 100)
-	magLabel.TextSize = magSize
-	magLabel.Size = UDim2.fromOffset(0, magSize)
-	ringDiameter = -1 -- lay the ring out again
+	ringStroke.Thickness = math.max(1, math.floor(viewport.Y / 1000 + 0.5))
 end
 
 -- The scope's BlurEffect in Lighting: made on first use, sized, or removed with nil.
@@ -427,10 +386,11 @@ local function setBlur(size: number?)
 	blur.Size = size
 end
 
-local function sendAimPitch(pitch: number)
+local function sendAimPitch(pitch: number, lookYaw: number)
 	lastAimSent = pitch
+	lastYawSent = lookYaw
 	lastAimSentAt = os.clock()
-	Net.fireServer("AimPitch", math.clamp(pitch, -1.6, 1.6))
+	Net.fireServer("AimPitch", math.clamp(pitch, -1.6, 1.6), lookYaw)
 end
 
 -- Puts the gun state back: barrel spring, aim attributes, crosshair, scope and its blur.
@@ -442,21 +402,17 @@ local function releaseGun()
 	spring = nil
 	swayAmp = 0
 	recoil = Aim.newRecoil()
-	aimT = 0
-	coneDeg = 0
+	bloom, bloomShown = 0, 0
+	drop = 0
+	AimState.on = false
 	scopeAlpha = 0
 	setBlur(nil)
 	player:SetAttribute("LocalAimPitch", nil)
-	player:SetAttribute("LocalAimYaw", nil)
-	lastYawAttr = 0
 	player:SetAttribute("Scoped", nil)
 	player:SetAttribute("ScopeStep", nil)
 	lastScoped = false
 	player:SetAttribute("Aiming", false)
 	lastPitchAttr = 0
-	if lastAimSent ~= 0 then
-		sendAimPitch(0)
-	end
 	crosshair.Visible = false
 	scope.Visible = false
 end
@@ -504,6 +460,9 @@ end
 local PANEL_GUIS = { "ShopPanel", "Dealer", "Phone" }
 
 local function panelOpen(): boolean
+	if Modal.wantsMouse() then
+		return true
+	end
 	local playerGui = player:FindFirstChildOfClass("PlayerGui")
 	if playerGui == nil then
 		return false
@@ -553,7 +512,6 @@ local function update(dt: number)
 	local armed = tool ~= nil and d ~= nil
 	if armed and not gunActive then
 		gunActive = true
-		lastYawAttr = math.huge -- force the first LocalAimYaw write
 		refreshHud()
 	end
 	local now = os.clock()
@@ -561,7 +519,6 @@ local function update(dt: number)
 	local move = if type(moveAttr) == "string" then moveAttr else "Walk"
 	local velocity = root.AssemblyLinearVelocity
 	local speed = math.sqrt(velocity.X * velocity.X + velocity.Z * velocity.Z)
-	moveSpeed = speed
 	local viewport = camera.ViewportSize
 	if viewport ~= lastViewport then
 		lastViewport = viewport
@@ -578,8 +535,11 @@ local function update(dt: number)
 		camAimed = useAim
 		camXTau = cfg.aimOffsetTau
 	end
-	if shoulderSide ~= camSide then
-		camSide = shoulderSide
+	-- With the right arm broken the gun is in the other hand: so is the view.
+	local rightHurt = string.find(tostring(char:GetAttribute("Broken") or ""), "RightArm", 1, true) ~= nil
+	local side = if armed and rightHurt then -shoulderSide else shoulderSide
+	if side ~= camSide then
+		camSide = side
 		camXTau = cfg.shoulderSwapTau
 	end
 	if move ~= camMove then
@@ -590,10 +550,13 @@ local function update(dt: number)
 		camMove = move
 	end
 	local lowY: number? = (cfg.lowOffsetY :: any)[move]
+	if Limbs.crawls(tostring(char:GetAttribute("Broken") or "")) then
+		lowY = cfg.crawlOffsetY
+	end
 	local slide = move == "Slide" and not useAim
 	local xTarget = if slide then cfg.slideOffset.x else offset.x
 	local zTarget = if slide then cfg.slideOffset.z else offset.z
-	camX = CameraFeel.damp(camX, xTarget * shoulderSide, dt, camXTau)
+	camX = CameraFeel.damp(camX, xTarget * side, dt, camXTau)
 	camY = CameraFeel.damp(camY, lowY or offset.y, dt, camYTau)
 	camZ = CameraFeel.damp(camZ, zTarget, dt, camYTau)
 	if isMouse() and UserInputService:GetFocusedTextBox() == nil and not GuiService.MenuIsOpen and not panelOpen() then
@@ -617,8 +580,7 @@ local function update(dt: number)
 		local look = camera.CFrame.LookVector
 		local camYaw = math.atan2(-look.X, -look.Z)
 		local travelYaw: number? = if speed >= 1 then math.atan2(-velocity.X, -velocity.Z) else nil
-		local busy = aiming or now - lastShot < FIRE_FACE_SECONDS or isGrenade(d)
-		local faceCamera = move == "Sidestep" or (armed and busy)
+		local faceCamera = move == "Sidestep" or armed
 		local targetYaw = Aim.facingYaw(camYaw, travelYaw, faceCamera)
 		local forward = root.CFrame.LookVector
 		local rootYaw = math.atan2(-forward.X, -forward.Z)
@@ -640,20 +602,33 @@ local function update(dt: number)
 		setFaceYaw(nil)
 	end
 
-	if not armed or tool == nil or d == nil then
+	-- Everybody else sees the head and the gun turn with this.
+	local camLook = camera.CFrame.LookVector
+	local lookYaw = math.atan2(-camLook.X, -camLook.Z)
+	local function tell(pitch: number)
+		if
+			now - lastAimSentAt >= AIM_SEND_INTERVAL
+			and (math.abs(pitch - lastAimSent) > AIM_SEND_DELTA or math.abs(Aim.angleDiff(lastYawSent, lookYaw)) > AIM_SEND_DELTA * 2)
+		then
+			sendAimPitch(pitch, lookYaw)
+		end
+	end
+
+	if not armed or tool == nil or d == nil or isGrenade(d) then
 		releaseGun()
+		tell(math.asin(math.clamp(camLook.Y, -1, 1)))
 		return
 	end
 
-	-- Barrel (arm pose only): spring toward the centre ray's hit point, plus sway and recoil.
+	-- The barrel: a spring toward what the camera looks at, plus sway, recoil and the dip of a reload.
 	local params = paramsFor(char)
 	local muzzle = muzzleOf(tool)
 	local origin = if muzzle then muzzle.WorldPosition else root.Position + Vector3.new(0, 1.5, 0)
-	local camLook = camera.CFrame.LookVector
-	local target, centreHit = aimPoint(camera, d, params)
+	local scoped = isScoped()
+	local target = aimPoint(camera, d, params)
 	local toTarget = target - origin
-	if toTarget.Magnitude < 1 or toTarget:Dot(camLook) < 0 then
-		toTarget = camLook -- the hit point is at or behind the muzzle: just point where the camera does
+	if toTarget.Magnitude < CLOSE or toTarget:Dot(camLook) < 0 then
+		toTarget = camera.CFrame.Position + camLook * 40 - origin -- at or behind the muzzle: point where the camera does
 	end
 	local targetYaw, targetPitch = Aim.dirToAngles(toTarget.X, toTarget.Y, toTarget.Z)
 	local barrel = spring
@@ -661,47 +636,57 @@ local function update(dt: number)
 		barrel = Aim.newSpring(targetYaw, targetPitch)
 		spring = barrel
 	end
-	Aim.step(barrel, targetYaw, targetPitch, dt)
+	local oneArm = Limbs.armsLeft(tostring(char:GetAttribute("Broken") or "")) < 2
+	local heft = (Config.heft[d.class] or Config.heft.rifle) * (if aiming then cfg.heftAiming else 1)
+	Aim.step(barrel, targetYaw, targetPitch, dt, heft * (if oneArm then cfg.heftHurt else 1))
+	if scoped then
+		barrel = Aim.newSpring(targetYaw, targetPitch) -- through the glass the eye is on the barrel
+		spring = barrel
+	end
 	local ampTarget = Aim.swayAmplitude(move, speed)
+		* (if scoped then 0 elseif aiming then cfg.swayAiming else cfg.swayHip)
+		* (if oneArm then cfg.swayHurt else 1)
 	swayAmp += (ampTarget - swayAmp) * math.min(1, dt * SWAY_SPEED)
 	local swayYaw, swayPitch = Aim.sway(now, swayAmp)
 	Aim.decay(recoil, dt)
-	local yaw, pitch = Aim.compose(barrel, swayYaw, swayPitch, recoil)
+	bloom = Aim.bloomClose(bloom, dt, now - lastShot)
+	bloomShown = CameraFeel.damp(bloomShown, bloom, dt, BLOOM_TAU)
+	local reloading = now < reloadingUntil
+	drop = CameraFeel.damp(drop, if reloading then cfg.reloadDrop else 0, dt, DROP_TAU)
+	local yaw, pitch = Aim.compose(barrel, swayYaw, swayPitch - drop, recoil)
+	local dx, dy, dz = Aim.anglesToDir(yaw, pitch)
+	local dir = Vector3.new(dx, dy, dz)
+	AimState.on, AimState.dir, AimState.yaw, AimState.pitch = true, dir, yaw, pitch
 
-	-- Replicate the pose inputs.
 	if math.abs(pitch - lastPitchAttr) > 0.005 then
 		lastPitchAttr = pitch
 		player:SetAttribute("LocalAimPitch", math.round(pitch * 100) / 100)
 	end
-	-- Barrel yaw minus camera yaw. Yaw is atan2(-x, -z), so a larger yaw points further left: positive = barrel
-	-- left of the camera (Aim.angleDiff(from, to) is to - from).
-	local aimYaw = Aim.angleDiff(math.atan2(-camLook.X, -camLook.Z), yaw)
-	if math.abs(aimYaw - lastYawAttr) > 0.005 then
-		lastYawAttr = aimYaw
-		player:SetAttribute("LocalAimYaw", math.round(aimYaw * 100) / 100)
-	end
 	player:SetAttribute("Aiming", aiming)
-	if now - lastAimSentAt >= AIM_SEND_INTERVAL and math.abs(pitch - lastAimSent) > AIM_SEND_DELTA then
-		sendAimPitch(pitch)
-	end
+	tell(pitch)
 
-	-- Crosshair ring at the screen centre. Its size is also the next shot's cone (none while scoped).
-	local cross = d.cross
-	local scoped = isScoped()
-	aimT = Aim.aimEase(aimT, aiming, dt, AIM_IN_SECONDS)
-	local bloom = Aim.bloomAt(bloomPeak, now - lastShot, cross.recover)
-	local diameter = Aim.crosshairSize(cross, speed, aimT, bloom, move == "Sidestep") * Aim.refScale(viewport.X)
-	coneDeg = if scoped then 0 else Aim.coneDegrees(diameter, viewport.Y, camera.FieldOfView)
-	local showRing = hudShown and not scoped and scopeAlpha <= 0 and not isGrenade(d)
-	showRing = showRing and Aim.crosshairShown(cross, speed, bloom)
+	-- The ring: where the barrel points, projected. Its depth is eased, so that it does not jump at an edge.
+	local result = Workspace:Raycast(origin, dir * d.range, params)
+	local away = if result then (result.Position - origin).Magnitude else d.range
+	local flesh = result ~= nil and isFlesh(result.Instance)
+	local citizen = AmbientCrowd:InWay(origin, dir, away)
+	if citizen then
+		away, flesh = citizen, true
+	end
+	reach = CameraFeel.damp(reach, away, dt, REACH_TAU)
+	local screen, onScreen = camera:WorldToViewportPoint(origin + dir * math.max(reach, 2))
+	ringAt = if scoped or not onScreen then viewport / 2 else Vector2.new(screen.X, screen.Y)
+	local showRing = hudShown and not scoped and scopeAlpha <= 0 and not reloading and onScreen and not Modal.any()
 	if showRing then
-		layoutRing(diameter)
-		local color = if centreHit and isFlesh(centreHit) then RING_TARGET else RING_COLOR
-		for _, stroke in ringStrokes do
-			stroke.Color = color
-		end
+		crosshair.Position = UDim2.fromOffset(ringAt.X, ringAt.Y)
+		-- As wide as the bloom covers on this screen, at this zoom.
+		local perDegree = viewport.Y / 2 * math.tan(math.rad(1)) / math.tan(math.rad(camera.FieldOfView) / 2)
+		local across = cfg.ring * Aim.refScale(viewport.X) + 2 * bloomShown * perDegree
+		crosshair.Size = UDim2.fromOffset(across, across)
+		ringStroke.Color = if flesh then RING_TARGET else RING_COLOR
 	end
 	crosshair.Visible = showRing
+	hitMarker.Position = UDim2.fromOffset(ringAt.X, ringAt.Y)
 
 	-- Scope: fades in and out; a blur pulse on scope-in and on each zoom step (blurStart).
 	if scoped then
@@ -742,7 +727,7 @@ end
 
 local function reload()
 	local tool, d = equipped, def
-	if tool == nil or d == nil or isGrenade(d) or os.clock() < reloadingUntil then
+	if tool == nil or d == nil or isGrenade(d) or os.clock() < reloadingUntil or Modal.any() then
 		return
 	end
 	local total = (tool:GetAttribute("Total") :: number?) or 0
@@ -750,7 +735,8 @@ local function reload()
 		return
 	end
 	reloadPending = true
-	reloadingUntil = os.clock() + d.reloadSeconds
+	local faster = player:GetAttribute("ReloadMul") -- worn gloves
+	reloadingUntil = os.clock() + d.reloadSeconds * (if type(faster) == "number" then faster else 1)
 	Net.fireServer("Reload", d.id)
 	refreshHud()
 end
@@ -774,7 +760,7 @@ end
 
 local function shoot()
 	local tool, d, char = equipped, def, character()
-	if tool == nil or d == nil or char == nil or isGrenade(d) then
+	if tool == nil or d == nil or char == nil or isGrenade(d) or Modal.any() then
 		return
 	end
 	local humanoid = char:FindFirstChildOfClass("Humanoid")
@@ -784,6 +770,9 @@ local function shoot()
 		return
 	end
 	if player:GetAttribute("Downed") == true or player:GetAttribute("Jailed") == true then
+		return
+	end
+	if Limbs.armsLeft(tostring(char:GetAttribute("Broken") or "")) == 0 then
 		return
 	end
 	-- The server ignores shots in passive mode, so do not draw one or spend a round.
@@ -798,11 +787,6 @@ local function shoot()
 		reload()
 		return
 	end
-	-- This shot leaves inside the ring as it is now, then blooms it for the next one.
-	local cross = d.cross
-	local bloomNow = Aim.bloomAt(bloomPeak, now - lastShot, cross.recover)
-	bloomPeak = Aim.bloomKick(cross, bloomNow, Aim.crosshairBase(cross, moveSpeed, aimT))
-	local spreadDeg = coneDeg
 	lastShot = now
 	localMag -= 1
 
@@ -816,22 +800,17 @@ local function shoot()
 			from = head.Position
 		end
 	end
-	-- The server accepts origins within Config.originTolerance of the head: keep the sent origin
-	-- close to the head (the head-to-netFrom line lies on the wall-checked head-to-muzzle line).
-	local netFrom = from
-	local off = from - head.Position
-	if off.Magnitude > 2 then
-		netFrom = head.Position + off.Unit * 2
+	-- Out of the barrel, wherever that points. Only a body blocking the muzzle itself sends it from the head instead.
+	local dir = AimState.dir
+	if from == head.Position then
+		dir = camera.CFrame.LookVector
 	end
-	-- From the sent origin toward the point the screen-centre ray hits, turned by a random offset inside the ring.
-	local camLook = camera.CFrame.LookVector
-	local target = aimPoint(camera, d, params)
-	local toTarget = target - netFrom
-	local base = if toTarget.Magnitude >= 1 and toTarget:Dot(camLook) > 0 then toTarget.Unit else camLook
-	local offYaw, offPitch = Aim.randomInDisc(spreadDeg, rand)
-	local dx, dy, dz = Aim.offsetDir(base.X, base.Y, base.Z, offYaw, offPitch)
-	local dir = Vector3.new(dx, dy, dz).Unit
-	Net.fireServer("FireWeapon", d.id, netFrom, dir)
+	if bloom > 0.01 and not isScoped() then
+		dir = (CFrame.lookAlong(Vector3.zero, dir)
+			* CFrame.Angles(0, 0, rand() * math.pi * 2)
+			* CFrame.Angles(math.rad(bloom * math.sqrt(rand())), 0, 0)).LookVector
+	end
+	Net.fireServer("FireWeapon", d.id, from, dir)
 	player:SetAttribute("LocalShotAt", now)
 	if d.class == "shotgun" then
 		task.delay(PUMP_DELAY, function()
@@ -842,21 +821,30 @@ local function shoot()
 	Muzzle.flash(muzzle, from, d.class)
 	local dirs = if d.pellets > 1 then Logic.spread(dir, d.pellets, d.spreadDeg, rng) else { dir }
 	for _, pellet in dirs do
-		local result = Workspace:Raycast(netFrom, pellet * d.range, params)
-		Tracer.draw(from, if result then result.Position else netFrom + pellet * d.range)
-		if result and isFlesh(result.Instance) then
+		local result = Workspace:Raycast(from, pellet * d.range, params)
+		local reach = if result then (result.Position - from).Magnitude else d.range
+		local citizen, killed, head = nil :: Vector3?, false, false
+		if not d.stun then
+			citizen, killed, head = AmbientCrowd:Shot(from, pellet, reach, d.damage, d.class)
+		end
+		Tracer.draw(from, citizen or if result then result.Position else from + pellet * d.range)
+		if citizen then
+			Blood.burst(citizen, -pellet)
+			Feedback:Hit(citizen, if head then d.damage * 2 else d.damage, head, killed)
+		elseif result and isFlesh(result.Instance) then
 			noteTarget(result.Instance, now)
 			if d.stun ~= true then
 				Blood.burst(result.Position, result.Normal)
 			end
 		end
 	end
-	Aim.kick(recoil, d.recoilDeg, rand)
+	Aim.kick(recoil, d.recoilDeg * (if aiming then Config.aim.recoilAiming else Config.aim.recoilHip), rand)
+	bloom = Aim.bloomKick(bloom, d.recoilDeg, aiming)
 	refreshHud()
 end
 
 local function setAiming(on: boolean)
-	aiming = on and equipped ~= nil and not isGrenade(def)
+	aiming = on and equipped ~= nil and not isGrenade(def) and not Modal.any()
 	player:SetAttribute("Aiming", aiming)
 	refreshHud()
 end
@@ -915,7 +903,6 @@ local function equip(tool: Tool?)
 	firing = false
 	equipped = nil
 	def = nil
-	bloomPeak = 0
 	scopeStep = 1
 	if tool then
 		local id = tool:GetAttribute("WeaponId")
@@ -1104,47 +1091,25 @@ local function buildScope()
 	dotCorner.Parent = scopeDot
 end
 
--- The ring: 4 clip frames (one per quadrant, set apart by the gaps), each showing its quarter of a full circle.
+-- One thin closed circle, sized every frame by the bloom.
 local function buildCrosshair()
 	crosshair = Instance.new("Frame")
-	crosshair.Name = "Crosshair"
+	crosshair.Name = "Ring"
 	crosshair.AnchorPoint = Vector2.new(0.5, 0.5)
-	crosshair.Position = UDim2.fromScale(0.5, 0.5)
 	crosshair.BackgroundTransparency = 1
 	crosshair.BorderSizePixel = 0
 	crosshair.ZIndex = 2
 	crosshair.Visible = false
-	for _ in QUADRANTS do
-		local clip = Instance.new("Frame")
-		clip.Name = "Arc"
-		clip.BackgroundTransparency = 1
-		clip.BorderSizePixel = 0
-		clip.ClipsDescendants = true
-		clip.ZIndex = 2
-		local ring = Instance.new("Frame")
-		ring.Name = "Ring"
-		ring.AnchorPoint = Vector2.new(0.5, 0.5)
-		ring.BackgroundTransparency = 1
-		ring.BorderSizePixel = 0
-		ring.ZIndex = 2
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0.5, 0)
-		corner.Parent = ring
-		local stroke = Instance.new("UIStroke")
-		stroke.Thickness = RING_STROKE
-		stroke.Color = RING_COLOR
-		stroke.Transparency = RING_TRANSPARENCY
-		stroke.Parent = ring
-		ring.Parent = clip
-		clip.Parent = crosshair
-		table.insert(ringClips, clip)
-		table.insert(ringFrames, ring)
-		table.insert(ringStrokes, stroke)
-	end
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = crosshair
+	ringStroke = Instance.new("UIStroke")
+	ringStroke.Color = RING_COLOR
+	ringStroke.Parent = crosshair
 	crosshair.Parent = gui
 end
 
--- A small X at the screen centre, two crossed bars; sized by layoutHud.
+-- A small X at the ring, two crossed bars; sized by layoutHud.
 local function buildHitMarker()
 	hitMarker = Instance.new("Frame")
 	hitMarker.Name = "HitMarker"
@@ -1170,62 +1135,6 @@ local function buildHitMarker()
 	hitMarker.Parent = gui
 end
 
--- Bottom right: the magazine as a big thin number, with the weapon name and the reserve in small text to its right.
-local function buildAmmo()
-	ammoFrame = Instance.new("Frame")
-	ammoFrame.Name = "Ammo"
-	ammoFrame.AnchorPoint = Vector2.new(1, 1)
-	ammoFrame.Position = UDim2.new(1, -24, 1, -90)
-	ammoFrame.Size = UDim2.fromOffset(0, 0)
-	ammoFrame.AutomaticSize = Enum.AutomaticSize.XY
-	ammoFrame.BackgroundTransparency = 1
-	ammoFrame.Visible = false
-	local row = Instance.new("UIListLayout")
-	row.FillDirection = Enum.FillDirection.Horizontal
-	row.HorizontalAlignment = Enum.HorizontalAlignment.Right
-	row.VerticalAlignment = Enum.VerticalAlignment.Bottom
-	row.SortOrder = Enum.SortOrder.LayoutOrder
-	row.Padding = UDim.new(0, 8)
-	row.Parent = ammoFrame
-	ammoFrame.Parent = controlsGui
-
-	magLabel = label("Mag", ammoFrame)
-	magLabel.FontFace = AMMO_FONT
-	magLabel.TextStrokeTransparency = 0.7
-	magLabel.TextSize = 36
-	magLabel.Size = UDim2.fromOffset(0, 36)
-	magLabel.AutomaticSize = Enum.AutomaticSize.X
-	magLabel.LayoutOrder = 1
-
-	local info = Instance.new("Frame")
-	info.Name = "Info"
-	info.BackgroundTransparency = 1
-	info.Size = UDim2.fromOffset(0, 0)
-	info.AutomaticSize = Enum.AutomaticSize.XY
-	info.LayoutOrder = 2
-	local column = Instance.new("UIListLayout")
-	column.FillDirection = Enum.FillDirection.Vertical
-	column.HorizontalAlignment = Enum.HorizontalAlignment.Left
-	column.SortOrder = Enum.SortOrder.LayoutOrder
-	column.Parent = info
-	info.Parent = ammoFrame
-
-	nameLabel = label("Name", info)
-	nameLabel.TextSize = 14
-	nameLabel.Size = UDim2.fromOffset(0, 16)
-	nameLabel.AutomaticSize = Enum.AutomaticSize.X
-	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-	nameLabel.LayoutOrder = 1
-	reserveLabel = label("Reserve", info)
-	reserveLabel.Font = Enum.Font.Gotham
-	reserveLabel.TextSize = 14
-	reserveLabel.TextTransparency = 0.2
-	reserveLabel.Size = UDim2.fromOffset(0, 16)
-	reserveLabel.AutomaticSize = Enum.AutomaticSize.X
-	reserveLabel.TextXAlignment = Enum.TextXAlignment.Left
-	reserveLabel.LayoutOrder = 2
-end
-
 local function buildGui()
 	gui = Instance.new("ScreenGui")
 	gui.Name = "WeaponHud"
@@ -1236,7 +1145,6 @@ local function buildGui()
 	controlsGui.Name = "WeaponControls"
 	controlsGui.ResetOnSpawn = false
 
-	buildAmmo()
 	buildScope()
 	buildCrosshair()
 	buildHitMarker()
@@ -1291,7 +1199,20 @@ function WeaponController:Start()
 	shoulderSide = if type(savedSide) == "number" and savedSide < 0 then -1 else 1
 	player:SetAttribute("ShoulderSide", shoulderSide)
 
+	-- A panel (wheel, inventory, quick-time event) takes the hands off the gun.
+	Modal.changed:Connect(function()
+		if Modal.any() then
+			firing = false
+			if aiming then
+				setAiming(false)
+			end
+		end
+		controlsGui.Enabled = not Modal.any()
+	end)
 	fire.Pressed:Connect(function()
+		if Modal.any() then
+			return
+		end
 		firing = true
 		shoot()
 	end)

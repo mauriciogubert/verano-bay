@@ -2,12 +2,12 @@
 -- PedestrianService (GAME_PROMPT 7.3): people on the sidewalks. A pool of humanoid
 -- NPCs walks the walk graph, waits at crosswalks for the walk signal, and reacts:
 -- gunfire within 80 studs makes them flee or cower; a fast car heading at them makes
--- them dive aside; a car that hits them knocks them down for 12 s. They also witness
--- crimes (ReportCrime): a witness who still sees the criminal 4 s later reports it to
--- HeatService.
+-- them dive aside. A slow car floors them for a while; a fast one, bullets and blasts kill
+-- them, and the body goes flying (Util.Ragdoll). They are WitnessService's first source of
+-- callers: state "hide" runs for cover (Util.Cover), "call" is standing there with the phone at the ear.
 --
--- ASSUMPTION: looks are body colors only, from Players:CreateHumanoidModelFromDescription
--- with default body parts; no catalog clothing ids. Rigs are R6, like the players.
+-- Looks come from Shared.Util.Outfit (clothes, faces, hair). Rigs are R6, like the players. The people who sit, talk,
+-- queue and dance are not here: every client draws those itself (AmbientCrowdController).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -17,12 +17,17 @@ local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
+local HeatConfig = require(Shared.Config.Heat)
 local Traffic = require(Shared.Config.Traffic)
 local TrafficLogic = require(Shared.Logic.TrafficLogic)
 local RoadGraph = require(Shared.Traffic.RoadGraph)
-local HeatConfig = require(Shared.Config.Heat)
+local Outfit = require(Shared.Util.Outfit)
+local Impact = require(Shared.Logic.Impact)
+local Cover = require(Shared.Util.Cover)
+local Body = require(ReplicatedStorage.Shared.Util.Body)
+local Ragdoll = require(Shared.Util.Ragdoll)
 local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
-local HeatService = require(script.Parent.HeatService)
+local WitnessService = require(script.Parent.WitnessService)
 local VehicleService = require(script.Parent.VehicleService)
 
 local WALK_SPEED = 7
@@ -32,31 +37,13 @@ local DESPAWN_RADIUS = 320
 local FLEE_SECONDS = 10
 local COWER_SECONDS = 8
 local KNOCKDOWN_SECONDS = 12
-local WITNESS_RADIUS = 60
-local SKIN = {
-	Color3.fromRGB(255, 220, 185),
-	Color3.fromRGB(234, 192, 150),
-	Color3.fromRGB(198, 140, 95),
-	Color3.fromRGB(141, 96, 63),
-	Color3.fromRGB(92, 60, 40),
-}
-local CLOTHES = {
-	Color3.fromRGB(40, 60, 110),
-	Color3.fromRGB(150, 40, 40),
-	Color3.fromRGB(35, 35, 40),
-	Color3.fromRGB(220, 220, 220),
-	Color3.fromRGB(60, 110, 70),
-	Color3.fromRGB(200, 150, 50),
-	Color3.fromRGB(120, 80, 140),
-	Color3.fromRGB(90, 140, 170),
-	Color3.fromRGB(160, 110, 80),
-}
+local BODY_SECONDS = 25 -- a body stays this long
 
 type Ped = {
 	model: Model,
 	humanoid: Humanoid,
 	root: BasePart,
-	state: string, -- "walk" | "wait" | "cross" | "flee" | "cower" | "down"
+	state: string, -- "walk" | "wait" | "cross" | "flee" | "cower" | "down" | "trip" | "hide" | "call"
 	node: number, -- the node it is walking to
 	prev: number,
 	until_: number,
@@ -65,6 +52,9 @@ type Ped = {
 	orderedTo: Vector3,
 	persistent: boolean, -- a fled driver: never counted against the cap
 	resume: string?, -- the state a cower interrupted
+	path: { Vector3 }?, -- "hide", "trip": the points still to walk (a driver between a car and a door)
+	done: ((arrived: boolean) -> ())?,
+	guest: boolean?, -- not from the pool: destroyed when it leaves
 }
 
 local PedestrianService = {}
@@ -76,6 +66,8 @@ local peds: { [Model]: Ped } = {}
 local folder: Folder
 local poolFolder: Folder
 local rng = Random.new()
+local coverParams = RaycastParams.new()
+coverParams.RespectCanCollide = true
 local TrafficServiceModule: any = nil
 
 local function traffic(): any
@@ -97,15 +89,6 @@ end
 
 local function buildPed(index: number): Model?
 	local desc = Instance.new("HumanoidDescription")
-	local skin = SKIN[rng:NextInteger(1, #SKIN)]
-	local shirt = CLOTHES[rng:NextInteger(1, #CLOTHES)]
-	local pants = CLOTHES[rng:NextInteger(1, #CLOTHES)]
-	desc.HeadColor = skin
-	desc.LeftArmColor = skin
-	desc.RightArmColor = skin
-	desc.TorsoColor = shirt
-	desc.LeftLegColor = pants
-	desc.RightLegColor = pants
 	local ok, model = pcall(function()
 		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R6) -- the game is R6
 	end)
@@ -129,6 +112,7 @@ local function buildPed(index: number): Model?
 			inst:Destroy() -- the stock Animate script never runs on an NPC
 		end
 	end
+	Outfit.dress(model, rng:NextInteger(1, 1e6), if rng:NextNumber() < 0.16 then "office" else "street")
 	CollectionService:AddTag(model, "AnimNpc")
 	model:SetAttribute("NpcAnim", "")
 	model:SetAttribute("NpcSeed", math.random(0, 9999))
@@ -225,7 +209,8 @@ local function activate(model: Model, at: Vector3, node: number, prev: number, p
 	model:PivotTo(CFrame.lookAt(at, Vector3.new(nodePos(node).X, at.Y, nodePos(node).Z) + Vector3.new(0.01, 0, 0)))
 	humanoid.PlatformStand = false
 	humanoid.WalkSpeed = WALK_SPEED
-	humanoid.Health = humanoid.MaxHealth
+	humanoid.Health = 100
+	Body.setup(model, "civilian")
 	model.Parent = folder
 	pcall(function()
 		root:SetNetworkOwner(nil)
@@ -251,6 +236,12 @@ end
 
 local function release(p: Ped)
 	peds[p.model] = nil
+	p.model:SetAttribute("KeyFor", nil)
+	CollectionService:RemoveTag(p.model, "KeyOwner")
+	if p.guest then
+		p.model:Destroy()
+		return
+	end
 	setAnim(p.model, "")
 	p.humanoid:MoveTo(p.root.Position)
 	p.model.Parent = poolFolder
@@ -285,7 +276,7 @@ local function spawnAround()
 		if near >= Traffic.pedestriansPerPlayer then
 			continue
 		end
-		for _ = 1, 30 do
+		for _ = 1, 60 do
 			local id = g.ids[rng:NextInteger(1, #g.ids)]
 			local pos = g.nodes[id].pos
 			local d = (pos - v.position).Magnitude
@@ -308,7 +299,7 @@ local function spawnAround()
 		local pos = p.root.Position
 		local unseenFar = PlayerPositions.nearestDistance(pos, viewers) > DESPAWN_RADIUS
 			and not PlayerPositions.canAnyoneSee(pos, Traffic.sightDistance, viewers)
-		if unseenFar or pos.Y < -50 then
+		if (unseenFar and p.model:GetAttribute("KeyFor") == nil) or pos.Y < -50 then
 			release(p)
 		end
 	end
@@ -316,10 +307,32 @@ end
 
 -- Reactions ----------------------------------------------------------------------------------
 
+-- Something came between a driver and their car or door: whoever sent them is told, and they live on as a passer-by.
+local function interrupt(p: Ped)
+	local done = p.done
+	p.done, p.path = nil, nil
+	if done then
+		task.spawn(done, false)
+	end
+end
+
+local function nearestNode(pos: Vector3): number
+	local g = graph :: RoadGraph.Graph
+	local best, bestD = g.ids[1], math.huge
+	for _, id in g.ids do
+		local d = (g.nodes[id].pos - pos).Magnitude
+		if d < bestD then
+			best, bestD = id, d
+		end
+	end
+	return best
+end
+
 local function flee(p: Ped, threat: Vector3, now: number)
 	if p.state == "down" then
 		return
 	end
+	interrupt(p)
 	p.state = "flee"
 	setAnim(p.model, "flee")
 	p.threat = threat
@@ -354,6 +367,7 @@ local function cower(p: Ped, now: number)
 	if p.state ~= "cower" then
 		p.resume = p.state
 	end
+	interrupt(p)
 	p.state = "cower"
 	setAnim(p.model, "cower")
 	p.until_ = now + COWER_SECONDS
@@ -362,18 +376,38 @@ local function cower(p: Ped, now: number)
 	p.humanoid.Jump = false
 end
 
-local function knockDown(p: Ped, carVelocity: Vector3, now: number)
+local function knockDown(p: Ped, velocity: Vector3, spin: number, now: number)
+	interrupt(p)
 	p.state = "down"
 	setAnim(p.model, "")
 	p.until_ = now + KNOCKDOWN_SECONDS
-	p.humanoid.PlatformStand = true
-	p.root.AssemblyLinearVelocity = carVelocity * 0.8 + Vector3.new(0, 25, 0)
-	p.root.AssemblyAngularVelocity = Vector3.new(rng:NextNumber(-6, 6), 0, rng:NextNumber(-6, 6))
-	print(`[Peds] {p.model.Name} knocked down at {math.round(carVelocity.Magnitude)} studs/s`)
+	Ragdoll.fling(p.model, velocity, spin)
+end
+
+-- Dead for good: the body is out of the crowd, limp, and gone after BODY_SECONDS. The pool gets a new person.
+local function die(p: Ped)
+	interrupt(p)
+	peds[p.model] = nil
+	p.state = "dead"
+	setAnim(p.model, "")
+	CollectionService:RemoveTag(p.model, "AnimNpc")
+	Ragdoll.limp(p.model)
+	p.humanoid.Health = 0
+	local model, guest = p.model, p.guest
+	task.delay(BODY_SECONDS, function()
+		model:Destroy()
+		if not guest then
+			local fresh = buildPed(rng:NextInteger(100, 9999))
+			if fresh then
+				fresh.Parent = poolFolder
+				table.insert(pool, fresh)
+			end
+		end
+	end)
 end
 
 local function getUp(p: Ped, now: number)
-	p.humanoid.PlatformStand = false
+	Ragdoll.restore(p.model)
 	local pos = p.root.Position
 	p.model:PivotTo(CFrame.new(pos.X, math.max(pos.Y, 3.6), pos.Z))
 	p.humanoid.WalkSpeed = WALK_SPEED
@@ -416,13 +450,25 @@ local function checkCars(p: Ped, cars: { CarInfo }, now: number)
 			and math.abs(localPos.Y) < car.size.Y
 			and car.vel:Dot(rel) > 0
 		then
-			knockDown(p, car.vel, now)
+			local launch = Impact.carLaunch(speed)
+			local velocity = car.vel.Unit * launch.along + Vector3.new(0, launch.up, 0)
+			if speed >= Impact.CAR_DEADLY then
+				die(p)
+				Ragdoll.fling(p.model, velocity, launch.spin)
+			else
+				if Body.take(p.model, Impact.car(speed) * 0.6, { source = "car" }) then
+					die(p)
+					Ragdoll.fling(p.model, velocity, launch.spin)
+				else
+					knockDown(p, velocity, launch.spin, now)
+				end
+			end
 			if car.driver then
-				PedestrianService:ReportCrime(car.driver, "HitPedestrian", pos)
+				WitnessService:Report(car.driver, if speed >= Impact.CAR_DEADLY then "KnockdownCivilian" else "HitPedestrian", pos)
 			end
 			return
 		end
-		if dist < 30 and rel.Unit:Dot(car.vel.Unit) > 0.85 and p.state ~= "flee" then
+		if p.state ~= "call" and p.state ~= "hide" and dist < 30 and rel.Unit:Dot(car.vel.Unit) > 0.85 and p.state ~= "flee" then
 			-- Dive to whichever side is away from the car's path.
 			local side = Vector3.new(-car.vel.Z, 0, car.vel.X).Unit
 			if rel:Dot(side) < 0 then
@@ -458,6 +504,7 @@ local function tick(now: number)
 	for _, p in peds do
 		if p.model.Parent ~= folder then
 			peds[p.model] = nil
+			interrupt(p)
 			continue
 		end
 		if p.humanoid.Health <= 0 then
@@ -469,6 +516,10 @@ local function tick(now: number)
 			if now > p.until_ then
 				getUp(p, now)
 			end
+		elseif state == "stand" then
+			continue -- waiting for a bus (BusService)
+		elseif state == "call" then
+			continue -- WitnessService ends it
 		elseif state == "cower" then
 			if now > p.until_ then
 				p.humanoid.WalkSpeed = WALK_SPEED
@@ -481,6 +532,34 @@ local function tick(now: number)
 					moveTo(p, nodePos(p.node), now)
 				end
 				p.resume = nil
+			end
+		elseif state == "trip" or state == "hide" then
+			local path = p.path
+			local target = path and path[1]
+			if path == nil or target == nil then
+				p.state = "walk"
+				continue
+			end
+			local rel = target - p.root.Position
+			local late = now > p.until_
+			if late or Vector3.new(rel.X, 0, rel.Z).Magnitude < (if #path == 1 then 1.6 else 2.2) then
+				if late then
+					table.clear(path)
+				else
+					table.remove(path, 1)
+				end
+				if #path > 0 then
+					moveTo(p, path[1], now)
+				else
+					local done = p.done
+					p.done, p.path, p.state = nil, nil, "walk"
+					p.lastOrder = 0
+					if done then
+						task.spawn(done, not late)
+					end
+				end
+			elseif now - p.lastOrder > 2 then
+				moveTo(p, target, now)
 			end
 		elseif state == "wait" then
 			if walkAllowed(p.prev, p.node) then
@@ -517,7 +596,7 @@ function PedestrianService:Gunshot(pos: Vector3)
 	local now = os.clock()
 	local fled, cowered = 0, 0
 	for _, p in peds do
-		if (p.root.Position - pos).Magnitude <= Traffic.panicRadius then
+		if p.state ~= "call" and p.state ~= "hide" and (p.root.Position - pos).Magnitude <= Traffic.panicRadius then
 			if rng:NextNumber() < 0.7 then
 				flee(p, pos, now)
 				fled += 1
@@ -527,21 +606,36 @@ function PedestrianService:Gunshot(pos: Vector3)
 			end
 		end
 	end
+	-- The clients' own crowd reacts to this.
+	Workspace:SetAttribute("PanicAt", pos + Vector3.new(0, rng:NextNumber(0, 0.01), 0))
 	print(`[Peds] gunshot: {fled} fled, {cowered} cowered`)
 end
 
--- Shot by a player: the pedestrian is knocked down (they never die) and anyone who
--- sees it can report it. Returns false when the model is not one of our pedestrians.
-function PedestrianService:Shoot(model: Model, shooter: Player, dir: Vector3): boolean
+-- Shot or blown up by a player. WeaponService throws the body. Returns false when the model is not one of ours.
+function PedestrianService:Shoot(model: Model, shooter: Player, damage: number, hit: Body.Hit?): boolean
 	local p = peds[model]
 	if p == nil then
 		return false
 	end
-	if p.state ~= "down" then
-		local now = os.clock()
-		knockDown(p, dir.Unit * 20, now)
-		PedestrianService:ReportCrime(shooter, "KnockdownCivilian", p.root.Position)
+	local at = p.root.Position
+	if not Body.take(model, damage, hit) then
+		if p.state ~= "down" then
+			flee(p, PlayerPositions.of(shooter) or at, os.clock())
+		end
+	else
+		die(p)
 	end
+	WitnessService:Report(shooter, "KnockdownCivilian", at)
+	return true
+end
+
+-- The stun gun: twitching on the ground for a while.
+function PedestrianService:Stun(model: Model): boolean
+	local p = peds[model]
+	if p == nil or p.state == "down" then
+		return p ~= nil
+	end
+	knockDown(p, Vector3.new(0, 14, 0), 6, os.clock())
 	return true
 end
 
@@ -570,65 +664,162 @@ function PedestrianService:SpawnFleeing(pos: Vector3, threat: Vector3)
 	flee(p, threat, os.clock())
 end
 
-local function trafficWitnessSees(at: Vector3): number
-	local n = 0
-	local svc = traffic()
-	if svc then
-		for _, w in svc:GetWitnesses(at, WITNESS_RADIUS) do
-			if PlayerPositions.hasSight(w.position, at) then
-				n += 1
-			end
-		end
+-- Sends a rig that is already standing somewhere along a path of floor points; done(true) when it gets there. It counts
+-- as a pedestrian on the way (it runs from gunfire, sees crimes, can be hit) and after it, unless Leave takes it away.
+function PedestrianService:Walk(model: Model, path: { Vector3 }, seconds: number, done: (arrived: boolean) -> ()): boolean
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if graph == nil or humanoid == nil or root == nil or #path == 0 then
+		return false
 	end
-	return n
+	humanoid.PlatformStand = false
+	humanoid.WalkSpeed = WALK_SPEED + 1
+	model.Parent = folder
+	pcall(function()
+		root:SetNetworkOwner(nil)
+	end)
+	local node = nearestNode(path[#path])
+	local now = os.clock()
+	local p: Ped = {
+		model = model, humanoid = humanoid, root = root, state = "trip", node = node, prev = node, until_ = now + seconds,
+		threat = nil, lastOrder = now, orderedTo = path[1], persistent = true, path = table.clone(path), done = done, guest = true,
+	}
+	setAnim(model, "")
+	peds[model] = p
+	moveTo(p, path[1], now)
+	return true
 end
 
--- Who saw a crime at pos: pedestrians and traffic drivers within 60 studs with a line
--- of sight. If one of them still sees the criminal Heat.witnessDelay (4 s) later, the
--- crime goes to HeatService; breaking line of sight first means it never does.
--- Returns the number of witnesses at the time of the crime.
-function PedestrianService:ReportCrime(player: Player, kind: string, pos: Vector3): number
-	local seen: { Ped } = {}
+-- A rig that waits where it stands, until somebody sends it off (Walk) or frightens it.
+function PedestrianService:Stand(model: Model): boolean
+	local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root == nil or not PedestrianService:Walk(model, { root.Position }, 1e9, function() end) then
+		return false
+	end
+	local p = peds[model]
+	p.state, p.path, p.done = "stand", nil, nil
+	return true
+end
+
+function PedestrianService:IsStanding(model: Model): boolean
+	local p = peds[model]
+	return p ~= nil and p.state == "stand"
+end
+
+-- Somebody strolling past within `radius` who can be sent elsewhere (Walk).
+function PedestrianService:Passerby(pos: Vector3, radius: number): Model?
 	for _, p in peds do
-		local eye = p.root.Position + Vector3.new(0, 1.5, 0)
-		if (eye - pos).Magnitude <= WITNESS_RADIUS and PlayerPositions.hasSight(eye, pos) and p.state ~= "down" then
-			table.insert(seen, p)
-		end
-	end
-	local drivers = trafficWitnessSees(pos)
-	local witnesses = #seen + drivers
-	print(`[Crime] {kind} by {player.Name} at ({math.round(pos.X)}, {math.round(pos.Z)}): {witnesses} witnesses`)
-	if witnesses == 0 then
-		return 0
-	end
-	task.delay(HeatConfig.witnessDelay, function()
-		if player.Parent ~= Players then
-			return
-		end
-		local now = PlayerPositions.of(player)
-		if now == nil then
-			return
-		end
-		local still = false
-		for _, p in seen do
-			if p.model.Parent == folder and p.state ~= "down" and p.humanoid.Health > 0 then
-				local eye = p.root.Position + Vector3.new(0, 1.5, 0)
-				if (eye - now).Magnitude <= WITNESS_RADIUS + 30 and PlayerPositions.hasSight(eye, now) then
-					still = true
-					break
+		if p.state == "walk" and not p.guest and p.model:GetAttribute("KeyFor") == nil and (p.root.Position - pos).Magnitude < radius then
+			peds[p.model] = nil
+			local index = rng:NextInteger(2000, 9999)
+			task.spawn(function() -- the pool gets somebody new
+				local model = buildPed(index)
+				if model then
+					model.Parent = poolFolder
+					table.insert(pool, model)
 				end
+			end)
+			return p.model
+		end
+	end
+	return nil
+end
+
+-- Takes a rig sent by Walk out of the crowd: it stays in the world, for its next owner (a car seat) or to be destroyed.
+function PedestrianService:Leave(model: Model)
+	peds[model] = nil
+end
+
+-- Somebody nearby turns out to own a parked car: attribute KeyFor = its lock id, tag "KeyOwner". They go on strolling and
+-- are not cleared away. nil when nobody can be found.
+function PedestrianService:Owner(pos: Vector3, lockId: number): Model?
+	local best, score = nil :: Ped?, math.huge
+	for _, p in peds do
+		local d = (p.root.Position - pos).Magnitude
+		if (p.state == "walk" or p.state == "wait") and not p.guest and p.model:GetAttribute("KeyFor") == nil and d > 25 and d < 240 then
+			local s = math.abs(d - 70)
+			if s < score then
+				best, score = p, s
 			end
 		end
-		if not still and drivers > 0 then
-			still = trafficWitnessSees(now) > 0
+	end
+	local g = graph
+	if best == nil and g ~= nil then
+		local model = table.remove(pool)
+		for _ = 1, 400 do
+			local id = g.ids[rng:NextInteger(1, #g.ids)]
+			local at = g.nodes[id].pos
+			local d = (at - pos).Magnitude
+			if model and d > 40 and d < 200 then
+				local links = g.out[id]
+				best = activate(model, at + Vector3.new(0, 3, 0), if #links > 0 then links[1].to else id, id, true)
+				break
+			end
 		end
-		if still then
-			HeatService:Crime(player, kind, now)
-		else
-			print(`[Crime] {kind} by {player.Name}: no witness still saw them`)
+		if best == nil and model then
+			table.insert(pool, model)
 		end
-	end)
-	return witnesses
+	end
+	if best == nil then
+		return nil
+	end
+	best.model:SetAttribute("KeyFor", lockId)
+	CollectionService:AddTag(best.model, "KeyOwner")
+	return best.model
+end
+
+function PedestrianService:Disown(model: Model)
+	model:SetAttribute("KeyFor", nil)
+	CollectionService:RemoveTag(model, "KeyOwner")
+end
+
+-- For WitnessService: everybody on their feet within `radius`.
+local function witnesses(pos: Vector3, radius: number)
+	local list = {}
+	for _, p in peds do
+		local eye = p.root.Position + Vector3.new(0, 1.5, 0)
+		if (eye - pos).Magnitude > radius or p.state == "down" or p.state == "trip" then
+			continue
+		end
+		table.insert(list, {
+			model = p.model,
+			pos = eye,
+			ok = function()
+				return peds[p.model] == p and p.state ~= "down" and p.humanoid.Health > 0
+			end,
+			hide = function(threat: Vector3)
+				interrupt(p)
+				coverParams.FilterDescendantsInstances = { folder, Workspace:FindFirstChild("Vehicles") or folder }
+				local now = os.clock()
+				local path = Cover.find(p.root.Position, threat, coverParams)
+				if path == nil then
+					flee(p, threat, now)
+					return
+				end
+				p.state = "hide"
+				p.path = path
+				p.until_ = now + HeatConfig.hideSeconds
+				p.humanoid.WalkSpeed = RUN_SPEED
+				setAnim(p.model, "flee")
+				moveTo(p, path[1], now)
+			end,
+			hidden = function()
+				return p.state ~= "hide" and (p.state ~= "flee" or p.humanoid.MoveDirection.Magnitude < 0.1)
+			end,
+			start = function()
+				interrupt(p)
+				p.state = "call"
+				p.humanoid.WalkSpeed = 0
+				p.humanoid:MoveTo(p.root.Position)
+				setAnim(p.model, "call")
+			end,
+			stop = function()
+				p.state = "walk"
+				flee(p, pos, os.clock())
+			end,
+		})
+	end
+	return list
 end
 
 function PedestrianService:GetStats(): { [string]: number }
@@ -677,6 +868,7 @@ function PedestrianService:Start()
 	if graph == nil then
 		return
 	end
+	WitnessService:AddSource(witnesses)
 	task.spawn(fillPool)
 	local tickClock, spawnClock = 0, 0
 	RunService.Heartbeat:Connect(function(dt: number)
@@ -686,7 +878,7 @@ function PedestrianService:Start()
 			tickClock = 0
 			tick(os.clock())
 		end
-		if spawnClock >= 1 then
+		if spawnClock >= 0.5 then
 			spawnClock = 0
 			spawnAround()
 		end

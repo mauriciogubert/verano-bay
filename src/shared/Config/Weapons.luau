@@ -1,19 +1,6 @@
 --!strict
 -- Weapons, ammo and armor (GAME_PROMPT 7.6 starting values).
 
--- Crosshair ring diameters in reference pixels: pixels of a 480-wide frame (the reference
--- video), scaled on screen by viewport width / 480. The ring is also the shot cone: a bullet
--- leaves anywhere inside it.
-export type Crosshair = {
-	rest: number, -- hip, standing still
-	move: number, -- hip, at walk speed or faster
-	aim: number, -- aiming (right click), standing still
-	perShot: number, -- bloom added by each shot
-	max: number, -- bloom cap
-	recover: number, -- seconds for bloom to fall back to the base size
-	hideStill: boolean?, -- no ring at all while standing still at the hip (sniper)
-}
-
 -- Thrown weapons (class "grenade").
 export type Grenade = {
 	speed: number, -- studs/s at release
@@ -35,7 +22,6 @@ export type Restock = { price: number, packs: { number }, max: number }
 export type WeaponDef = {
 	id: string,
 	class: string,
-	cross: Crosshair,
 	scope: { number }?, -- sniper: field of view (degrees) of each scope zoom step, scroll or re-aim to step
 	grenade: Grenade?,
 	restock: Restock?, -- own refill price and cap (grenades); without it, Weapons.ammoPrice and maxAmmo
@@ -68,7 +54,6 @@ Weapons.list = {
 		id = "P9",
 		name = "P9 Pistol",
 		class = "pistol",
-		cross = { rest = 9, move = 16, aim = 6, perShot = 5, max = 19, recover = 0.3 },
 		damage = 18,
 		rpm = 300,
 		auto = false,
@@ -87,7 +72,6 @@ Weapons.list = {
 		id = "MX",
 		name = "MX SMG",
 		class = "rifle",
-		cross = { rest = 14, move = 18, aim = 7, perShot = 3, max = 24, recover = 0.5 },
 		damage = 12,
 		rpm = 750,
 		auto = true,
@@ -106,7 +90,6 @@ Weapons.list = {
 		id = "R12",
 		name = "R12 Shotgun",
 		class = "shotgun",
-		cross = { rest = 24, move = 30, aim = 17, perShot = 6, max = 47, recover = 0.25 },
 		damage = 8,
 		rpm = 70,
 		auto = false,
@@ -125,7 +108,6 @@ Weapons.list = {
 		id = "K7",
 		name = "K7 Rifle",
 		class = "rifle",
-		cross = { rest = 12, move = 17, aim = 5.5, perShot = 3.5, max = 27, recover = 0.5 },
 		damage = 22,
 		rpm = 600,
 		auto = true,
@@ -144,7 +126,6 @@ Weapons.list = {
 		id = "STUN",
 		name = "Stun Gun",
 		class = "pistol",
-		cross = { rest = 9, move = 16, aim = 6, perShot = 5, max = 19, recover = 0.3 },
 		damage = 0,
 		rpm = 10,
 		auto = false,
@@ -166,7 +147,6 @@ Weapons.list = {
 		id = "RV6",
 		name = "RV6 Revolver",
 		class = "revolver",
-		cross = { rest = 11, move = 20, aim = 6.5, perShot = 12, max = 27, recover = 0.4 },
 		damage = 34,
 		rpm = 150,
 		auto = false,
@@ -185,7 +165,6 @@ Weapons.list = {
 		id = "SR1",
 		name = "SR1 Sniper",
 		class = "sniper",
-		cross = { rest = 38, move = 112, aim = 14, perShot = 40, max = 115, recover = 0.6, hideStill = true },
 		scope = { 25, 9 },
 		damage = 100,
 		rpm = 40,
@@ -205,7 +184,6 @@ Weapons.list = {
 		id = "FRAG",
 		name = "Frag Grenade",
 		class = "grenade",
-		cross = { rest = 0, move = 0, aim = 0, perShot = 0, max = 0, recover = 0.1 },
 		grenade = { speed = 75, radius = 16, fuse = 0.15, maxFlight = 4 },
 		restock = { price = 300, packs = { 1, 3 }, max = 5 },
 		damage = 85,
@@ -237,18 +215,44 @@ Weapons.ammoPacks = { 30, 100 }
 Weapons.maxAmmo = 999 -- per weapon
 Weapons.starterAmmo = 48 -- P9 rounds a new save starts with
 Weapons.armorPrice = 800
-Weapons.armorMax = 50 -- absorbs the first 50 damage
+Weapons.armorMax = 50 -- the plain armour anyone can hold; it absorbs the first 50 damage
+Weapons.armorCapMax = 130 -- the most, with worn gear on top
 Weapons.headshot = 1.5
 
 -- Server checks.
-Weapons.originTolerance = 6 -- studs from the Head
+Weapons.originTolerance = 9 -- studs from the Head: a long gun's muzzle
 Weapons.rateTolerance = 0.8 -- a shot may come this fraction of the interval early (lag)
 Weapons.shopDistance = 14 -- studs from a ShopCounter to buy
 
--- Physical aim (client side, see Logic/Aim). Angles are degrees unless noted.
+-- Physical aim (client side, see Logic/Aim). Angles are degrees unless noted. The barrel swings after the camera like a
+-- weight on a spring: `heft` is that spring's natural frequency (rad/s) per class, so a heavy gun comes round later.
+Weapons.heft = {
+	pistol = 17,
+	revolver = 14.5,
+	smg = 15.5,
+	rifle = 13,
+	shotgun = 12,
+	sniper = 9.5,
+	heavy = 8,
+} :: { [string]: number }
 Weapons.aim = {
-	stiffness = 22, -- spring natural frequency, rad/s
-	damping = 0.8, -- damping ratio
+	heftAiming = 1.4, -- the spring is this much stiffer while aiming down the gun
+	heftHurt = 0.6, -- and with one arm broken
+	swayIdle = 0.3, -- standing still
+	swayHip = 1.35, -- sway times this from the hip
+	swayAiming = 0.4,
+	swayHurt = 2.4,
+	recoilHip = 1.2,
+	recoilAiming = 0.75,
+	ring = 3.5, -- diameter of the ring that shows where the barrel points, reference pixels
+	-- Bloom: every shot opens the ring, and the bullets go anywhere inside it. Degrees off the barrel.
+	bloomPerRecoil = 0.42, -- added per degree of the shot's recoil
+	bloomAiming = 0.55, -- times this while aiming down the gun
+	bloomMax = 4.5,
+	bloomHold = 0.14, -- seconds after a shot before it closes
+	bloomClose = 5, -- closes as exp(-bloomClose * t)
+	reloadDrop = 32, -- the muzzle goes down this far during a reload
+	damping = 0.72, -- damping ratio: it swings a touch past and comes back
 	swayWalk = 0.6, -- sway amplitude
 	swaySprint = 1.6,
 	swayProne = 0.2,
@@ -263,10 +267,11 @@ Weapons.aim = {
 	offsetLeaveLowSeconds = 0.035, -- the Y time constant coming up out of a slide or prone (back in 0.1 s)
 	-- Offset Y while the body is low, world up. A lying body's camera stays well above the floor.
 	lowOffsetY = { Prone = 1.0, Slide = 1.0, Crouch = -0.55 },
+	crawlOffsetY = -1.3, -- both legs broken
 	-- Slide only: the camera moves in over the lying body (studs right, studs back; z < 0 is forward), so it looks
 	-- down the body from above the head as the reference does at 130.1-130.8. Eases with the Y tau.
 	slideOffset = { x = 1.6, z = -1.7 },
-	crosshairRefWidth = 480, -- Crosshair numbers are pixels of a frame this wide
+	crosshairRefWidth = 480, -- reference pixels are pixels of a frame this wide
 	shoulderSwapTap = 0.35, -- seconds: Q pressed twice within this swaps the camera shoulder
 	shoulderSwapTau = 0.16, -- time constant of the shoulder swap ease (70% in 0.2 s, about 0.5 s to settle)
 	aimOffsetTau = 0.08, -- time constant of the X ease on aim in and out, so X lands with the zoom

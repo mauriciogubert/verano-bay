@@ -13,6 +13,9 @@
 -- Each spec module returns function(Shared) -> { [testName]: () -> () }.
 
 local SPECS = {
+	"Items",
+	"Inventory",
+	"PanelMath",
 	"Schema",
 	"RateLimiter",
 	"Signal",
@@ -39,6 +42,13 @@ local SPECS = {
 	"Crumple",
 	"Island",
 	"GunModels",
+	"Qte",
+	"Heist",
+	"Hud",
+	"Impact",
+	"Limbs",
+	"Route",
+	"CarMods",
 }
 
 return function(Shared: Instance): { passed: number, failed: number, lines: { string } }

@@ -21,6 +21,8 @@ local Config = require(Shared.Config.Weapons)
 local Explosion = require(Shared.Fx.Explosion)
 local Grenade = require(Shared.Logic.Grenade)
 local Net = require(Shared.Net.Net)
+local Modal = require(Shared.Util.Modal)
+local AmbientCrowd = require(script.Parent.AmbientCrowdController)
 
 local DOTS = 11
 local DOT_NEAR = 5 -- ref px (a Config.aim.crosshairRefWidth wide frame): the dot at the hand
@@ -48,6 +50,7 @@ type Flying = {
 	blastAt: number,
 	blastPos: Vector3,
 	age: number,
+	hurts: number?, -- this player's own: the blast radius for the ambient crowd
 }
 
 local GrenadeController = {}
@@ -181,6 +184,9 @@ local function stepFlying(dt: number)
 		f.age += dt
 		if f.age >= f.blastAt then
 			Explosion.play(f.blastPos)
+			if f.hurts then
+				AmbientCrowd:Blast(f.blastPos, f.hurts)
+			end
 			removeFlying(i)
 		elseif f.age < f.landAt then
 			local pos = Grenade.position(f.origin, f.velocity, f.gravity, f.age)
@@ -197,7 +203,7 @@ end
 
 -- Draws a grenade from its release to its blast: the ballistic path for landAt seconds, then still at blastPos
 -- until blastAt, then the explosion.
-local function launch(origin: Vector3, velocity: Vector3, landAt: number, blastPos: Vector3, blastAt: number)
+local function launch(origin: Vector3, velocity: Vector3, landAt: number, blastPos: Vector3, blastAt: number, hurts: number?)
 	while #flying >= MAX_FLYING do
 		removeFlying(1)
 	end
@@ -217,6 +223,7 @@ local function launch(origin: Vector3, velocity: Vector3, landAt: number, blastP
 		blastAt = blastAt,
 		blastPos = blastPos,
 		age = 0,
+		hurts = hurts,
 	})
 	if flyConnection == nil then
 		flyConnection = RunService.RenderStepped:Connect(stepFlying)
@@ -271,6 +278,10 @@ local function updateAim()
 	local tool, d, char = equipped, def, player.Character
 	local g = if d then d.grenade else nil
 	local camera = Workspace.CurrentCamera
+	if Modal.any() then
+		hideAim()
+		return
+	end
 	if tool == nil or g == nil or char == nil or camera == nil or os.clock() < throwEndsAt or not ready(char) then
 		hideAim()
 		return
@@ -360,12 +371,12 @@ local function release(token: number, offset: Vector3)
 	Net.fireServer("ThrowGrenade", origin, velocity)
 	local flight = Grenade.simulate(origin, velocity, Workspace.Gravity, Grenade.STEP, g.maxFlight, castFor(char))
 	local blastPos, blastDelay = Grenade.blast(flight, g.fuse)
-	launch(origin, velocity, flight.time, blastPos, blastDelay)
+	launch(origin, velocity, flight.time, blastPos, blastDelay, g.radius)
 end
 
 local function throw()
 	local tool, d, char = equipped, def, player.Character
-	if tool == nil or d == nil or d.grenade == nil or char == nil or not ready(char) then
+	if tool == nil or d == nil or d.grenade == nil or char == nil or not ready(char) or Modal.any() then
 		return
 	end
 	local now = os.clock()

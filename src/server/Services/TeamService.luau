@@ -329,8 +329,9 @@ end
 function TeamService:Start()
 	for _, desk in CollectionService:GetTagged("PoliceStation") do
 		local prompt = Instance.new("ProximityPrompt")
+		prompt.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
 		prompt.ActionText = "Police duty"
-		prompt.ObjectText = "Verano PD"
+		prompt.ObjectText = (desk:GetAttribute("Label") :: string?) or "Police"
 		prompt.HoldDuration = 0.5
 		prompt.MaxActivationDistance = 10
 		prompt.RequiresLineOfSight = false

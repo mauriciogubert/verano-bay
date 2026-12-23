@@ -64,7 +64,7 @@ local Camera = {
 	blurSprint = 0,
 
 	dof = {
-		farIntensity = 0.22,
+		farIntensity = 0.06,
 		focusDistance = 45,
 		inFocusRadius = 70,
 		nearIntensity = 0.12,

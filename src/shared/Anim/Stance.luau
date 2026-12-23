@@ -202,6 +202,22 @@ function Stance.armToward(side: "right" | "left", yawDeg: number, pitchDeg: numb
 	return { pitch = math.deg(limbPitch), roll = math.deg(roll), yaw = 0 }
 end
 
+-- The limb angles that point an arm along a direction given in torso space (the same derivation as armToward).
+function Stance.armAlong(side: "right" | "left", d: Vector3): Angles
+	local sinRoll = if side == "right" then d.X else -d.X
+	local pitch = if math.abs(d.Y) + math.abs(d.Z) > 1e-6 then math.atan2(-d.Z, -d.Y) else 0
+	return { pitch = math.deg(pitch), roll = math.deg(math.asin(math.clamp(sinRoll, -1, 1))), yaw = 0 }
+end
+
+-- The neck angles that make the head look along a torso-space direction (Rig6 applies pitch outside yaw).
+function Stance.neckAlong(d: Vector3): Angles
+	return {
+		pitch = math.deg(math.atan2(d.Y, -d.Z)),
+		roll = 0,
+		yaw = math.deg(math.asin(math.clamp(-d.X, -1, 1))),
+	}
+end
+
 -- How far the torso turns (degrees, positive = left).
 function Stance.twistFor(class: string, moving: boolean, aiming: boolean): number
 	if Stance.isLong(class) then

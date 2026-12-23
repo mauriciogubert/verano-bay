@@ -7,7 +7,7 @@ local Net = require(ReplicatedStorage.Shared.Net.Net)
 
 local Notify = {}
 
-export type Kind = "info" | "good" | "bad" | "heat"
+export type Kind = "info" | "good" | "bad" | "heat" | "doom"
 
 function Notify.send(player: Player, text: string, kind: Kind?)
 	Net.fireClient("Notify", player, text, kind or "info")

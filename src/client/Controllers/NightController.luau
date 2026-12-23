@@ -25,13 +25,14 @@ local STEEL = Color3.fromRGB(70, 76, 92)
 local WINDOW_OFF = Color3.fromRGB(30, 40, 64)
 local BEAM_ELEVATION = math.rad(55)
 local BEAM_REACH = 700
+local WINDOW_GLOW = 0.6
 
-local NIGHT_AMBIENT = Color3.fromRGB(36, 44, 78)
-local NIGHT_OUTDOOR = Color3.fromRGB(40, 52, 96)
+local NIGHT_AMBIENT = Color3.fromRGB(62, 58, 92)
+local NIGHT_OUTDOOR = Color3.fromRGB(78, 76, 122)
 local NIGHT_EXPOSURE = 0.35
-local NIGHT_ATMOSPHERE_COLOR = Color3.fromRGB(70, 100, 170)
-local NIGHT_ATMOSPHERE_DECAY = Color3.fromRGB(20, 30, 70)
-local NIGHT_TINT = Color3.fromRGB(190, 205, 255)
+local NIGHT_ATMOSPHERE_COLOR = Color3.fromRGB(112, 88, 168)
+local NIGHT_ATMOSPHERE_DECAY = Color3.fromRGB(56, 40, 108)
+local NIGHT_TINT = Color3.fromRGB(232, 226, 255)
 
 type DayLook = {
 	ambient: Color3,
@@ -65,6 +66,10 @@ local function nightAt(clock: number): boolean
 	return clock >= 18.75 or clock < 6.25
 end
 
+local function dimmed(color: Color3): Color3
+	return Color3.new(color.R * WINDOW_GLOW, color.G * WINDOW_GLOW * 0.96, color.B * WINDOW_GLOW * 0.88)
+end
+
 local function applyNeon(part: Instance, night: boolean)
 	if not part:IsA("BasePart") then
 		return
@@ -73,7 +78,8 @@ local function applyNeon(part: Instance, night: boolean)
 	local color = if typeof(dayColor) == "Color3" then dayColor else part.Color
 	if night then
 		part.Material = Enum.Material.Neon
-		part.Color = color
+		-- Lit windows keep their colour instead of burning out to white.
+		part.Color = if part.Name == "night" then dimmed(color) else color
 	else
 		part.Material = Enum.Material.SmoothPlastic
 		part.Color = color:Lerp(STEEL, 0.65)
@@ -97,7 +103,7 @@ local function applyWindow(part: Instance, night: boolean)
 	local color = part:GetAttribute("NightColor")
 	if night and part:GetAttribute("NightOn") == true and typeof(color) == "Color3" then
 		part.Material = Enum.Material.Neon
-		part.Color = color
+		part.Color = if part.Name == "lit" then dimmed(color) else color
 	else
 		part.Material = Enum.Material.Glass
 		part.Color = WINDOW_OFF
@@ -257,19 +263,19 @@ local function applyGrade(k: number)
 		atmosphere.Density = mix(dayAtmosphere.density, 0.3, k)
 		atmosphere.Color = dayAtmosphere.color:Lerp(NIGHT_ATMOSPHERE_COLOR, k)
 		atmosphere.Decay = dayAtmosphere.decay:Lerp(NIGHT_ATMOSPHERE_DECAY, k)
-		atmosphere.Haze = mix(dayAtmosphere.haze, 1.6, k)
+		atmosphere.Haze = mix(dayAtmosphere.haze, 2, k)
 	end
 	local bloom, dayBloom = bloomFx, day.bloom
 	if bloom and dayBloom then
-		bloom.Intensity = mix(dayBloom.intensity, 1.1, k)
-		bloom.Size = mix(dayBloom.size, 30, k)
-		bloom.Threshold = mix(dayBloom.threshold, 0.9, k)
+		bloom.Intensity = mix(dayBloom.intensity, 0.32, k)
+		bloom.Size = mix(dayBloom.size, 22, k)
+		bloom.Threshold = mix(dayBloom.threshold, 1.35, k)
 	end
 	local grade = gradeFx
 	if grade then
 		grade.TintColor = Color3.new(1, 1, 1):Lerp(NIGHT_TINT, k)
-		grade.Contrast = mix(0, 0.12, k)
-		grade.Saturation = mix(0, 0.1, k)
+		grade.Contrast = mix(0, 0.06, k)
+		grade.Saturation = mix(0, 0.05, k)
 		grade.Brightness = 0
 	end
 end

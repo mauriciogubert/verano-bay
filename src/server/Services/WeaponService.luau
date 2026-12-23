@@ -43,9 +43,15 @@ local DataService = require(script.Parent.DataService)
 local HealthService = require(script.Parent.HealthService)
 local HeatService = require(script.Parent.HeatService)
 local PedestrianService = require(script.Parent.PedestrianService)
+local WitnessService = require(script.Parent.WitnessService)
+local Impact = require(ReplicatedStorage.Shared.Logic.Impact)
+local Body = require(ReplicatedStorage.Shared.Util.Body)
+local Limbs = require(ReplicatedStorage.Shared.Logic.Limbs)
+local Ragdoll = require(ReplicatedStorage.Shared.Util.Ragdoll)
 local TrafficService = require(script.Parent.TrafficService)
 local ProgressionService = require(script.Parent.ProgressionService)
 local VehicleService = require(script.Parent.VehicleService)
+local Vehicles = require(Shared.Config.Vehicles)
 local PoliceEvents = require(script.Parent.Parent.Util.PoliceEvents)
 
 type PlayerState = {
@@ -343,7 +349,8 @@ local function refreshSling(player: Player)
 	end
 end
 
--- Puts a Tool in the Backpack for every owned weapon that doesn't have one, then re-slings the back.
+-- Puts a Tool in the Backpack for every owned weapon that doesn't have one, then re-slings the back. A prisoner has none:
+-- the guns are kept at the gate (see Init) and come back on release or escape.
 local function giveTools(player: Player)
 	local data = DataService:GetData(player)
 	local backpack = player:FindFirstChildOfClass("Backpack")
@@ -352,8 +359,9 @@ local function giveTools(player: Player)
 	end
 	local s = stateOf(player)
 	local police = player:GetAttribute("Police") == true
+	local jailed = player:GetAttribute("Jailed") == true
 	for _, id in if police then Config.policeKit else Config.order do
-		local wanted = if police then isKit(player, id) else data.ownedWeapons[id] == true
+		local wanted = not jailed and (if police then isKit(player, id) else data.ownedWeapons[id] == true)
 		if wanted and findTool(player, id) == nil then
 			local def = Config.list[id]
 			s.mags[id] = if police then def.mag else math.min(def.mag, data.ammo[id] or 0)
@@ -422,6 +430,16 @@ local function clerkService(): any
 	return ClerkServiceModule or nil
 end
 
+-- GuardService (heist security), required lazily for the same reason.
+local GuardServiceModule: any = nil
+local function guardService(): any
+	if GuardServiceModule == nil then
+		local module = script.Parent:FindFirstChild("GuardService")
+		GuardServiceModule = if module then (require :: any)(module) else false
+	end
+	return GuardServiceModule or nil
+end
+
 local function humanoidModel(part: Instance): Model?
 	local node: Instance? = part.Parent
 	while node and node ~= Workspace do
@@ -444,6 +462,27 @@ local function carModel(part: Instance): Model?
 	return nil
 end
 
+-- Things that are neither people nor cars but can be shot (helicopters, police dogs): their model carries an attribute
+-- "Target" with the name they were registered under.
+local targets: { [string]: (model: Model, player: Player, damage: number, pos: Vector3, hit: Body.Hit) -> string? } = {}
+
+function WeaponService:OnTarget(name: string, fn: (model: Model, player: Player, damage: number, pos: Vector3, hit: Body.Hit) -> string?)
+	targets[name] = fn
+end
+
+local function targetModel(part: Instance): (Model?, string?)
+	local node: Instance? = part.Parent
+	while node and node ~= Workspace do
+		local name = node:GetAttribute("Target")
+		if type(name) == "string" and node:IsA("Model") then
+			return node, name
+		end
+		node = node.Parent
+	end
+	return nil, nil
+end
+
+-- `hit` says which limb a bullet found, or that it was a blast.
 -- One hit on `part` for `damage` before armor, at `pos`, pushing along the unit `dir`: a bullet, or a grenade blast
 -- (blast = true: damage source "grenade", vehicle reason "explosion"). Returns the HitConfirm kind, or nil, and
 -- whether it counts as a headshot.
@@ -454,11 +493,20 @@ local function applyDamage(
 	pos: Vector3,
 	dir: Vector3,
 	damage: number,
-	headshot: boolean,
-	blast: boolean
+	hit: Body.Hit
 ): (string?, boolean)
+	local blast = hit.source == "blast"
+	local headshot = hit.limb == "Head"
+	local aimed, name = targetModel(part)
+	if aimed and name and targets[name] then
+		return if def.stun then nil else targets[name](aimed, player, damage, pos, hit), false
+	end
 	local model = humanoidModel(part)
 	if model then
+		if Ragdoll.isLimp(model) and part:IsA("BasePart") then
+			Ragdoll.push(part, dir * (10 + damage * 0.5) + Vector3.new(0, 12, 0)) -- already down: it only jumps
+			return nil, false
+		end
 		local victim = Players:GetPlayerFromCharacter(model)
 		if victim then
 			if victim == player then
@@ -476,12 +524,19 @@ local function applyDamage(
 				stun(victim)
 				return "player", false
 			end
-			local dealt = HealthService:Damage(victim, damage, if blast then "grenade" else "gun", player, headshot)
+			local dealt = HealthService:Damage(victim, damage, if blast then "grenade" else "gun", player, headshot, hit.limb)
 			return if dealt > 0 then "player" else nil, headshot
 		end
 		local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid
+		local guards = guardService()
 		if def.stun then
+			if guards and guards:Stun(model) or PedestrianService:Stun(model) then
+				return "npc", false
+			end
 			return nil, false
+		end
+		if guards and guards:Shoot(model, player, damage, hit) then
+			return "npc", headshot
 		end
 		-- Drivers and passengers sitting in a car (traffic NPCs): TrafficService owns them.
 		-- Police officers sitting in a cruiser keep the officer branch below.
@@ -490,7 +545,7 @@ local function applyDamage(
 			and not CollectionService:HasTag(model, "PoliceOfficer")
 			and carModel(model) ~= nil
 		then
-			if TrafficService:ShootOccupant(model, player, damage, headshot) then
+			if TrafficService:ShootOccupant(model, player, damage, hit) then
 				return "npc", headshot
 			end
 			return nil, false
@@ -502,7 +557,7 @@ local function applyDamage(
 			if humanoid.Health <= 0 then
 				return nil, false
 			end
-			humanoid:TakeDamage(damage)
+			Body.take(model, damage, hit)
 			HeatService:Crime(player, "AttackPolice", pos)
 			if humanoid.Health <= 0 then
 				HeatService:Crime(player, "KnockdownPolice", pos)
@@ -511,12 +566,12 @@ local function applyDamage(
 			return "npc", headshot
 		end
 		local clerks = clerkService()
-		if clerks and clerks:Shoot(model, player, damage) then
+		if clerks and clerks:Shoot(model, player, damage, hit) then
 			return "npc", headshot
 		end
-		if PedestrianService:Shoot(model, player, dir) then
+		if PedestrianService:Shoot(model, player, damage, hit) then
 			if player:GetAttribute("Police") == true then
-				PoliceEvents.strike:Fire(player, "knocked down a civilian")
+				PoliceEvents.strike:Fire(player, "killed a civilian")
 			end
 			return "npc", headshot
 		end
@@ -527,8 +582,17 @@ local function applyDamage(
 		return nil, false
 	end
 	if car then
-		VehicleService:Damage(car, damage, if blast then "explosion" else "gunfire")
 		local carRoot = car.PrimaryPart
+		-- The engine is what gives out: shots at the nose count most. Blasts are hard on every car.
+		local factor = if blast then 3.2 else 1.4
+		if not blast and carRoot and carRoot.CFrame:PointToObjectSpace(pos).Z < -carRoot.Size.Z * 0.2 then
+			factor = 3
+		end
+		local kind = Vehicles[car:GetAttribute("VehicleId") :: string]
+		if kind and kind.class == "Military" and not blast then
+			factor *= 0.2
+		end
+		VehicleService:Damage(car, damage * factor, if blast then "explosion" else "gunfire", player)
 		if carRoot then
 			local toHit = pos - carRoot.Position
 			if toHit.Magnitude >= 0.001 then
@@ -546,16 +610,14 @@ end
 
 -- One bullet's hit. Returns the HitConfirm kind, or nil, and whether it was a headshot.
 local function applyHit(player: Player, def: Config.WeaponDef, result: RaycastResult, dir: Vector3): (string?, boolean)
-	local headshot = result.Instance.Name == "Head"
-	local damage = Logic.damageFor(def, headshot)
-	return applyDamage(player, def, result.Instance, result.Position, dir, damage, headshot, false)
+	local model = humanoidModel(result.Instance)
+	local limb = if model then Body.limbAt(model, result.Instance, result.Position) else nil
+	local damage = Logic.damageFor(def, limb == "Head")
+	return applyDamage(player, def, result.Instance, result.Position, dir, damage, { limb = limb, bullet = true })
 end
 
 -- HitFx to the shooter for one bullet (or blast) that hit a character or NPC, and stamps the victim's
--- "HitAt" attribute. Damage is the health actually lost (`damage`, the hit's own damage, when health did
--- not move, e.g. armor or a pedestrian knockdown). killed: a player left at 1 health or less,
--- or an NPC whose health went from above 0 to 0. A pedestrian knockdown that leaves health
--- unchanged is not reported as killed, because later bullets into a downed NPC look the same.
+-- "HitAt" attribute. killed: a player left at 1 health or less, or an NPC whose health went from above 0 to 0.
 local function reportHit(
 	shooter: Player,
 	damage: number,
@@ -566,10 +628,6 @@ local function reportHit(
 	headshot: boolean
 )
 	local after = humanoid.Health
-	local dealt = before - after
-	if dealt <= 0 then
-		dealt = damage
-	end
 	local killed: boolean
 	if Players:GetPlayerFromCharacter(model) then
 		killed = before > 1 and after <= 1
@@ -577,7 +635,21 @@ local function reportHit(
 		killed = before > 0 and after <= 0
 	end
 	model:SetAttribute("HitAt", Workspace:GetServerTimeNow())
-	Net.fireClient("HitFx", shooter, pos, dealt, headshot, killed)
+	Net.fireClient("HitFx", shooter, pos, damage, headshot, killed)
+end
+
+-- The hit that took somebody down throws them, too far and spinning. A moment later: officers are first lifted out of
+-- their car, and the last pellets of the same shot still land.
+local function launchBody(model: Model, def: Config.WeaponDef, dir: Vector3, strength: number)
+	task.delay(0.04, function()
+		if model.Parent == nil or not Ragdoll.isLimp(model) then
+			return
+		end
+		local l = Impact.launch(def.class, strength)
+		local flat = Vector3.new(dir.X, 0, dir.Z)
+		flat = if flat.Magnitude > 0.05 then flat.Unit else Vector3.zero
+		Ragdoll.fling(model, flat * l.along + Vector3.new(0, l.up, 0), l.spin)
+	end)
 end
 
 -- One bullet's entry for the ShotFx payload, from the server's own re-cast: "flesh" when it
@@ -618,17 +690,40 @@ local function gunfireHeat(player: Player, s: PlayerState, pos: Vector3, now: nu
 	end
 	if now - s.lastPublic > Config.publicReportEvery then
 		s.lastPublic = now
-		PedestrianService:ReportCrime(player, "FirePublic", pos)
+		WitnessService:Report(player, "FirePublic", pos)
 	end
 	if now - s.lastPanic > Config.panicEvery then
 		s.lastPanic = now
 		PedestrianService:Gunshot(pos)
 		TrafficService:Gunshot(pos)
+		local guards = guardService()
+		if guards then
+			guards:Gunshot(pos)
+		end
 		local clerks = clerkService()
 		if clerks then
 			clerks:Gunshot(pos)
 		end
 	end
+end
+
+-- Two broken arms hold nothing.
+local function watchArms(character: Model)
+	local function check()
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid and Limbs.armsLeft(Body.brokenOf(character)) == 0 then
+			local tool = character:FindFirstChildOfClass("Tool")
+			if tool and tool:GetAttribute("WeaponId") ~= nil then -- a bandage can still be used
+				task.defer(humanoid.UnequipTools, humanoid)
+			end
+		end
+	end
+	character:GetAttributeChangedSignal("Broken"):Connect(check)
+	character.ChildAdded:Connect(function(child: Instance)
+		if child:IsA("Tool") then
+			check()
+		end
+	end)
 end
 
 local function onFire(player: Player, id: string, origin: Vector3, direction: Vector3)
@@ -652,6 +747,9 @@ local function onFire(player: Player, id: string, origin: Vector3, direction: Ve
 	end
 	if HealthService:IsDowned(player) or player:GetAttribute("Jailed") == true then
 		return
+	end
+	if Limbs.armsLeft(Body.brokenOf(character)) == 0 then
+		return -- nothing left to hold it with
 	end
 	local tool = character:FindFirstChildOfClass("Tool")
 	if tool == nil or tool:GetAttribute("WeaponId") ~= id then
@@ -711,7 +809,11 @@ local function onFire(player: Player, id: string, origin: Vector3, direction: Ve
 			local hitModel = humanoidModel(result.Instance)
 			local hitHumanoid = hitModel and hitModel:FindFirstChildOfClass("Humanoid")
 			local before = if hitHumanoid then hitHumanoid.Health else 0
+			local limp = hitModel ~= nil and Ragdoll.isLimp(hitModel)
 			local kind, headshot = applyHit(player, def, result, dir)
+			if hitModel and kind and not limp and not def.stun then
+				launchBody(hitModel, def, dir, if headshot then 1 else 0.8)
+			end
 			if kind and (kind == "player" or kind == "npc") and hitModel and hitHumanoid and not def.stun then
 				local damage = Logic.damageFor(def, headshot)
 				reportHit(player, damage, hitModel, hitHumanoid, before, result.Position, headshot)
@@ -792,7 +894,11 @@ local function explode(player: Player, def: Config.WeaponDef, pos: Vector3)
 			local before = humanoid.Health
 			local away = best.Position - pos
 			local dir = if away.Magnitude > 0.01 then away.Unit else Vector3.new(0, 1, 0)
-			local kind = applyDamage(player, def, best, best.Position, dir, damage, false, true)
+			local limp = Ragdoll.isLimp(model)
+			local kind = applyDamage(player, def, best, best.Position, dir, damage, { source = "blast" })
+			if kind and not limp then
+				launchBody(model, def, dir, 1 - bestDistance / (g.radius * 1.5))
+			end
 			if kind == "player" or kind == "npc" then
 				reportHit(player, damage, model, humanoid, before, best.Position, false)
 			end
@@ -804,13 +910,34 @@ local function explode(player: Player, def: Config.WeaponDef, pos: Vector3)
 		if damage > 0 and exposed(pos, car, part.Position, sight) then
 			local away = part.Position - pos
 			local dir = if away.Magnitude > 0.01 then away.Unit else Vector3.new(0, 1, 0)
-			confirmed = confirmed or applyDamage(player, def, part, pos, dir, damage, false, true)
+			confirmed = confirmed or applyDamage(player, def, part, pos, dir, damage, { source = "blast" })
 		end
 	end
 	if confirmed then
 		Net.fireClient("HitConfirm", player, confirmed, false)
 	end
 	gunfireHeat(player, stateOf(player), pos, os.clock())
+	if policeNear(pos, Config.policeHearing) then
+		HeatService:Crime(player, "Explosion", pos)
+	else
+		WitnessService:Report(player, "Explosion", pos)
+	end
+end
+
+-- A blast somebody set off without a grenade: a car they shot up, a tank shell. Hurts everybody but them.
+function WeaponService:Blast(player: Player, pos: Vector3, radius: number, damage: number)
+	local def = table.clone(Config.list.FRAG) :: any
+	def.damage = damage
+	def.grenade = table.clone(def.grenade)
+	def.grenade.radius = radius
+	explode(player, def, pos)
+end
+
+-- An officer's taser.
+function WeaponService:Stun(player: Player)
+	if not isStunned(player) then
+		stun(player)
+	end
 end
 
 -- ThrowGrenade(origin, velocity): the equipped grenade, checked like a shot, then flown and blown up here.
@@ -910,8 +1037,10 @@ local function onReload(player: Player, id: string)
 	if now < s.reloadingUntil or mag >= def.mag or total <= mag then
 		return
 	end
-	s.reloadingUntil = now + def.reloadSeconds
-	task.delay(def.reloadSeconds, function()
+	local faster = player:GetAttribute("ReloadMul") -- worn gloves (InventoryService)
+	local seconds = def.reloadSeconds * (if type(faster) == "number" then faster else 1)
+	s.reloadingUntil = now + seconds
+	task.delay(seconds, function()
 		if states[player] ~= s then
 			return
 		end
@@ -970,9 +1099,13 @@ function WeaponService:Init()
 	Net.onServerEvent("Reload", onReload)
 	Net.onServerEvent("ThrowGrenade", onThrow)
 	local function setup(player: Player)
+		player:GetAttributeChangedSignal("Jailed"):Connect(function()
+			WeaponService:RefreshTools(player)
+		end)
 		player.CharacterAdded:Connect(function(character: Model)
 			stateOf(player).mags = {}
 			task.defer(giveTools, player)
+			watchArms(character)
 			-- Equipping or unequipping a gun moves its Tool in or out of the character: re-sling the back.
 			local function toolMoved(child: Instance)
 				if child:IsA("Tool") then

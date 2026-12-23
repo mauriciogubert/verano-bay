@@ -17,18 +17,7 @@ return function(Shared: Instance): { [string]: () -> () }
 
 	tests["light cycle is 20 green, 3 yellow, 2 all-red per direction"] = function()
 		expect.eq(TrafficLogic.CYCLE, 50, "cycle")
-		local expected = {
-			{ 0, "EWG" },
-			{ 19.9, "EWG" },
-			{ 20, "EWY" },
-			{ 22.9, "EWY" },
-			{ 23, "AR" },
-			{ 24.9, "AR" },
-			{ 25, "NSG" },
-			{ 45, "NSY" },
-			{ 48, "AR" },
-			{ 50, "EWG" },
-		}
+		local expected = { { 0, "EWG" }, { 19.9, "EWG" }, { 20, "EWY" }, { 22.9, "EWY" }, { 23, "AR" }, { 24.9, "AR" }, { 25, "NSG" }, { 45, "NSY" }, { 48, "AR" }, { 50, "EWG" } }
 		for _, e in expected do
 			local phase = TrafficLogic.phaseAt(e[1], 0)
 			expect.eq(phase, e[2], `t={e[1]}`)
@@ -44,6 +33,18 @@ return function(Shared: Instance): { [string]: () -> () }
 		expect.eq(TrafficLogic.signalFor("NSY", "NS"), "Y")
 		expect.eq(TrafficLogic.signalFor("AR", "EW"), "R")
 		expect.eq(TrafficLogic.signalFor("AR", "NS"), "R")
+	end
+
+	tests["conflict: people and cars in the way"] = function()
+		local function c(along, side, vside, mine, reach) return TrafficLogic.conflict(along, side, vside, mine, reach, 2.4) end
+		expect.eq(c(40, 0, 0, 40, 5), true, "standing in the lane")
+		expect.eq(c(40, 9, 0, 40, 5), false, "standing on the pavement")
+		expect.eq(c(-3, 0, 0, 40, 5), false, "behind")
+		expect.eq(c(40, 11, -9, 30, 5), true, "walking into the lane in time to be hit")
+		expect.eq(c(40, 11, 9, 30, 5), false, "walking away")
+		expect.eq(c(12, 11, -10, 40, 6.5), true, "cutting in just ahead")
+		expect.eq(c(150, 60, -60, 60, 6.5), false, "crosses long before we get there")
+		expect.eq(c(60, 4, 12, 20, 5), false, "leaving the lane before we get there")
 	end
 
 	tests["walk signal: cross a street only while its traffic is red, early in the green"] = function()
@@ -94,10 +95,18 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(again, vehicleId, "same id, same car")
 			expect.eq(colorAgain, color, "same id, same color")
 			expect.truthy(Vehicles[vehicleId] ~= nil, `known car {vehicleId}`)
-			if vehicleId == "VeranoTransitBus" or vehicleId == "BoxVan" then
+			local paint = nil
+			for _, entry in Traffic.mix do
+				if entry.id == vehicleId then
+					paint = entry.paint
+				end
+			end
+			if paint == "spec" then
 				expect.eq(color, 0, "spec color")
+			elseif paint == "bright" then
+				expect.truthy(color > Traffic.commonColors and color <= #Traffic.colors, "bright color")
 			else
-				expect.truthy(color >= 1 and color <= #Traffic.colors, "palette color")
+				expect.truthy(color >= 1 and color <= Traffic.commonColors, "palette color")
 			end
 			counts[vehicleId] = (counts[vehicleId] or 0) + 1
 		end
@@ -124,8 +133,7 @@ return function(Shared: Instance): { [string]: () -> () }
 			expect.eq(back[i].speed, math.round(car.speed), "speed")
 		end
 		-- Out-of-range values clamp instead of wrapping.
-		local clamped =
-			TrafficLogic.unpack(TrafficLogic.pack({ { id = 70000, edge = -3, fraction = 1.5, speed = 400 } }))[1]
+		local clamped = TrafficLogic.unpack(TrafficLogic.pack({ { id = 70000, edge = -3, fraction = 1.5, speed = 400 } }))[1]
 		expect.eq(clamped.id, 65535, "id clamps")
 		expect.eq(clamped.edge, 0, "edge clamps")
 		expect.eq(clamped.fraction, 1, "fraction clamps")

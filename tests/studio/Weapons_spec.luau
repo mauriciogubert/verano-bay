@@ -71,18 +71,12 @@ return function(Shared: Instance): { [string]: () -> () }
 			add = Weapons.ammoPurchase(100, 0, Config.list.MX)
 			expect.eq(add, 100, "guns keep the round price and cap")
 		end,
-		["every weapon has one of the six classes and a crosshair"] = function()
+		["every weapon has one of the known classes"] = function()
 			local classes = { "pistol", "revolver", "rifle", "sniper", "shotgun", "grenade" }
 			for id, def in Config.list do
 				expect.eq(def.id, id, id .. ".id")
 				expect.truthy(#id <= 8, id .. " fits the 8-byte remote id")
 				expect.truthy(table.find(classes, def.class) ~= nil, id .. ".class " .. tostring(def.class))
-				expect.eq(type(def.cross), "table", id .. ".cross")
-				for _, key in { "rest", "move", "aim", "perShot", "max" } do
-					local n = def.cross[key]
-					expect.truthy(type(n) == "number" and n >= 0, id .. ".cross." .. key)
-				end
-				expect.truthy(def.cross.recover > 0, id .. ".cross.recover")
 			end
 		end,
 		["long classes are rifle, sniper and shotgun"] = function()

@@ -177,6 +177,7 @@ end
 local function release(player: Player)
 	jailedUntil[player] = nil
 	player:SetAttribute("Escaping", nil)
+	player:SetAttribute("Cutters", nil)
 	player:SetAttribute("Jailed", false)
 	player:SetAttribute("JailUntil", 0)
 	placeAt(player, "JailExit", 1)
@@ -232,6 +233,7 @@ local function syncCuffPrompts()
 				prompt:Destroy()
 			end
 			local made = Instance.new("ProximityPrompt")
+			made.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
 			made.Name = "CuffPrompt"
 			made.ActionText = "Arrest"
 			made.ObjectText = player.DisplayName
@@ -365,28 +367,51 @@ local function backToCell(player: Player, why: string)
 	jailedUntil[player] += CAUGHT_PENALTY
 	player:SetAttribute("JailUntil", ((player:GetAttribute("JailUntil") :: number?) or 0) + CAUGHT_PENALTY)
 	player:SetAttribute("Escaping", nil)
+	player:SetAttribute("Cutters", nil)
 	placeAt(player, "JailCell", player:GetAttribute("JailCell") :: number?)
 	Notify.send(player, `{why} +{CAUGHT_PENALTY} s`, "bad")
 	print(`[Arrest] {player.Name} caught escaping ({why})`)
 end
 
-local function escape(player: Player)
+local function escape(player: Player, outTag: string?)
 	jailedUntil[player] = nil
+	-- Escaped before Jailed: PrisonService tells an escape from a release by it when Jailed changes.
+	player:SetAttribute("Escaped", true)
 	player:SetAttribute("Jailed", false)
 	player:SetAttribute("JailUntil", 0)
 	player:SetAttribute("Escaping", nil)
-	player:SetAttribute("Escaped", true)
-	placeAt(player, "JailWallOut", 1)
+	player:SetAttribute("Cutters", nil)
+	placeAt(player, outTag or "JailWallOut", 1)
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	HeatService:Crime(player, "JailEscape", if root then root.Position else nil)
-	Notify.send(player, "You're over the wall. Lose the cops!", "heat")
+	Notify.send(player, "You're out. Lose the cops!", "heat")
 	Analytics.count(player, "JailEscape", nil)
 	print(`[Arrest] {player.Name} escaped the Lockup`)
+end
+
+-- For PrisonService: jobs, officers and the service gate.
+function ArrestService:Reduce(player: Player, seconds: number)
+	local ends = jailedUntil[player]
+	if ends then
+		jailedUntil[player] = ends - seconds
+		player:SetAttribute("JailUntil", ((player:GetAttribute("JailUntil") :: number?) or 0) - seconds)
+	end
+end
+
+function ArrestService:Caught(player: Player, why: string)
+	backToCell(player, why)
+end
+
+function ArrestService:Escape(player: Player, outTag: string)
+	if jailedUntil[player] then
+		escape(player, outTag)
+	end
 end
 
 local function setupEscape()
 	for _, vent in CollectionService:GetTagged("JailVent") do
 		local prompt = Instance.new("ProximityPrompt")
+		prompt.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
 		prompt.ActionText = "Pry vent"
 		prompt.ObjectText = "Vent"
 		prompt.HoldDuration = VENT_HOLD
@@ -407,6 +432,7 @@ local function setupEscape()
 	end
 	for _, wall in CollectionService:GetTagged("JailWall") do
 		local prompt = Instance.new("ProximityPrompt")
+		prompt.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
 		prompt.ActionText = "Climb wall"
 		prompt.ObjectText = "Lockup wall"
 		prompt.HoldDuration = WALL_HOLD
@@ -414,12 +440,13 @@ local function setupEscape()
 		prompt.RequiresLineOfSight = false
 		prompt.Parent = wall
 		prompt.Triggered:Connect(function(player: Player)
-			if
-				jailedUntil[player] ~= nil
-				and player:GetAttribute("Escaping") == "yard"
-				and near(player, wall :: BasePart, 12)
-			then
+			if jailedUntil[player] == nil or not near(player, wall :: BasePart, 12) then
+				return
+			end
+			if player:GetAttribute("Escaping") == "yard" then
 				escape(player)
+			else
+				Notify.send(player, "You need a sheet rope. Try your cell's vent.", "info")
 			end
 		end)
 	end
@@ -447,7 +474,7 @@ local function escapeTick()
 		if state == "duct" and exit and Zones.contains(exit, root.Position) then
 			player:SetAttribute("Escaping", "yard")
 			placeAt(player, "LaundryDrop", 1)
-			Notify.send(player, "Cross the yard. Stay out of the light!", "info")
+			Notify.send(player, "Rope! Climb the southwest wall, dodge the light", "info")
 		elseif state == "yard" and light and beamDir and pivotPos then
 			local range = (light:GetAttribute("Range") :: number?) or 150
 			local half = math.rad((light:GetAttribute("HalfAngle") :: number?) or 7)

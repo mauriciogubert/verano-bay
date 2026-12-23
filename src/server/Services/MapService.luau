@@ -4,14 +4,36 @@
 -- Each blip is a Configuration with attributes Kind ("store" | "jewelry" | "bank" |
 -- "safehouse" | "gunshop" | "dealer" | "police" | "hospital"), Label and Position.
 -- Robbery blips also mirror the robbery model's state attributes (State, ReopensAt,
--- OpensAt, ClosesAt, StepsLeft, Robbers) and carry RobberyId, for the phone's Jobs app
--- and the robbery banner.
+-- OpensAt, ClosesAt, StepsLeft, Objective, Alarm, EndsAt, Loot..., DrillLeft) and carry
+-- RobberyId and RobberyKind, for the phone's Jobs app, the heist HUD and the contract board.
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local ROBBERY_KIND = { CornerStore = "store", Jewelry = "jewelry", Bank = "bank" }
-local MIRRORED = { "State", "ReopensAt", "OpensAt", "ClosesAt", "StepsLeft" }
+local ROBBERY_KIND = {
+	CornerStore = "store",
+	Jewelry = "jewelry",
+	Bank = "bank",
+	Watches = "watches",
+	Casino = "casino",
+	Airport = "airport",
+	Exotic = "exotic",
+	Train = "train",
+}
+local MIRRORED = {
+	"State",
+	"ReopensAt",
+	"OpensAt",
+	"ClosesAt",
+	"StepsLeft",
+	"Objective",
+	"Alarm",
+	"EndsAt",
+	"LootTaken",
+	"LootTotal",
+	"LootGoal",
+	"DrillLeft",
+}
 
 local MapService = {}
 
@@ -57,12 +79,21 @@ function MapService:Start()
 		local blip = add(kind, if type(label) == "string" then label else model.Name, model)
 		if blip then
 			blip:SetAttribute("RobberyId", model.Name)
+			blip:SetAttribute("RobberyKind", model:GetAttribute("Kind"))
 			for _, name in MIRRORED do
 				local function sync()
 					blip:SetAttribute(name, model:GetAttribute(name))
 				end
 				sync()
 				model:GetAttributeChangedSignal(name):Connect(sync)
+			end
+			if model:GetAttribute("Moving") == true then
+				task.spawn(function()
+					while model.Parent do
+						task.wait(1)
+						blip:SetAttribute("Position", centerOf(model))
+					end
+				end)
 			end
 		end
 	end
@@ -76,8 +107,22 @@ function MapService:Start()
 	for _, counter in CollectionService:GetTagged("DealerCounter") do
 		add("dealer", "Bayview Motors", counter)
 	end
+	for _, pad in CollectionService:GetTagged("CarDelivery") do
+		add("garage", "Night Heron Garage", pad)
+	end
+	for _, bay in CollectionService:GetTagged("ModShop") do
+		if bay:GetAttribute("Blip") == true then
+			add("mods", "Torque Bros garage", bay)
+		end
+	end
+	for _, pad in CollectionService:GetTagged("BikePad") do
+		add("bike", "Ramp bike", pad)
+	end
 	for _, desk in CollectionService:GetTagged("PoliceStation") do
-		add("police", "Verano PD", desk)
+		add("police", (desk:GetAttribute("Label") :: string?) or "Police", desk)
+	end
+	for _, exit in CollectionService:GetTagged("ArmyExit") do
+		add("army", "Fort Gannet", exit)
 	end
 	for _, spot in CollectionService:GetTagged("HospitalSpawn") do
 		add("hospital", "St. Ines", spot)

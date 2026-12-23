@@ -3,6 +3,8 @@
 -- (see Shared/Vehicles/Crumple and VehicleService:Crumple). The nose, tail, flanks or roof are squashed, small
 -- parts near the hit bend, sag and fall off, glass goes and the paint scuffs. It works on the skin parts each
 -- welded to the root by a Weld named "SkinWeld" (Skins.attach): the weld's C0 and the part's Size are re-posed.
+-- Past WEAR_LEVEL the body shells (parts nearly as long as the car) are swapped for their crashed versions: meshes baked
+-- with Crumple.dent by ServerStorage.Tools.BakeDents, one per part and side.
 -- Anchored proxies (distant traffic) never crumple.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -18,13 +20,20 @@ local EASE_RATE = 9 -- per second: a crash reads as a quick crunch
 local RETRY_SECONDS = 0.5 -- how often a car that is not ready yet is checked again
 local SHELL_FRACTION = 0.6 -- a part longer than this share of the car is a shell, not a piece
 local GLASS_TRANSPARENCY = 0.15
-local GLASS_BREAK = 0.5 -- zone level at which glass goes
+local GLASS_BREAK = 0.7 -- zone level at which glass goes
+local WHEEL_OFF = 0.88 -- a wheel in a corner hit harder than this comes off
 local FALL_LEVEL = 0.85 -- zone level at which outer pieces fall off
 local FALL_SHARE = 0.35 -- the outermost share of a zone's pieces that fall off
 local MAX_DEBRIS = 40
 local DEBRIS_SECONDS = 8
 local DEBRIS_COLLIDE_DELAY = 0.25
+local WEAR_LEVEL = 0.3 -- zone level from which the shells wear their crashed mesh
+local SECOND_ZONE = 0.4 -- how much the other zones still squash a body that wears a crashed mesh
+local BAKED_LEVEL = 0.85 -- the level those were baked at
+local CHAR_COLOR = Color3.fromRGB(24, 22, 22)
 local SCUFF_COLOR = Color3.fromRGB(45, 45, 48)
+
+type Bent = { size: Vector3, centre: Vector3, half: Vector3 } -- the crashed mesh a shell wears, like the rest pose
 
 type PartRec = {
 	part: BasePart,
@@ -47,6 +56,8 @@ type PartRec = {
 	fallen: boolean, -- the debris copy has been made
 	isCover: boolean, -- a plain plate over a brand mark (tools/studio/ImportSkins)
 	host: PartRec?, -- for a cover: the part whose mark it hides
+	bent: Bent?,
+	original: MeshPart?, -- the straight mesh, kept once it has been swapped
 	nowPos: Vector3, -- the last pose: centre in car space,
 	nowBend: CFrame, -- rotation added about that centre,
 	nowScale: Vector3, -- and scale applied per car axis
@@ -62,6 +73,10 @@ type CarRec = {
 	target: Crumple.State,
 	shown: Crumple.State,
 	applied: Crumple.State,
+	dented: Instance?, -- this model's crashed meshes
+	worn: string?, -- the zone whose crashed meshes are on
+	boxCentre: Vector3,
+	boxSize: Vector3,
 	primed: boolean, -- the car has been in range at least once; before that its state is not a live crash
 	connections: { RBXScriptConnection },
 }
@@ -205,6 +220,7 @@ end
 
 -- Size scaled per car axis. With onlyBelow, an axis whose scale is above 0.97 is left alone.
 local function scaledSize(p: PartRec, scale: Vector3, onlyBelow: boolean): Vector3
+	local rest = if p.bent then p.bent.size else p.restSize
 	local factor = { 1, 1, 1 }
 	for i = 1, 3 do
 		local s = component(scale, i)
@@ -213,20 +229,123 @@ local function scaledSize(p: PartRec, scale: Vector3, onlyBelow: boolean): Vecto
 			factor[j] *= s
 		end
 	end
-	return Vector3.new(p.restSize.X * factor[1], p.restSize.Y * factor[2], p.restSize.Z * factor[3])
+	return Vector3.new(rest.X * factor[1], rest.Y * factor[2], rest.Z * factor[3])
+end
+
+-- Where the crashed meshes have this point of the car (the bake works from the middle of the body's box).
+local function dentPoint(rec: CarRec, zone: string, v: Vector3): Vector3
+	local s = Crumple.new()
+	setLevel(s, zone, BAKED_LEVEL)
+	local q, size = v - rec.boxCentre, rec.boxSize
+	local seed = (rec.dented :: Instance):GetAttribute("Seed") :: number? or 0
+	return rec.boxCentre + Vector3.new(Crumple.dent(q.X, q.Y, q.Z, s, size.X / 2, size.Z / 2, 0.12 * size.Y, 0, seed))
+end
+
+-- The zone to show with crashed meshes: the worst hit one.
+local function worstZone(rec: CarRec, s: Crumple.State): string?
+	if rec.dented == nil then
+		return nil
+	end
+	local best, worst: string? = WEAR_LEVEL, nil
+	for _, zone in { "Front", "Rear", "Left", "Right" } do
+		if level(s, zone) > best then
+			best, worst = level(s, zone), zone
+		end
+	end
+	return worst
+end
+
+local function wear(rec: CarRec, zone: string?)
+	if rec.worn == zone then
+		return
+	end
+	rec.worn = zone
+	for _, p in rec.parts do
+		if p.kind ~= "shell" or not p.part:IsA("MeshPart") then
+			continue
+		end
+		local crashed = zone and (rec.dented :: Instance):FindFirstChild(p.part.Name .. "_" .. zone)
+		if crashed and crashed:IsA("MeshPart") then
+			if p.original == nil then
+				local copy = p.part:Clone() :: MeshPart
+				copy:ClearAllChildren()
+				p.original = copy
+			end
+			p.part:ApplyMesh(crashed)
+			local half = crashed.Size / 2
+			local x, y, z = p.restRot.XVector * half.X, p.restRot.YVector * half.Y, p.restRot.ZVector * half.Z
+			p.bent = {
+				size = crashed.Size,
+				centre = p.restC0:PointToWorldSpace(crashed:GetAttribute("Offset") :: Vector3),
+				half = Vector3.new(
+					math.abs(x.X) + math.abs(y.X) + math.abs(z.X),
+					math.abs(x.Y) + math.abs(y.Y) + math.abs(z.Y),
+					math.abs(x.Z) + math.abs(y.Z) + math.abs(z.Z)
+				),
+			}
+		elseif p.original then
+			p.part:ApplyMesh(p.original)
+			p.bent = nil
+		end
+	end
+end
+
+-- Where a wheel has got to on a bent car, for VehicleFxController: how its mount has moved (car space), how it leans, and
+-- whether it has come off. mount is the wheel's place on the straight car.
+function CrumpleController:Wheel(model: Model, mount: Vector3): (Vector3, CFrame, boolean)
+	local entry = entries[model]
+	local rec = if entry then entry.rec else nil
+	if rec == nil then
+		return Vector3.zero, CFrame.identity, false
+	end
+	local s = rec.shown
+	local front, side = mount.Z < 0, mount.X < 0
+	local along = if front then s.Front else s.Rear
+	local across = if side then s.Left else s.Right
+	if along < 0.02 and across < 0.02 then
+		return Vector3.zero, CFrame.identity, false
+	end
+	local hw, hl = rec.halfWidth, rec.halfLength
+	-- The hub sits behind the metal that is crushed first, so it moves less than the skin does.
+	local x = Crumple.warpX(mount.X, hw, s.Left, s.Right)
+	local z = Crumple.warpZ(mount.Z, hl, s.Front, s.Rear)
+	local seed = math.floor(mount.X * 31 + mount.Z * 17)
+	local out = if side then -1 else 1
+	local lean = math.rad((along * 9 + across * 20) * (0.6 + 0.4 * math.abs(Crumple.jitter(seed, 4))))
+	local toe = math.rad((along * 16 + across * 7) * Crumple.jitter(seed, 5))
+	local gone = math.max(along, across) >= WHEEL_OFF and Crumple.jitter(seed, 6) > -0.2
+	return Vector3.new((x - mount.X) * 0.85, across * 0.18, (z - mount.Z) * 0.85), CFrame.Angles(0, toe, lean * out), gone
 end
 
 -- quiet: the car was already wrecked when first seen, so nothing falls off in front of the player.
 local function poseCar(rec: CarRec, s: Crumple.State, quiet: boolean)
 	local peak = peakLevel(s)
+	local car = rec.root.Parent
+	local char = if car and car:GetAttribute("Wreck") == true then 0.86 else 0 -- burnt out: black all over
 	local hw, hl, ys = rec.halfWidth, rec.halfLength, rec.yStart
+	wear(rec, worstZone(rec, s))
+	local worn = rec.worn
+	local whole = s
+	if worn then
+		-- The crashed meshes already have this zone's damage; only the others still squash them.
+		s = copyState(s)
+		for _, zone in Crumple.ZONES do
+			setLevel(s, zone, if zone == worn then 0 else level(s, zone) * SECOND_ZONE)
+		end
+	end
 	for _, p in rec.parts do
 		if peak < 0.0005 then
 			restorePart(p)
 			continue
 		end
-		local lo = p.centre - p.half
-		local hi = p.centre + p.half
+		local centre, half = p.centre, p.half
+		if p.bent then
+			centre, half = p.bent.centre, p.bent.half
+		elseif worn then
+			centre = dentPoint(rec, worn, centre)
+		end
+		local lo = centre - half
+		local hi = centre + half
 		local x0 = Crumple.warpX(lo.X, hw, s.Left, s.Right)
 		local x1 = Crumple.warpX(hi.X, hw, s.Left, s.Right)
 		local y0 = Crumple.warpY(lo.Y, ys, s.Top)
@@ -234,7 +353,7 @@ local function poseCar(rec: CarRec, s: Crumple.State, quiet: boolean)
 		local z0 = Crumple.warpZ(lo.Z, hl, s.Front, s.Rear)
 		local z1 = Crumple.warpZ(hi.Z, hl, s.Front, s.Rear)
 		local newCentre = Vector3.new((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
-		local restExtent = p.half * 2
+		local restExtent = half * 2
 		local scale = Vector3.new(
 			if restExtent.X > 0 then (x1 - x0) / restExtent.X else 1,
 			if restExtent.Y > 0 then (y1 - y0) / restExtent.Y else 1,
@@ -247,25 +366,25 @@ local function poseCar(rec: CarRec, s: Crumple.State, quiet: boolean)
 			local follow = CFrame.new(newCentre) * p.restRot
 			local plate = p.restSize
 			local hostLevel = peak
-			if host ~= nil then
+			if host ~= nil and not host.bent then
 				local offset = (p.centre - host.centre) * host.nowScale
 				follow = CFrame.new(host.nowPos) * host.nowBend * CFrame.new(offset) * p.restRot
 				plate = scaledSize(p, host.nowScale, false)
 				if host.kind == "piece" then
-					hostLevel = level(s, host.zone)
+					hostLevel = level(whole, host.zone)
 				end
 			end
 			local tint = if p.isPaint then p.restColor:Lerp(SCUFF_COLOR, 0.3 * hostLevel) else p.restColor
 			writePart(p, plate, follow, p.restTransparency, tint)
 			continue
 		end
-		local zoneLevel = if p.kind == "shell" then peak else level(s, p.zone)
+		local zoneLevel = if p.kind == "shell" then peak else level(whole, p.zone)
 
 		local c0: CFrame
 		local size: Vector3
 		if p.kind == "shell" then
 			size = scaledSize(p, scale, false)
-			c0 = CFrame.new(newCentre - p.centre) * p.restC0
+			c0 = CFrame.new(newCentre) * p.restRot
 			p.nowPos, p.nowBend, p.nowScale = newCentre, CFrame.identity, scale
 		else
 			size = scaledSize(p, scale, true)
@@ -306,6 +425,9 @@ local function poseCar(rec: CarRec, s: Crumple.State, quiet: boolean)
 		local color = p.restColor
 		if p.isPaint then
 			color = p.restColor:Lerp(SCUFF_COLOR, 0.3 * zoneLevel)
+		end
+		if char > 0 then
+			color = color:Lerp(CHAR_COLOR, char)
 		end
 		writePart(p, size, c0, transparency, color)
 	end
@@ -371,6 +493,8 @@ local function buildRecord(model: Model, root: BasePart, skin: Model): CarRec?
 			fallen = false,
 			isCover = inst:GetAttribute("Cover") == true,
 			host = nil,
+			bent = nil,
+			original = nil,
 			nowPos = centre,
 			nowBend = CFrame.identity,
 			nowScale = Vector3.new(1, 1, 1),
@@ -458,6 +582,9 @@ local function buildRecord(model: Model, root: BasePart, skin: Model): CarRec?
 	end
 	parts = ordered
 
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local bakes = assets and assets:FindFirstChild("Dented")
+	local dented = if bakes and type(id) == "string" then bakes:FindFirstChild(id) else nil
 	local target = Crumple.decode(model:GetAttribute("Crumple"))
 	return {
 		root = root,
@@ -469,6 +596,10 @@ local function buildRecord(model: Model, root: BasePart, skin: Model): CarRec?
 		target = target,
 		shown = copyState(target),
 		applied = Crumple.new(),
+		dented = dented,
+		worn = nil,
+		boxCentre = Vector3.new(minX + maxX, minY + maxY, minZ + maxZ) / 2,
+		boxSize = Vector3.new(maxX - minX, maxY - minY, maxZ - minZ),
 		primed = false,
 		connections = {},
 	}
@@ -530,6 +661,13 @@ local function track(model: Model)
 		entry.connections,
 		model.ChildAdded:Connect(function()
 			tryReady(entry)
+		end)
+	)
+	-- New paint: the resting colours are read again (once the garage lets go of the car).
+	table.insert(
+		entry.connections,
+		model:GetAttributeChangedSignal("Mods"):Connect(function()
+			dropRecord(entry)
 		end)
 	)
 	tryReady(entry)

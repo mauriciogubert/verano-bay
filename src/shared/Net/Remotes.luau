@@ -22,9 +22,11 @@ local Remotes: { [string]: RemoteDef } = {
 	-- Traffic (Phase 2). Logical-tier cars near each player at 10 Hz, 7 bytes each (6.4).
 	-- Carjacking uses the car's ProximityPrompt, so it needs no remote.
 	TrafficSnapshot = { dir = "s2c", reliable = false },
+	-- Where this client's own crowd is on foot nearby, "x z vx vz;..." in whole studs, so that cars brake for them too.
+	CrowdOnFoot = { dir = "c2s", reliable = false, args = { { type = "string", maxLen = 700 } }, ratePerSec = 6, burst = 9 },
 	-- Studio-only: a fake gunshot at the player's position (no handler on live servers).
 	DebugGunshot = { dir = "c2s", reliable = true, args = {}, ratePerSec = 2, burst = 3 },
-	-- Phase 3. Notify(text, kind) shows a toast; kind is "info" | "good" | "bad" | "heat".
+	-- Phase 3. Notify(text, kind) shows a toast; kind is "info" | "good" | "bad" | "heat" | "doom" (red).
 	Notify = { dir = "s2c", reliable = true },
 	-- Studio-only: set your own Heat level (no handler on live servers).
 	-- Weapons (Phase 3d). FireWeapon(weaponId, origin, direction); the server re-casts.
@@ -36,6 +38,24 @@ local Remotes: { [string]: RemoteDef } = {
 		burst = 20,
 	},
 	Reload = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 8 } }, ratePerSec = 2, burst = 4 },
+	-- Witnesses (WitnessService). The ambient crowd lives on the client, so it is asked for a caller there:
+	-- WitnessNeeded(id, pos) -> CitizenCall(id, "start" | "done" | "stop"). CitizenHurt(kind, pos): a citizen of
+	-- this client's crowd was shot, run over or blown up; the server only uses it as a crime somebody may report.
+	WitnessNeeded = { dir = "s2c", reliable = true },
+	CitizenCall = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "number", integer = true, min = 1, max = 1e9 }, { type = "string", maxLen = 6 } },
+		ratePerSec = 4,
+		burst = 8,
+	},
+	CitizenHurt = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "string", maxLen = 6 }, { type = "Vector3" } },
+		ratePerSec = 3,
+		burst = 6,
+	},
 	-- HitConfirm(kind, headshot): kind is "player" | "npc" | "vehicle".
 	HitConfirm = { dir = "s2c", reliable = false },
 	-- Gun shop. ShopOpen(shopKind) opens the panel; the server re-checks the counter.
@@ -49,10 +69,37 @@ local Remotes: { [string]: RemoteDef } = {
 		burst = 6,
 	},
 	BuyArmor = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
+	-- Gear and supplies, by their Config/Items id.
+	BuyItem = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 12 } }, ratePerSec = 4, burst = 8 },
+	-- Inventory. Slots are named by address (Logic/Inventory). InvMove(from, to, n): n 0 = the whole stack, to "q" =
+	-- quick move. InvUse(slot): use a consumable, put gear on or off. InvEquip(segment): the weapon on that wheel
+	-- segment into the hands, 0 = bare hands. InvSync(model) answers each of them and every other change.
+	InvMove = {
+		dir = "c2s",
+		reliable = true,
+		args = {
+			{ type = "string", maxLen = 6 },
+			{ type = "string", maxLen = 6 },
+			{ type = "number", integer = true, min = 0, max = 99 },
+		},
+		ratePerSec = 12,
+		burst = 24,
+	},
+	InvUse = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 6 } }, ratePerSec = 4, burst = 8 },
+	-- The bandage in the hand onto a broken limb (Logic/Limbs).
+	InvBandage = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 8 } }, ratePerSec = 3, burst = 6 },
+	InvEquip = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "number", integer = true, min = 0, max = 8 } },
+		ratePerSec = 6,
+		burst = 12,
+	},
+	InvSync = { dir = "s2c", reliable = true },
 	DebugSetHeat = {
 		dir = "c2s",
 		reliable = true,
-		args = { { type = "number", integer = true, min = 0, max = 5 } },
+		args = { { type = "number", integer = true, min = 0, max = 6 } },
 		ratePerSec = 2,
 		burst = 4,
 	},
@@ -63,10 +110,35 @@ local Remotes: { [string]: RemoteDef } = {
 	DeploySpikes = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
 	-- Blips(list): police see wanted players, crews see each other. 1 Hz.
 	Blips = { dir = "s2c", reliable = true },
-	-- Bank vault hack (Phase 4d): a click while the marker moves; the server times it.
-	BankHack = { dir = "c2s", reliable = true, args = {}, ratePerSec = 4, burst = 6 },
-	-- HackState(active, startServerTime, hits, lockedUntil) for the hacker's panel.
-	HackState = { dir = "s2c", reliable = true },
+	-- NpcShotFx(from, to, kind): an officer, guard, soldier or helicopter fired. kind: "gun" | "heavy" | "taser".
+	NpcShotFx = { dir = "s2c", reliable = false },
+	-- BlastFx(pos, radius, mine): an explosion that is not a grenade; mine: this player set it off.
+	BlastFx = { dir = "s2c", reliable = true },
+	-- Tanks. TankAim(yaw, pitch) in radians from the hull, TankFire(aim point); ShellFx(from, to, seconds).
+	TankAim = { dir = "c2s", reliable = false, args = { { type = "number", min = -10, max = 10 }, { type = "number", min = -2, max = 2 } }, ratePerSec = 12, burst = 18 },
+	TankFire = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
+	ShellFx = { dir = "s2c", reliable = true },
+	-- Quick-time events. QteStart({ id, seed, stages, windowMul, difficulty, title, subtitle, part }): both sides build
+	-- the same plan. QteResult(id, inputs) and QteCancel(id, inputs) carry Logic/Qte's encoded input list; the server
+	-- judges it. QteStop(id): the server ended the event.
+	QteStart = { dir = "s2c", reliable = true },
+	QteResult = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "number", integer = true, min = 1 }, { type = "string", maxLen = 2400 } },
+		ratePerSec = 2,
+		burst = 4,
+	},
+	QteCancel = {
+		dir = "c2s",
+		reliable = true,
+		args = { { type = "number", integer = true, min = 1 }, { type = "string", maxLen = 2400 } },
+		ratePerSec = 2,
+		burst = 4,
+	},
+	QteStop = { dir = "s2c", reliable = true },
+	-- HeistTake(robberyKind, stepKind, site): the player finished a step of a robbery.
+	HeistTake = { dir = "s2c", reliable = true },
 	-- Crews and passive mode (Phase 4e). Players are named by UserId.
 	CrewInvite = {
 		dir = "c2s",
@@ -89,10 +161,21 @@ local Remotes: { [string]: RemoteDef } = {
 	DealerOpen = { dir = "s2c", reliable = true },
 	BuyCar = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 20 } }, ratePerSec = 1, burst = 2 },
 	SpawnCar = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 40 } }, ratePerSec = 1, burst = 2 },
+	-- Locks (LockService). KeyScan(lock id): find the owner of a smart-key car. KeyCopy(on): the phone is held up to
+	-- them. KeyUnlock(lock id): open it from here with the copied key. ToggleLock: your own car's doors.
+	KeyScan = { dir = "c2s", reliable = true, args = { { type = "number", integer = true, min = 1, max = 1e9 } }, ratePerSec = 2, burst = 4 },
+	KeyCopy = { dir = "c2s", reliable = true, args = { { type = "boolean" } }, ratePerSec = 6, burst = 10 },
+	KeyUnlock = { dir = "c2s", reliable = true, args = { { type = "number", integer = true, min = 1, max = 1e9 } }, ratePerSec = 2, burst = 4 },
+	ToggleLock = { dir = "c2s", reliable = true, args = {}, ratePerSec = 2, burst = 4 },
+	-- Garages (ModShopService): in the bay, buy (Logic/CarMods kind and value, or "repair" | "tracker" | "register"), out.
+	ModOpen = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 3 },
+	ModBuy = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 10 }, { type = "string", maxLen = 14 } }, ratePerSec = 4, burst = 8 },
+	ModClose = { dir = "c2s", reliable = true, args = {}, ratePerSec = 2, burst = 4 },
 	BuyBagTier = { dir = "c2s", reliable = true, args = {}, ratePerSec = 1, burst = 2 },
 	-- Combat and movement rework. MoveState is one of Walk Sprint Slide Dive Prone Roll Vault Crouch
 	-- WallRun Sidestep (Logic/Movement.names; a Vault is always a ledge grab);
-	-- AimPitch is the barrel pitch in radians (unreliable: only the newest value matters).
+	-- AimPitch(pitch, lookYaw): the barrel's (or the look's) pitch and the camera's yaw, radians (unreliable: only the
+	-- newest value matters).
 	MoveState = {
 		dir = "c2s",
 		reliable = true,
@@ -103,7 +186,7 @@ local Remotes: { [string]: RemoteDef } = {
 	AimPitch = {
 		dir = "c2s",
 		reliable = false,
-		args = { { type = "number", min = -1.6, max = 1.6 } },
+		args = { { type = "number", min = -1.6, max = 1.6 }, { type = "number", min = -3.2, max = 3.2 } },
 		ratePerSec = 12,
 		burst = 16,
 	},

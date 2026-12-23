@@ -54,8 +54,7 @@ return function(): string
 	local head = (player.Character :: Model):FindFirstChild("Head") :: BasePart
 
 	-- 1. Wrong types and out-of-range values on every c2s remote.
-	local junk =
-		{ nil, 0 / 0, math.huge, -1, 1e9, "x", string.rep("a", 500), true, Vector3.new(0 / 0, 0, 0), {}, workspace }
+	local junk = { nil, 0 / 0, math.huge, -1, 1e9, "x", string.rep("a", 500), true, Vector3.new(0 / 0, 0, 0), {}, workspace }
 	for _, remote in remotes:GetChildren() do
 		if remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent") then
 			for _, a in junk do
@@ -90,8 +89,9 @@ return function(): string
 	fire("SetTeam", "Police") -- rank 1
 	fire("SpawnCruiser") -- not on duty
 	fire("DeploySpikes") -- not on duty
-	for _ = 1, 20 do
-		fire("BankHack") -- no hack session
+	for id = 1, 20 do
+		fire("QteResult", id, "") -- no event running, or an instant result
+		fire("QteCancel", id, "")
 	end
 	fire("CrewInvite", player.UserId) -- yourself
 	fire("CrewAnswer", 1, true) -- no such invite

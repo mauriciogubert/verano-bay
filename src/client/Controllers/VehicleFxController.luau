@@ -16,6 +16,10 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Vehicles = require(Shared:WaitForChild("Config"):WaitForChild("Vehicles") :: ModuleScript)
 local VehicleMath = require(Shared:WaitForChild("Logic"):WaitForChild("VehicleMath") :: ModuleScript)
 local Graybox = require(Shared:WaitForChild("Vehicles"):WaitForChild("Graybox") :: ModuleScript)
+local CarMods = require(Shared:WaitForChild("Logic"):WaitForChild("CarMods") :: ModuleScript)
+local Wheels = require(Shared:WaitForChild("Vehicles"):WaitForChild("Wheels") :: ModuleScript)
+local Voxel = require(Shared:WaitForChild("Fx"):WaitForChild("Voxel") :: ModuleScript)
+local CrumpleController = require(script.Parent:WaitForChild("CrumpleController") :: ModuleScript)
 local VehicleController = require(script.Parent:WaitForChild("VehicleController") :: ModuleScript)
 
 local NEAR = 300 -- studs: cars closer than this get wheels and sound
@@ -39,7 +43,7 @@ type CarFx = {
 	spec: Vehicles.VehicleSpec,
 	root: BasePart,
 	wheels: { BasePart },
-	hubs: { BasePart },
+	mods: any, -- the attribute the wheels were made from
 	red: BasePart?,
 	blue: BasePart?,
 	offsets: { Vector3 },
@@ -52,6 +56,9 @@ type CarFx = {
 	lastHealth: number,
 	lastSpeed: number,
 	flash: number,
+	lost: { boolean }, -- wheels that have come off
+	burn: string, -- "" | "smoke" | "black" | "fire"
+	stopBurn: { () -> () },
 }
 
 local VehicleFxController = {}
@@ -79,34 +86,27 @@ local function attach(model: Model): CarFx?
 	if spec == nil or root == nil then
 		return nil
 	end
+	local modText = model:GetAttribute("ModsPreview") or model:GetAttribute("Mods")
+	local mods = CarMods.decode(modText)
 
 	local wheels: { BasePart } = {}
-	local hubs: { BasePart } = {}
+	local offsets = Graybox.mountOffsets(spec)
+	if spec.bike then
+		-- A bike rides on four contact points but shows one wheel at each end, on the centre line.
+		for i, o in offsets do
+			offsets[i] = Vector3.new(0, o.Y, o.Z)
+		end
+	end
 	for i = 1, 4 do
-		local wheel = Instance.new("Part")
+		local wheel = Wheels.make(spec, mods)
 		wheel.Name = `{model.Name}_Wheel{i}`
-		wheel.Shape = Enum.PartType.Cylinder
-		wheel.Size = Vector3.new(0.9, spec.wheelRadius * 2, spec.wheelRadius * 2)
-		wheel.Color = Color3.fromRGB(25, 25, 28)
-		wheel.Material = Enum.Material.SmoothPlastic
 		wheel.Anchored = true
-		wheel.CanCollide = false
-		wheel.CanQuery = false
-		wheel.CanTouch = false
 		wheel.CastShadow = true
-		local hub = Instance.new("Part")
-		hub.Name = "Hub"
-		hub.Size = Vector3.new(0.95, spec.wheelRadius * 1.1, 0.35)
-		hub.Color = Color3.fromRGB(170, 170, 175)
-		hub.Material = Enum.Material.Metal
-		hub.Anchored = true
-		hub.CanCollide = false
-		hub.CanQuery = false
-		hub.CanTouch = false
-		hub.Parent = wheel
+		if (spec.bike and i % 2 == 0) or spec.tracks then
+			wheel.Transparency = 1 -- its twin is in the same place
+		end
 		wheel.Parent = fxFolder
 		table.insert(wheels, wheel)
-		table.insert(hubs, hub)
 	end
 
 	local emitter = Instance.new("AudioEmitter")
@@ -133,10 +133,10 @@ local function attach(model: Model): CarFx?
 		spec = spec,
 		root = root,
 		wheels = wheels,
-		hubs = hubs,
+		mods = modText,
 		red = model:FindFirstChild("LightbarRed") :: BasePart?,
 		blue = model:FindFirstChild("LightbarBlue") :: BasePart?,
-		offsets = Graybox.mountOffsets(spec),
+		offsets = offsets,
 		spin = 0,
 		wheelsPlaced = false,
 		driveState = VehicleMath.newDriveState(),
@@ -146,6 +146,9 @@ local function attach(model: Model): CarFx?
 		lastHealth = (model:GetAttribute("Health") :: number?) or spec.health,
 		lastSpeed = 0,
 		flash = 0,
+		lost = { false, false, false, false },
+		burn = "",
+		stopBurn = {},
 	}
 
 	local function onHorn()
@@ -184,7 +187,52 @@ local function attach(model: Model): CarFx?
 	return fx
 end
 
+-- What comes out of the engine: grey smoke, black smoke, then flames (made of cubes, Fx.Voxel).
+local function burn(fx: CarFx, kind: string)
+	if fx.burn == kind then
+		return
+	end
+	fx.burn = kind
+	for _, stop in fx.stopBurn do
+		stop()
+	end
+	table.clear(fx.stopBurn)
+	if kind == "" then
+		return
+	end
+	local root = fx.root
+	local engine = root:FindFirstChild("Engine")
+	local function at(): CFrame?
+		if root.Parent == nil then
+			return nil
+		end
+		return if engine and engine:IsA("Attachment") then engine.WorldCFrame else root.CFrame
+	end
+	if kind == "fire" then
+		table.insert(fx.stopBurn, Voxel.fire(at, 4.2))
+		table.insert(fx.stopBurn, Voxel.smoke(at, 4.5, true))
+	else
+		table.insert(fx.stopBurn, Voxel.smoke(at, if kind == "black" then 3.6 else 2.2, kind == "black"))
+	end
+end
+
+-- A wheel that has come off rolls and bounces away on its own for a while.
+local function loseWheel(fx: CarFx, wheel: BasePart)
+	local loose = wheel:Clone()
+	loose.Anchored = false
+	loose.CanCollide = true
+	loose.Transparency = 0
+	loose.Parent = fxFolder
+	local out = wheel.Position - fx.root.Position
+	loose.AssemblyLinearVelocity = fx.root.AssemblyLinearVelocity * 0.7 + Vector3.new(out.X, 5, out.Z) * 2.2
+	loose.AssemblyAngularVelocity = fx.root.CFrame.RightVector * -18
+	task.delay(14, function()
+		loose:Destroy()
+	end)
+end
+
 local function detach(fx: CarFx)
+	burn(fx, "")
 	for _, c in fx.connections do
 		c:Disconnect()
 	end
@@ -247,18 +295,28 @@ local function update(fx: CarFx, dt: number, wheelsDue: boolean)
 	local rotation = cf.Rotation
 	if wheelsDue then
 		for i, wheel in fx.wheels do
-			local origin = cf:PointToWorldSpace(fx.offsets[i])
+			local shift, lean, gone = CrumpleController:Wheel(fx.model, fx.offsets[i])
+			if gone ~= fx.lost[i] then
+				fx.lost[i] = gone
+				if gone and fx.wheelsPlaced and not spec.bike then
+					loseWheel(fx, wheel)
+				end
+				wheel.Transparency = if gone then 1 else 0
+			end
+			local origin = cf:PointToWorldSpace(fx.offsets[i] + shift)
 			local hit = Workspace:Raycast(origin, up * -rayLength, fx.params)
 			local drop = if hit then hit.Distance - spec.wheelRadius else s.restLength
 			local center = origin - up * drop
-			local side = if fx.offsets[i].X < 0 then -1 else 1
 			local steer = if i <= 2 then CFrame.Angles(0, -math.rad(steerAngle), 0) else CFrame.identity
-			local wheelCf = CFrame.new(center) * rotation * steer * CFrame.Angles(fx.spin, 0, 0)
+			local wheelCf = CFrame.new(center) * rotation * steer * lean * CFrame.Angles(fx.spin, 0, 0)
 			wheel.CFrame = wheelCf
-			fx.hubs[i].CFrame = wheelCf * CFrame.new(side * 0.05, 0, 0)
 		end
 		fx.wheelsPlaced = true
 	end
+
+	-- The engine: smoking, then burning. A wreck that has blown up (attribute Wreck) smoulders.
+	local share = health / spec.health
+	burn(fx, if fx.model:GetAttribute("Wreck") == true then "black" elseif health <= 0 then "fire" elseif share < 0.22 then "black" elseif share < 0.45 then "smoke" else "")
 
 	-- Engine: two loops crossfaded by rpm, louder under load; silent when dead.
 	local players = fx.players
@@ -309,7 +367,7 @@ function VehicleFxController:Start()
 		-- Drop cars that left, lost their root, or drove out of range.
 		for model, fx in tracked do
 			local root = model.PrimaryPart
-			if model.Parent ~= vehicles or root ~= fx.root or (root.Position - eye).Magnitude > FAR then
+			if model.Parent ~= vehicles or root ~= fx.root or (model:GetAttribute("ModsPreview") or model:GetAttribute("Mods")) ~= fx.mods or (root.Position - eye).Magnitude > FAR then
 				detach(fx)
 				tracked[model] = nil
 			end

@@ -2,7 +2,8 @@
 -- Store clerks: every CornerStore robbery model gets one R6 clerk standing behind the
 -- register. The clerk is anchored (poses do the reacting, it never walks):
 --   threatened at gunpoint (ThreatenPrompt on the Head, shown by the client only while a
---     gun is aimed at it) -> hands up, the register hold is halved, Heat starts at once;
+--     gun is aimed at it) -> hands up, the register opens quicker; they call the police once
+--     the hands are down or the robber is gone;
 --   a gunshot within 40 studs -> cowers (unless the hands are already up);
 --   shot -> takes damage; at 0 it is knocked down and the crime is reported to witnesses.
 -- A cowering or handsUp clerk stands again 30 s after the last threat or shot; a downed
@@ -13,23 +14,22 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 
-local HeatService = require(script.Parent.HeatService)
-local PedestrianService = require(script.Parent.PedestrianService)
+local WitnessService = require(script.Parent.WitnessService)
 local RobberyService = require(script.Parent.RobberyService)
 local NpcRig = require(script.Parent.Parent.Util.NpcRig)
 local Notify = require(script.Parent.Parent.Util.Notify)
 local PoliceEvents = require(script.Parent.Parent.Util.PoliceEvents)
 local Zones = require(script.Parent.Parent.Util.Zones)
 
+local Body = require(game:GetService("ReplicatedStorage").Shared.Util.Body)
+
 local BEHIND = 3 -- studs behind the register
-local HEALTH = 50
 local THREATEN_RANGE = 25
 local THREATEN_SLACK = 2 -- latency allowance on the range check
 local GUNSHOT_RADIUS = 40
 local RESET_SECONDS = 30
 local RESPAWN_SECONDS = 90
 local RETRY_SECONDS = 5 -- a failed first build is retried this often
-local HOLD_MULTIPLIER = 0.5
 local HIP_HEIGHT = 3 -- R6 root part to the soles of the feet
 
 local SKINS = {
@@ -162,8 +162,8 @@ local function onThreaten(clerk: Clerk, player: Player)
 		clerk.prompt:SetAttribute("Blocked", true) -- the client gate hides a Blocked prompt
 	end
 	player:SetAttribute("Passive", false)
-	RobberyService:SetHoldMultiplier(clerk.store, HOLD_MULTIPLIER)
-	HeatService:Crime(player, "CornerStore", root.Position)
+	RobberyService:SetClerkHeld(clerk.store)
+	WitnessService:Report(player, "CornerStore", root.Position)
 	Notify.send(player, "Hands up! Rob the register", "good")
 end
 
@@ -173,10 +173,11 @@ local function threatPrompt(clerk: Clerk, rig: Model): ProximityPrompt?
 		return nil
 	end
 	local prompt = Instance.new("ProximityPrompt")
+	prompt.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
 	prompt.Name = "ThreatenPrompt"
 	prompt.ActionText = "Threaten"
 	prompt.ObjectText = "Clerk"
-	prompt.KeyboardKeyCode = Enum.KeyCode.F
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = THREATEN_RANGE
@@ -222,11 +223,7 @@ local function spawn(clerk: Clerk)
 	rig.Parent = folder
 	rig:PivotTo(CFrame.lookAt(pos, Vector3.new(clerk.register.Position.X, y, clerk.register.Position.Z)))
 	root.Anchored = true
-	local humanoid = rig:FindFirstChildOfClass("Humanoid")
-	if humanoid then
-		humanoid.MaxHealth = HEALTH
-		humanoid.Health = HEALTH
-	end
+	Body.setup(rig, "civilian")
 	clerk.rig = rig
 	clerk.state = "stand"
 	clerk.prompt = threatPrompt(clerk, rig)
@@ -254,8 +251,7 @@ local function knockDown(clerk: Clerk, shooter: Player?)
 	end
 	NpcRig.knockDown(rig)
 	if shooter and shooter.Parent == Players then
-		HeatService:Crime(shooter, "KnockdownCivilian", at)
-		PedestrianService:ReportCrime(shooter, "KnockdownCivilian", at)
+		WitnessService:Report(shooter, "KnockdownCivilian", at)
 		if shooter:GetAttribute("Police") == true then
 			PoliceEvents.strike:Fire(shooter, "knocked down a civilian")
 		end
@@ -265,7 +261,7 @@ end
 -- Public API --------------------------------------------------------------------------
 
 -- A shot at a model: true when it is one of our clerks (the hit is then handled here).
-function ClerkService:Shoot(model: Model, player: Player, damage: number): boolean
+function ClerkService:Shoot(model: Model, player: Player, damage: number, hit: Body.Hit?): boolean
 	local clerk = byRig[model]
 	if clerk == nil then
 		return false
@@ -275,7 +271,7 @@ function ClerkService:Shoot(model: Model, player: Player, damage: number): boole
 	if rig == nil or humanoid == nil or clerk.state == "down" then
 		return true
 	end
-	humanoid:TakeDamage(damage)
+	Body.take(rig, damage, hit)
 	if humanoid.Health <= 0 then
 		knockDown(clerk, player)
 		return true
@@ -310,6 +306,37 @@ function ClerkService:GetClerks(): { { store: string, state: string } }
 	local list = {}
 	for _, clerk in clerks do
 		table.insert(list, { store = clerk.store.Name, state = clerk.state })
+	end
+	return list
+end
+
+local function witnesses(pos: Vector3, radius: number)
+	local list = {}
+	for _, clerk in clerks do
+		local rig = clerk.rig
+		local root = if rig then rootOf(rig) else nil
+		if rig == nil or root == nil or (root.Position - pos).Magnitude > radius then
+			continue
+		end
+		table.insert(list, {
+			model = rig,
+			pos = root.Position + Vector3.new(0, 1.5, 0),
+			ok = function()
+				return clerk.rig == rig and clerk.state ~= "down"
+			end,
+			ready = function(criminal: Player)
+				local theirs = criminal.Character and criminal.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+				return clerk.state ~= "handsUp" or theirs == nil or (theirs.Position - root.Position).Magnitude > 28
+			end,
+			start = function()
+				clerk.resetAt = os.clock() + RESET_SECONDS
+				NpcRig.pose(rig, "stand")
+				NpcRig.setAnim(rig, "call")
+			end,
+			stop = function()
+				setPose(clerk, if clerk.state == "handsUp" then "stand" else clerk.state)
+			end,
+		})
 	end
 	return list
 end
@@ -393,6 +420,7 @@ function ClerkService:Init()
 end
 
 function ClerkService:Start()
+	WitnessService:AddSource(witnesses)
 	for _, model in CollectionService:GetTagged("Robbery") do
 		if model:IsA("Model") then
 			local ok, err = pcall(setup, model)

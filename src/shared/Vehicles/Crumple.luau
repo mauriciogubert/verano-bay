@@ -160,6 +160,58 @@ function Crumple.warpY(y: number, yStart: number, top: number): number
 	return y
 end
 
+-- Where a point of the body ends up, for the meshes that are bent vertex by vertex: the squashes above, plus a hood (and
+-- trunk lid) that buckles upward, a nose that sags and is pushed in further on one corner, flanks bowled in and a roof
+-- that caves, all with creases. Depends on the point only, so vertices that touch stay together.
+function Crumple.dent(
+	x: number,
+	y: number,
+	z: number,
+	s: State,
+	halfWidth: number,
+	halfLength: number,
+	yStart: number,
+	midY: number,
+	seed: number
+): (number, number, number)
+	local nx = Crumple.warpX(x, halfWidth, s.Left, s.Right)
+	local ny = Crumple.warpY(y, yStart, s.Top)
+	local nz = Crumple.warpZ(z, halfLength, s.Front, s.Rear)
+	local high = clamp01((y - midY) / math.max(0.1, yStart - midY))
+	local function crease(salt: number, size: number): number
+		return math.noise(x * size + seed * 0.37, y * size + salt * 9.1, z * size)
+	end
+	for _, e in { { s.Front, -1, 7 }, { s.Rear, 1, 8 } } do
+		local amount, way, salt = e[1], e[2], e[3]
+		local t = clamp01((way * z / halfLength - 0.2) / 0.8)
+		if amount > 0 and t > 0 then
+			local corner = clamp01(0.5 + Crumple.jitter(seed, salt) * x / halfWidth)
+			nz -= way * amount * t * t * (0.35 + 1.5 * corner)
+			ny += amount * high * math.sin(t * math.pi) ^ 2 * (1.15 + 0.7 * crease(salt, 0.6))
+			ny -= amount * t * t * 0.45 * (1 - high * 0.5)
+			nz -= way * math.abs(crease(salt + 2, 0.85)) * amount * t * 1.3
+			nx += crease(salt + 4, 0.7) * amount * t * 0.9
+			ny += crease(salt + 6, 0.8) * amount * t * 0.6
+		end
+	end
+	for _, e in { { s.Left, -1, 17 }, { s.Right, 1, 18 } } do
+		local amount, way, salt = e[1], e[2], e[3]
+		local t = clamp01((way * x / halfWidth - 0.3) / 0.7)
+		if amount > 0 and t > 0 then
+			local along = z / halfLength - Crumple.jitter(seed, salt) * 0.25
+			local bowl = math.exp(-along * along * 4)
+			nx -= way * amount * t * (0.95 * bowl + 0.9 * math.abs(crease(salt, 0.8)))
+			ny += crease(salt + 2, 0.8) * amount * t * 0.5
+		end
+	end
+	if s.Top > 0 and y > yStart then
+		local mid = clamp01(1 - (x * x) / (halfWidth * halfWidth))
+		ny -= s.Top * (y - yStart) * (0.35 * mid + 0.45 * math.abs(crease(27, 1)))
+		nx += crease(29, 0.9) * s.Top * 0.4
+	end
+	return nx, ny, nz
+end
+
 -- The zone a small part belongs to, from its centre in car space.
 function Crumple.zoneOf(
 	cx: number,

@@ -16,6 +16,13 @@ local IDLE_HOLD_SPEED = 1.5 -- below this with no pedal input, the brakes hold t
 local FRONT_BRAKE_SHARE = 0.3 -- per front wheel (60/40 split)
 local REAR_BRAKE_SHARE = 0.2
 local HANDBRAKE_SHARE = 0.3 -- per rear wheel
+-- Easy handling: tires that hold on, brakes to match, and a helping hand that keeps the nose where it is steered.
+local GRIP = 1.95 -- times the spec's
+local BRAKES = 1.45
+local GRAVITY = 196.2
+local STEADY = 7 -- per second: how fast a slide is caught
+local STEADY_HANDBRAKE = 1.2 -- the handbrake lets the tail out, but not all the way round
+local AIR_LEVEL = 3.5 -- in the air the car stays the right way up
 
 export type Input = { throttle: number, steer: number, handbrake: boolean }
 
@@ -103,6 +110,21 @@ local function approach(value: number, target: number, rate: number): number
 	return math.max(value - rate, target)
 end
 
+
+-- A bike balances the way its rider would: roll is steered back to upright, and in the air the nose levels out.
+local function balance(root: BasePart, cf: CFrame, airborne: boolean, dt: number)
+	local spin = root.AssemblyAngularVelocity
+	local look, right = cf.LookVector, cf.RightVector
+	local roll = math.atan2(right.Y, cf.UpVector.Y)
+	local pull = math.min(1, dt * 14)
+	spin += look * ((math.clamp(roll * 9, -8, 8) - spin:Dot(look)) * pull)
+	if airborne then
+		spin += right * ((math.clamp(-look.Y * 4, -3, 3) - spin:Dot(right)) * pull)
+		spin -= cf.UpVector * (spin:Dot(cf.UpVector) * pull)
+	end
+	root.AssemblyAngularVelocity = spin
+end
+
 function Chassis.step(self: Chassis, input: Input, dt: number)
 	local spec = self.spec
 	local root = self.root
@@ -131,15 +153,7 @@ function Chassis.step(self: Chassis, input: Input, dt: number)
 		ratio = spec.gearRatios[state.gear]
 		rpm = VehicleMath.engineRpm(forwardSpeed, spec.wheelRadius, ratio, spec.finalDrive, spec.idleRpm)
 	end
-	local engineForce = VehicleMath.driveForce(
-		math.abs(drive),
-		rpm,
-		spec.redline,
-		spec.torqueCurve,
-		ratio,
-		spec.finalDrive,
-		spec.wheelRadius
-	)
+	local engineForce = VehicleMath.driveForce(math.abs(drive), rpm, spec.redline, spec.torqueCurve, ratio, spec.finalDrive, spec.wheelRadius)
 	-- Shot or spiked tires (the TireGrip attribute, 0..1) cut grip and top speed.
 	local tireAttr = self.model:GetAttribute("TireGrip")
 	local tire = if type(tireAttr) == "number" then math.clamp(tireAttr, 0.1, 1) else 1
@@ -161,9 +175,15 @@ function Chassis.step(self: Chassis, input: Input, dt: number)
 	local rate = if math.abs(steerTarget) < math.abs(self.steer) then STEER_RETURN_RATE else STEER_RATE
 	self.steer = approach(self.steer, steerTarget, rate * dt)
 	self.steerAngle = VehicleMath.steerAngle(self.steer, forwardSpeed, spec.maxSteer, spec.topSpeed)
+	local sideways = (spec.grip.front + spec.grip.rear) / 2 * GRIP * tire * GRAVITY
+	self.steerAngle = VehicleMath.usefulSteer(self.steerAngle, forwardSpeed, spec.wheelbase, sideways)
 	local steerCf = CFrame.Angles(0, -math.rad(self.steerAngle), 0)
 
 	local s = spec.suspension
+	-- On a long step (a server frame of 50 ms) a full-strength spring and damper push a corner past its rest point
+	-- and throw the car over, so neither may do more than half of that corner's correction in one step.
+	local stiffness = math.min(s.stiffness, 0.6 * massShare / (dt * dt))
+	local damping = math.min(s.damping, 0.5 * massShare / dt)
 	local rayLength = s.restLength + spec.wheelRadius
 	local drivenCount = 2
 	local grounded = 0
@@ -185,7 +205,7 @@ function Chassis.step(self: Chassis, input: Input, dt: number)
 		local compression = rayLength - hit.Distance
 		local pointVelocity = root:GetVelocityAtPosition(origin)
 		local compressionSpeed = -pointVelocity:Dot(up)
-		local load = VehicleMath.suspensionForce(compression, compressionSpeed, s.stiffness, s.damping)
+		local load = VehicleMath.suspensionForce(compression, compressionSpeed, stiffness, damping)
 		wheel.compression = compression
 		local normal = hit.Normal
 		root:ApplyImpulseAtPosition(normal * (load * dt), origin)
@@ -198,11 +218,15 @@ function Chassis.step(self: Chassis, input: Input, dt: number)
 		end
 		local forward = planar.Unit
 		local right = forward:Cross(normal)
+		-- Tires grip whatever they stand on: on a moving train deck that is the deck, not the world.
 		local contactVelocity = root:GetVelocityAtPosition(hit.Position)
+		if hit.Instance:IsA("BasePart") and not hit.Instance:IsA("Terrain") and not hit.Instance.Anchored then
+			contactVelocity -= hit.Instance:GetVelocityAtPosition(hit.Position)
+		end
 		local vf = contactVelocity:Dot(forward)
 		local vr = contactVelocity:Dot(right)
 
-		local grip = (if wheel.front then spec.grip.front else spec.grip.rear) * tire
+		local grip = (if wheel.front then spec.grip.front else spec.grip.rear) * tire * GRIP
 		if not wheel.front and input.handbrake then
 			grip *= spec.grip.handbrakeRear
 		end
@@ -214,10 +238,7 @@ function Chassis.step(self: Chassis, input: Input, dt: number)
 		end
 
 		local fx = if wheel.driven then engineForce / drivenCount else 0
-		local brakeForce = brake
-			* mass
-			* spec.brakeDecel
-			* (if wheel.front then FRONT_BRAKE_SHARE else REAR_BRAKE_SHARE)
+		local brakeForce = brake * mass * spec.brakeDecel * BRAKES * (if wheel.front then FRONT_BRAKE_SHARE else REAR_BRAKE_SHARE)
 		if not wheel.front and input.handbrake then
 			brakeForce = math.max(brakeForce, mass * spec.brakeDecel * HANDBRAKE_SHARE)
 			fx = 0
@@ -226,12 +247,38 @@ function Chassis.step(self: Chassis, input: Input, dt: number)
 		local stopping = massShare * math.abs(vf) / dt
 		fx -= math.sign(vf) * math.min(resist, stopping)
 
+		-- Cornering comes first: the engine only gets the grip that is left over, so full throttle never spins the car.
+		if wheel.driven and engineForce ~= 0 and not input.handbrake then
+			local left = math.sqrt(math.max((load * grip) ^ 2 - fy * fy, 0))
+			fx = math.clamp(fx, -left, left)
+		end
 		fx, fy = VehicleMath.frictionCircle(fx, fy, load * grip)
 		root:ApplyImpulseAtPosition((forward * fx + right * fy) * dt, origin)
 	end
 
 	self.groundedCount = grounded
 	self.maxSlip = maxSlip
+
+	if spec.bike and not (type(health) == "number" and health <= 0) then
+		balance(root, cf, grounded == 0, dt)
+	end
+
+	if not spec.bike and not (type(health) == "number" and health <= 0) then
+		local spin = root.AssemblyAngularVelocity
+		if grounded >= 3 and math.abs(forwardSpeed) > 6 then
+			local turning = spin:Dot(up)
+			local want = VehicleMath.yawFor(self.steerAngle, forwardSpeed, spec.wheelbase, sideways)
+			local catch = if input.handbrake then STEADY_HANDBRAKE else STEADY
+			root.AssemblyAngularVelocity = spin + up * ((want - turning) * math.min(1, dt * catch))
+		elseif grounded == 0 then
+			local look, right = cf.LookVector, cf.RightVector
+			local pull = math.min(1, dt * AIR_LEVEL)
+			local roll = math.clamp(math.atan2(right.Y, up.Y) * 3, -3, 3)
+			spin += look * ((roll - spin:Dot(look)) * pull)
+			spin += right * ((math.clamp(-look.Y * 2, -2, 2) - spin:Dot(right)) * pull)
+			root.AssemblyAngularVelocity = spin
+		end
+	end
 
 	-- Aerodynamics.
 	local speed = velocity.Magnitude
