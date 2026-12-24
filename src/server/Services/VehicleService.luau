@@ -120,9 +120,11 @@ local function driverOf(record: CarRecord): Player?
 end
 
 local function setOwner(record: CarRecord, player: Player?)
-	if record.chassis.root:IsDescendantOf(Workspace) then
+	local root = record.chassis.root
+	-- A car held still has no owner: Hold gives it to its driver when it lets go.
+	if root:IsDescendantOf(Workspace) and not root.Anchored then
 		local ok, err = pcall(function()
-			record.chassis.root:SetNetworkOwner(player)
+			root:SetNetworkOwner(player)
 		end)
 		if not ok then
 			warn(`[Vehicle] SetNetworkOwner failed: {err}`)

@@ -309,7 +309,7 @@ Engines.siren = { id = 9119164114, volume = 1.4, from = 0.72, to = 2, reach = "l
 -- A car alarm, going off (Alarm Master 13).
 Engines.alarm = { id = 9113088625, volume = 4, from = 1.06, to = 4.55, reach = "loud" } :: Sounds.Loop
 -- Bodywork dragging along the road (Metal Scrape Dragging Car Hood Across Asphal).
-Engines.scrape = { id = 9125686374, volume = 3, from = 0.3, to = 3.3, reach = "street" } :: Sounds.Loop
+Engines.scrape = { id = 9125686374, volume = 1.2, from = 0.3, to = 3.3, reach = "street" } :: Sounds.Loop
 -- A tank's tracks (Ratchet Wrench Gear Winding 8).
 Engines.tracks = { id = 9118045862, volume = 3.5, from = 0.2, to = 3.6, reach = "street" } :: Sounds.Loop
 -- A hurt engine steaming (Medium Pressure Air Release 2), and one on fire (Fire Sheet 2).
