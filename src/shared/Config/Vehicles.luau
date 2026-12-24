@@ -7,6 +7,8 @@
 -- coefficients near 0.2 give about 1.1 real g of cornering.
 -- aero values are accelerations: downforce and drag = coefficient * speed^2 studs/s^2.
 
+local Flight = require("../Logic/Flight")
+
 export type TorquePoint = { rpm: number, torque: number }
 
 export type VehicleSpec = {
@@ -22,7 +24,8 @@ export type VehicleSpec = {
 		| "Luxury"
 		| "Electric"
 		| "Police"
-		| "Traffic",
+		| "Traffic"
+		| "Aircraft",
 	price: number, -- 0 = not sold
 	mass: number, -- chassis density is set to reach this
 	torqueCurve: { TorquePoint },
@@ -47,6 +50,7 @@ export type VehicleSpec = {
 	bike: boolean?, -- two wheels drawn on the centre line and a centre seat; it still rides on four stable contact points
 	wheel: string?, -- wheel mesh under ReplicatedStorage.Assets.Wheels (nil = by body height)
 	tracks: boolean?, -- a tank: no wheels are drawn and it does not crumple
+	air: Flight.Air?, -- it flies (Vehicles/Aircraft): no wheels are drawn, it does not crumple, it can crash
 	asset: string, -- skin name under ReplicatedStorage.Assets.Vehicles ("" or missing = graybox body)
 }
 
@@ -819,5 +823,146 @@ add({
 	travel = 1.4,
 })
 Vehicles.Juggernaut.tracks = true
+
+-- Aircraft. size is the fuselage alone; top speed is in level flight. Nothing here is sold: they stand at Pelican Field,
+-- on a few roofs and at Fort Gannet (Tools.BuildAircraft), and whoever climbs in flies.
+type NewCraft = {
+	id: string,
+	name: string,
+	class: any,
+	mph: number,
+	health: number,
+	mass: number,
+	size: Vector3,
+	gear: number, -- between the front and the rear contact points
+	clear: number, -- studs from the ground to the belly
+	color: Color3,
+	air: Flight.Air,
+}
+local function fly(c: NewCraft)
+	add({
+		id = c.id,
+		name = c.name,
+		class = c.class,
+		price = 0,
+		mass = c.mass,
+		torque = 900,
+		mph = c.mph,
+		grip = 0.24,
+		size = c.size,
+		wheelbase = c.gear,
+		r = c.clear,
+		wheel = "WheelSteel",
+		color = c.color,
+		health = c.health,
+		travel = 1.4,
+	})
+	Vehicles[c.id].air = c.air
+end
+local heli: Flight.Air = {
+	kind = "heli",
+	accel = 62,
+	climb = 48,
+	takeoff = 0,
+	turn = 1.35,
+	pitch = 0,
+	bank = 0.5,
+	span = 34,
+}
+fly({
+	id = "HaldenHeron",
+	name = "Halden Heron",
+	class = "Aircraft",
+	mph = 105,
+	health = 1300,
+	mass = 620,
+	size = Vector3.new(7.4, 11.2, 22),
+	gear = 12,
+	clear = 1.2,
+	color = rgb(196, 44, 40),
+	air = heli,
+})
+fly({
+	id = "HaldenWarden",
+	name = "Halden Warden",
+	class = "Military",
+	mph = 118,
+	health = 2600,
+	mass = 760,
+	size = Vector3.new(7.4, 11.2, 22),
+	gear = 12,
+	clear = 1.2,
+	color = rgb(92, 99, 66),
+	air = heli,
+})
+fly({
+	id = "BrandtSwift",
+	name = "Brandt Swift",
+	class = "Aircraft",
+	mph = 125,
+	health = 900,
+	mass = 420,
+	size = Vector3.new(4.6, 10, 27),
+	gear = 13,
+	clear = 2.2,
+	color = rgb(240, 242, 246),
+	air = {
+		kind = "plane",
+		accel = 46,
+		climb = 0,
+		takeoff = 78,
+		turn = 1,
+		pitch = 1.1,
+		bank = 0.85,
+		span = 38,
+		wing = { 9.3, -2, 5 },
+	},
+})
+fly({
+	id = "ValmontAzur",
+	name = "Valmont Azur",
+	class = "Aircraft",
+	mph = 210,
+	health = 1500,
+	mass = 900,
+	size = Vector3.new(6, 9.4, 46),
+	gear = 22,
+	clear = 2.3,
+	color = rgb(244, 246, 250),
+	air = {
+		kind = "plane",
+		accel = 62,
+		climb = 0,
+		takeoff = 115,
+		turn = 0.72,
+		pitch = 0.75,
+		bank = 0.75,
+		span = 44,
+		wing = { 3.6, 4, 8 },
+	},
+})
+fly({
+	id = "HaldenWasp",
+	name = "Halden Wasp",
+	class = "Military",
+	mph = 290,
+	health = 2200,
+	mass = 1000,
+	size = Vector3.new(5.4, 9, 42),
+	gear = 20,
+	clear = 2.6,
+	color = rgb(122, 130, 140),
+	air = {
+		kind = "plane",
+		accel = 110,
+		climb = 0,
+		takeoff = 135,
+		turn = 0.95,
+		pitch = 1.15,
+		bank = 1.25,
+		span = 31,
+		wing = { 5, 6, 13 },
+	},
+})
 
 return Vehicles

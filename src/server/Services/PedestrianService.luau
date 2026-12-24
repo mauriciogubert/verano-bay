@@ -478,6 +478,7 @@ local function checkCars(p: Ped, cars: { CarInfo }, now: number)
 			p.state ~= "call"
 			and p.state ~= "hide"
 			and dist < 30
+			and math.abs(localPos.Y) < car.size.Y + 12 -- not for what flies over
 			and rel.Unit:Dot(car.vel.Unit) > 0.85
 			and p.state ~= "flee"
 		then

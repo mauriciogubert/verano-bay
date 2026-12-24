@@ -126,13 +126,24 @@ The owner's decisions, and how they are built:
 - **The train** runs one closed loop around the island (`Config/Railway`, `Logic/TrackPath`, `Tools.BuildRailway`), 31,915 studs with ramps along all of it. What stood in the way is in `ServerStorage.SetAside`, with the old parent in the attribute `From`; nothing was deleted.
 - **Crowds** stay out of garages and driveways: `Tools.BuildCrowd` leaves those places free.
 
-## 2026-12-23 — Only guns, engines, a bird and lobby music
+## 2026-12-23 — Only guns, engines, a bird and music indoors
 
-- **The owner heard a sound for everything and had it undone.** What stays of it: the guns (shots, handling, reloads, bullets landing and passing, grenades, rockets, explosions, the tank's cannon), an engine of its own for every car, a bird chirp now and then by day, and music in lobbies. Do not add menu, phone, door, voice, crowd, shop, club, heist, weather or place sounds again unless asked.
-- **Lobby music** plays in the Halcyon Tower lobby, the First Verano Bank and at the hotels (`Config/Sounds/Lobbies`, `LobbyMusicController`), nowhere else.
+- **The owner heard a sound for everything and had it undone.** What stays of it: the guns (shots, handling, reloads, bullets landing and passing, grenades, rockets, explosions, the tank's cannon), an engine of its own for every car, a bird chirp now and then by day, and music inside buildings. Do not add menu, phone, door, voice, crowd, shop, club, heist, weather or place sounds again unless asked.
+- **Music indoors.** First only lobbies; then the owner asked for it "in building interiors in general". It plays in every room one can walk into: lobbies, banks, shops, the casino, garages, police stations, the hangar and safehouses, each kind with its own tracks (`Config/Sounds/Music`, `MusicController`). Shop fronts without a room get none, and there is none outdoors.
 - **Cars have no horn, siren, tire or crash sounds.** The owner had those older ones removed too. The horn key still turns a police car's lights on, and traffic pulls over for them; in any other car it does nothing now.
 - **Left from before:** the police helicopter's rotor (a Creator Store upload, not from the licensed library), a safehouse window breaking, and Roblox's own jump and landing sounds.
 - **No footsteps**, for anyone. The owner had them removed; `Sounds_spec` fails if a profile is named after them.
-- **One engine, data by area.** `Util/Sfx` plays the profiles and loops in `Config/Sounds/*` (Guns, Engines, Birds, Lobbies). It uses the Audio API, reuses its voices, and plays nothing that is too far away to hear. New recordings come only from Roblox's licensed library.
+- **One engine, data by area.** `Util/Sfx` plays the profiles and loops in `Config/Sounds/*` (Guns, Engines, Birds, Music). It uses the Audio API, reuses its voices, and plays nothing that is too far away to hear. New recordings come only from Roblox's licensed library.
 - **Volumes come from measurement** (`AudioPlayer:GetWaveformAsync`), so a new recording needs its own volume, not a copied one.
 - The removed sounds are in commit `24bc161`.
+
+## 2026-12-23 — Helicopters, planes and jets to fly
+
+- **Aircraft are vehicles** like the cars, with an `air` table in their spec (`Config/Vehicles`): same seats, doors, damage, fire and network ownership. `Chassis.step` hands them to `Vehicles/Aircraft`; the rules are pure, in `Logic/Flight`, and `Flight_spec` flies them.
+- **Five of them:** Halden Heron (helicopter), Halden Warden (army helicopter), Brandt Swift (propeller plane), Valmont Azur (business jet), Halden Wasp (fighter). None is sold, none has weapons.
+- **Easy on purpose.** A helicopter hovers when nothing is pressed. A plane flies where its nose points once it is fast enough; the mouse turns it. W and S power, A and D turn, Space up, Shift or Ctrl down.
+- **Limits.** They climb no further than about 1,300 studs, and 8,200 studs from the middle of the island the stick turns them back.
+- **Crashing.** A firm landing does nothing, a hard one costs health, a real crash or the sea is the end of it (`VehicleService.checkAir`). There is no crumpling.
+- **Where they stand** (`Tools.BuildAircraft`, in `Map.Aircraft`): Pelican Field, two helipads (Eastvale side and the lavender fields in the south) and Fort Gannet. Civil ones are free to take; taking one from the fort is the same crime as taking a truck there. They come back 90 seconds after they are taken, once nobody is near.
+- **The bodies:** the helicopters are the police helicopter's kit, the Swift is the airfield's own plane (which used to be scenery there), the jets are made of parts. No mesh was uploaded for them.
+- **Sound:** a licensed Huey recording for the rotors; the propeller and the jets reuse licensed engine recordings, because the licensed library has no clean loop of either.

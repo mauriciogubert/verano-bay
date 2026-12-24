@@ -23,7 +23,7 @@ local GarageCars = require(script.Parent.Parent.Util.GarageCars)
 local Notify = require(script.Parent.Parent.Util.Notify)
 
 local MAX_SPEED = 8
-local REFUSED = { Police = true, Military = true, Traffic = true } :: { [string]: boolean }
+local REFUSED = { Police = true, Military = true, Traffic = true, Aircraft = true } :: { [string]: boolean }
 
 local ModShopService = {}
 

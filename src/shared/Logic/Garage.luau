@@ -54,7 +54,7 @@ function Garage.kind(car: Car, userId: number): string
 		return "law"
 	elseif car.story then
 		return "story"
-	elseif car.ai or car.wreck or car.bike then
+	elseif car.ai or car.wreck or car.bike or car.class == "Aircraft" then
 		return "junk"
 	elseif car.owner ~= nil or car.personal then
 		return if car.owner == userId then "own" else "owned"

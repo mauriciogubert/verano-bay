@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Vehicles = require(Shared:WaitForChild("Config"):WaitForChild("Vehicles") :: ModuleScript)
+local Flight = require(Shared:WaitForChild("Logic"):WaitForChild("Flight") :: ModuleScript)
 local VehicleMath = require(Shared:WaitForChild("Logic"):WaitForChild("VehicleMath") :: ModuleScript)
 local Graybox = require(Shared:WaitForChild("Vehicles"):WaitForChild("Graybox") :: ModuleScript)
 local CarMods = require(Shared:WaitForChild("Logic"):WaitForChild("CarMods") :: ModuleScript)
@@ -30,6 +31,7 @@ local WHEEL_NEAR = 120 -- studs: wheels of cars beyond this refresh every WHEEL_
 local WHEEL_FAR_STEP = 3
 local ATTACH_BUDGET = 0.003 -- seconds per frame spent attaching new cars
 local ENGINE_NEAR = 160 -- studs: engines further off than this cannot be heard
+local AIR_NEAR = 640 -- and those of aircraft
 local TRAFFIC_NEAR = 110 -- studs: traffic drawn on this client is given an engine within this
 local TRAFFIC_MOST = 6 -- engines of such traffic at once
 local TRAFFIC_STEP = 0.25 -- seconds between looks at it
@@ -94,6 +96,11 @@ local function driven(model: Model): boolean
 	return model:FindFirstChild("NpcDriver") ~= nil
 end
 
+local function flies(model: Model): boolean
+	local id = model:GetAttribute("VehicleId")
+	return type(id) == "string" and Vehicles[id] ~= nil and Vehicles[id].air ~= nil
+end
+
 local function attach(model: Model): CarFx?
 	local id = model:GetAttribute("VehicleId")
 	local spec = if type(id) == "string" then Vehicles[id] else nil
@@ -112,7 +119,7 @@ local function attach(model: Model): CarFx?
 			offsets[i] = Vector3.new(0, o.Y, o.Z)
 		end
 	end
-	for i = 1, 4 do
+	for i = 1, if spec.air then 0 else 4 do
 		local wheel = Wheels.make(spec, mods)
 		wheel.Name = `{model.Name}_Wheel{i}`
 		wheel.Anchored = true
@@ -220,7 +227,8 @@ local function engineSound(fx: CarFx, dt: number, rpm: number, throttle: number,
 	local alive = ((fx.model:GetAttribute("Health") :: number?) or spec.health) > 0
 	local running = alive and fx.model:GetAttribute("Wreck") ~= true and driven(fx.model)
 	local camera = Workspace.CurrentCamera
-	local near = camera ~= nil and (camera.CFrame.Position - root.Position).Magnitude < ENGINE_NEAR
+	local reach = if spec.air then AIR_NEAR else ENGINE_NEAR
+	local near = camera ~= nil and (camera.CFrame.Position - root.Position).Magnitude < reach
 	if running ~= fx.running then
 		fx.running = running
 		if now - fx.born > 1 then
@@ -256,7 +264,7 @@ local function engineSound(fx: CarFx, dt: number, rpm: number, throttle: number,
 
 	-- Lifting off hard at high revs: the exhaust pops, a turbo lets its pressure go. My own car only: another's pedals
 	-- are guessed from its speed, too roughly for this.
-	local mine = VehicleController:GetActive() == fx.model
+	local mine = VehicleController:GetActive() == fx.model and spec.air == nil
 	local lifted = mine and fx.throttle > 0.7 and throttle < 0.15
 	fx.throttle = throttle
 	if running and lifted and rpm > spec.redline * 0.6 and speed > 45 and now - fx.popAt > 2 then
@@ -285,6 +293,10 @@ local function update(fx: CarFx, dt: number, wheelsDue: boolean)
 	local rpm: number, throttle: number, steerAngle: number
 	if chassis and activeModel == fx.model then
 		rpm, throttle, steerAngle = chassis.rpm, chassis.throttle, chassis.steerAngle
+	elseif spec.air then
+		local share = math.clamp(velocity.Magnitude / spec.topSpeed, 0, 1)
+		rpm = spec.idleRpm + (spec.redline - spec.idleRpm) * Flight.revs(spec.air, fx.warmth * 0.9, share)
+		throttle, steerAngle = 0.8, 0
 	else
 		local state = fx.driveState
 		local ratio = spec.gearRatios[state.gear]
@@ -448,7 +460,7 @@ function VehicleFxController:Start()
 				model.Parent ~= vehicles
 				or root ~= fx.root
 				or (model:GetAttribute("ModsPreview") or model:GetAttribute("Mods")) ~= fx.mods
-				or (root.Position - eye).Magnitude > FAR
+				or (root.Position - eye).Magnitude > (if fx.spec.air then AIR_NEAR + 40 else FAR)
 			then
 				detach(fx)
 				tracked[model] = nil
@@ -464,7 +476,8 @@ function VehicleFxController:Start()
 			end
 			if model:IsA("Model") and tracked[model] == nil then
 				local root = model.PrimaryPart
-				if root and (root.Position - eye).Magnitude < NEAR then
+				local far = if root then (root.Position - eye).Magnitude else math.huge
+				if far < NEAR or (far < AIR_NEAR and flies(model)) then
 					local fx = attach(model)
 					if fx then
 						tracked[model] = fx

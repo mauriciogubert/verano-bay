@@ -33,6 +33,7 @@ local jetCar = loop(9116926097, 1.2, 1.5, 6.5) -- Mini Jet Car 1
 local kawasakiIdle = loop(9114897619, 4, 0.3, 1.65) -- Kawasaki Z1000Z1- R Motorcycle 2
 local kawasakiRev = loop(9114897638, 4.5, 2.5, 3.8) -- Kawasaki Z1000Z1- R Motorcycle 3
 local servo = loop(9118971654, 0.6, 1.5, 7.5) -- Servo Motor Boeing B- 17 Flying Fortress 2
+local rotor = loop(9113417759, 0.9, 1.4, 6) -- Bell Huey Helicopter Rises For Takeoff 2 (turning evenly)
 local whir = loop(9116979302, 0.9, 0.5, 5.2) -- Motor Sounds Small Whirring Bursts Whining 4
 
 local function once(layers: { Sounds.Layer }, seconds: number, reach: string, voices: number?): Sounds.Profile
@@ -138,6 +139,17 @@ local function car(base: Family, tune: number, eq: Sounds.Eq, gain: number?): En
 	}
 end
 
+-- Aircraft are heard from much further away.
+local function craft(base: Family, tune: number, eq: { number }, gain: number): Engine
+	local engine = car(base, tune, eq, gain)
+	engine.low.reach, engine.high.reach = "loud", "loud"
+	return engine
+end
+local blades = family(rotor, rotor, { 0.45, 0.6 }, { 0.5, 0.55 }, startElectric)
+local propeller = family(boatDeep, mack, { 1, 0.9 }, { 0.9, 0.85 }, startV8)
+local jet = family(jetCar, jetCar, { 0.45, 0.4 }, { 0.42, 0.5 }, startElectric)
+blades.stop, jet.stop = stopElectric, stopElectric
+
 local Engines = {}
 
 local vehicles: { [string]: Engine } = {
@@ -180,6 +192,12 @@ local vehicles: { [string]: Engine } = {
 	VeranoTransitBus = car(diesel, 0.78, { 5, -2, -9 }, 1.1),
 	HaldenBulwark = car(diesel, 0.74, { 3, 4, -3 }, 1.15),
 	Juggernaut = car(tank, 1, { 6, 0, -8 }, 1.3),
+	-- Aircraft
+	HaldenHeron = craft(blades, 1.05, { 0, 0, 0 }, 1),
+	HaldenWarden = craft(blades, 0.9, { 4, 0, -3 }, 1.15),
+	BrandtSwift = craft(propeller, 1.1, { 1, 3, -2 }, 1),
+	ValmontAzur = craft(jet, 1.1, { -2, 0, 1 }, 1.1),
+	HaldenWasp = craft(jet, 0.8, { 6, 2, 0 }, 1.6),
 	-- Motorbike
 	KaitoRush = car(bike, 1.1, { -8, 3, 3 }, 0.9),
 }

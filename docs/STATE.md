@@ -18,7 +18,9 @@ Phase 4 (cops and robbers) is built and checked in Studio. Phases 1–4 were bui
 
 ## Last done
 
-- **2026-12-23, sounds:** only guns, car engines, an occasional bird and lobby music; the rest of the sound pass and the older horn, siren, tire and crash sounds were removed at the owner's request (`DECISIONS.md`).
+- **2026-12-23, aircraft:** five aircraft to fly (`Logic/Flight`, `Vehicles/Aircraft`, `Util/Pilot`, `AircraftController`, `Tools.BuildAircraft`). A simulated body flew the same model at 30, 60 and 240 steps a second. 507 Studio tests pass. Nobody has flown one in the game yet.
+- **2026-12-23, music:** it plays in every building interior one can walk into, not only lobbies (`MusicController`). Not listened to yet.
+- **2026-12-23, sounds:** only guns, car engines, an occasional bird and music indoors; the rest of the sound pass and the older horn, siren, tire and crash sounds were removed at the owner's request (`DECISIONS.md`).
 - **2026-12-23, mod garages:** the room stands inside the shop building, with dimmer lamps. Driving in was seen working in a playtest. Not seen yet: driving out after turning the car in the menu (`ModShopController.straighten`), and the light level.
 - **2026-12-23 batch:** lockable safehouses with breakable windows, silver and gold garages, price tags, drive-in mod garages, searchable bodies, moving and dropping items on the wheel, and a train loop with ramps around the island.
   - Seen working in a playtest: claiming and selling a car, the door, the lock, police coming in through a window, looting a civilian, an officer and a soldier, moving and dropping a gun on the wheel, losing stolen guns on death, and the mod garage.

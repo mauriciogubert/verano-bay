@@ -39,6 +39,11 @@ local SEATS: { [string]: { number } } = {
 	KaitoMino = { -1.24, 1.2, 0, 2.74, -1.4, 5.2 },
 	BrandtKestrel = { -1.4, 1.9, 0, 3.46, -1.4, 7 },
 	Ambulance = { -1.5, 2.3, -3.2, 3.89, -4.6, 9.2 },
+	HaldenHeron = { -1.35, 2.6, -5.6, 4.3, -7.3, 8 },
+	HaldenWarden = { -1.35, 2.6, -5.6, 4.3, -7.3, 8 },
+	BrandtSwift = { 0, 4.2, -4.4, 5.8, -5.9, 9 },
+	ValmontAzur = { 0, 3.9, -14.6, 5.2, -16.1, 8 },
+	HaldenWasp = { 0, 4.2, -9.6, 5.8, -11.1, 9 },
 }
 
 -- Cars with a bench behind, and where the front of its backrest is.
@@ -57,6 +62,14 @@ local BENCH: { [string]: number } = {
 	HaldenSentinel = 3.9,
 	TaxiCab = 3.9,
 	HaldenBulwark = 3.4,
+	HaldenHeron = -1,
+	HaldenWarden = -1,
+}
+
+-- Narrow aircraft: one behind the other, the z of every seat after the pilot's.
+local ROWS: { [string]: { number } } = {
+	BrandtSwift = { -0.8 },
+	ValmontAzur = { -10.6, -7, -3.4 },
 }
 
 local GRAVITY, MOUNT_Y = 196.2, -0.5 -- as in Graybox (which requires this module)
@@ -140,13 +153,14 @@ function Cabin.places(spec: Vehicles.VehicleSpec): { Place }
 	end
 	local front = Cabin.of(spec).root
 	local out = spec.size.X / 2 + 0.5
+	local doorZ = if spec.air then front.Z + 0.5 else -spec.size.Z * 0.05
 	local list: { Place } = {
 		{
 			name = "Driver",
 			seat = "DriverSeat",
 			root = front,
 			side = -1,
-			door = Vector3.new(-out, 0.5, -spec.size.Z * 0.05),
+			door = Vector3.new(-out, 0.5, doorZ),
 		},
 	}
 	if spec.asset == "VeranoTransitBus" then
@@ -171,6 +185,18 @@ function Cabin.places(spec: Vehicles.VehicleSpec): { Place }
 			side = 1,
 			door = Vector3.new(out, 0.5, 1.2),
 		})
+	elseif spec.air and front.X == 0 then
+		-- The pilot sits in the middle; a fighter has no other seat.
+		for i, z in ROWS[spec.asset] or {} do
+			local name = if i == 1 then "Passenger" else `Row{i}`
+			table.insert(list, {
+				name = name,
+				seat = "Seat_" .. name,
+				root = Vector3.new(0, front.Y, z - 0.5),
+				side = 1,
+				door = Vector3.new(out, 0.5, z),
+			})
+		end
 	elseif not spec.tracks then
 		local right = front * Vector3.new(-1, 1, 1)
 		table.insert(list, {
@@ -178,7 +204,7 @@ function Cabin.places(spec: Vehicles.VehicleSpec): { Place }
 			seat = "Seat_Passenger",
 			root = right,
 			side = 1,
-			door = Vector3.new(out, 0.5, -spec.size.Z * 0.05),
+			door = Vector3.new(out, 0.5, doorZ),
 		})
 		local bench = BENCH[spec.asset]
 		if bench then

@@ -34,6 +34,14 @@ local function zoneAt(pos: Vector3): BasePart?
 	return nil
 end
 
+-- A pilot has business on a runway.
+local function flying(player: Player): boolean
+	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	local craft = humanoid and humanoid.SeatPart and humanoid.SeatPart.Parent
+	local id = craft and craft:GetAttribute("VehicleId")
+	return type(id) == "string" and Vehicles[id] ~= nil and Vehicles[id].air ~= nil
+end
+
 local function watchZones(now: number)
 	for _, player in Players:GetPlayers() do
 		local pos = PlayerPositions.of(player)
@@ -41,6 +49,9 @@ local function watchZones(now: number)
 			or player:GetAttribute("Jailed") == true
 			or player:GetAttribute("Downed") == true
 		local zone = if pos and not exempt then zoneAt(pos) else nil
+		if zone and zone:GetAttribute("Crime") == "TrespassAirfield" and flying(player) then
+			zone = nil
+		end
 		local visit = inside[player]
 		if zone == nil then
 			inside[player] = nil
@@ -60,21 +71,29 @@ local function watchZones(now: number)
 end
 
 -- One army vehicle and its replacements.
-local function keepParked(marker: BasePart)
+-- Aircraft anyone may take (tag ParkedAircraft, Tools.BuildAircraft) are kept the same way, without a crime.
+local function keepParked(marker: BasePart, army: boolean)
 	local id = marker:GetAttribute("Vehicle") :: string
 	if Vehicles[id] == nil then
 		warn(`[CrimeWatch] no vehicle {id}`)
 		return
 	end
 	while marker.Parent do
-		local car = VehicleService:Spawn(id, marker.CFrame, nil, { attributes = { Army = true } })
+		local color = marker:GetAttribute("Color")
+		local car = VehicleService:Spawn(id, marker.CFrame, nil, {
+			attributes = if army then { Army = true } else nil,
+			color = if typeof(color) == "Color3" then color else nil,
+		})
 		local taken = false
 		local link = car:GetAttributeChangedSignal("DriverUserId"):Connect(function()
 			local userId = car:GetAttribute("DriverUserId")
 			local player = if type(userId) == "number" then Players:GetPlayerByUserId(userId) else nil
 			if player then
 				taken = true
-				HeatService:Crime(player, if Vehicles[id].tracks then "StealTank" else "StealMilitary", marker.Position)
+				if army then
+					local crime = if Vehicles[id].tracks then "StealTank" else "StealMilitary"
+					HeatService:Crime(player, crime, marker.Position)
+				end
 			end
 		end)
 		while car.Parent and not taken and car:GetAttribute("Wreck") ~= true do
@@ -92,9 +111,11 @@ local function keepParked(marker: BasePart)
 end
 
 function CrimeWatchService:Start()
-	for _, inst in CollectionService:GetTagged("ArmyVehicle") do
-		if inst:IsA("BasePart") then
-			task.spawn(keepParked, inst)
+	for tag, army in { ArmyVehicle = true, ParkedAircraft = false } do
+		for _, inst in CollectionService:GetTagged(tag) do
+			if inst:IsA("BasePart") then
+				task.spawn(keepParked, inst, army)
+			end
 		end
 	end
 	VehicleService.Impacted:Connect(function(model: Model, speed: number)

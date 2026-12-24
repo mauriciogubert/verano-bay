@@ -41,6 +41,7 @@ local SPECS = {
 	"CameraFeel",
 	"Crumple",
 	"Crash",
+	"Flight",
 	"Island",
 	"Armor",
 	"Qte",

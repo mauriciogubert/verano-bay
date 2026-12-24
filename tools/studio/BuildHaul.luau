@@ -46,12 +46,7 @@ function Build.airfield()
 	local field = map.HeistSites.PelicanFieldDecor
 	local f = rooms(field, CF(-1580, 0.6, 680))
 	SiteKit.sweep(field, { "PlaneBody", "PlaneStripe", "PlaneCabin", "PlaneWing", "PlaneTail", "PlaneTailWing", "PlaneProp", "PlaneGear" }, {})
-	for k = 0, 3 do
-		local at = CF(60, 0, 150 + k * 62) * ANG(0, rad(90 + (k * 37) % 9 - 4), 0)
-		f:kit("AF_Light" .. (k + 1), at)
-		f:block(V(4.6, 4.6, 28), at * CF(0, 5, 0))
-		f:block(V(38, 0.6, 5), at * CF(0, 9.3, -2))
-	end
+	-- the planes on the apron fly: Tools.BuildAircraft
 	f:people("street", CF(60, 0, 150), "talk -4 12 0 0;listen -4 8.6 180 0")
 	f:people("worker", CF(60, 0, 212), "work -16.4 0 -90 0;browse 4 8 0 0")
 	f.parent.Parent = field

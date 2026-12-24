@@ -191,8 +191,8 @@ function BlastService:Blow(car: Model, by: Player?)
 end
 
 function BlastService:Start()
-	VehicleService.Burnt:Connect(function(car: Model, by: Player?)
-		task.delay(rng:NextNumber(FUSE_MIN, FUSE_MAX), function()
+	VehicleService.Burnt:Connect(function(car: Model, by: Player?, now: boolean?)
+		task.delay(if now then 0 else rng:NextNumber(FUSE_MIN, FUSE_MAX), function()
 			if car.Parent and ((car:GetAttribute("Health") :: number?) or 1) <= 0 then
 				BlastService:Blow(car, by)
 			end

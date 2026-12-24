@@ -17,6 +17,7 @@ local Mods = require(Shared.Vehicles.Mods)
 local Graybox = require(Shared.Vehicles.Graybox)
 local Crumple = require(Shared.Vehicles.Crumple)
 local Crash = require(Shared.Logic.Crash)
+local Flight = require(Shared.Logic.Flight)
 local Chassis = require(Shared.Vehicles.Chassis)
 local Net = require(Shared.Net.Net)
 local Traffic = require(Shared.Config.Traffic)
@@ -32,6 +33,9 @@ local TOUCH = 1.5 -- studs from the body at which something still counts as touc
 local SPAWN_GRACE = 2
 local LOT_RETURN_SECONDS = 60
 local FLIPPED_SECONDS = 5
+local SEA = -5 -- an aircraft whose middle is lower than this is in the water
+local AIR_FALL = 25 -- seconds after which one that was shot down blows up wherever it is
+local AIR_WINDOW = 0.2 -- seconds looked back for an aircraft's crash, and that one may keep growing
 
 export type AIInput = (car: Model, chassis: Chassis.Chassis) -> Chassis.Input
 
@@ -84,6 +88,8 @@ type CarRecord = {
 	stolen: boolean, -- a stolen NPC car: despawns 60 s after nobody can see it
 	unseenSince: number?,
 	riders: boolean,
+	airHit: { at: number, v: Vector3, lost: number, touched: boolean }?, -- an aircraft's jolt being looked into
+	fallingSince: number?, -- an aircraft shot down: it blows up where it comes down
 }
 
 -- Places on the lot whose car somebody made their own or sold: a new one comes once nobody is near.
@@ -96,7 +102,8 @@ local VehicleService = {}
 
 -- Fires (model, relativeSpeed, velocityChange, cframe) for every crash hard enough to score.
 VehicleService.Impacted = Signal.new()
--- Fires (model, by) when a car's health reaches 0 and it catches fire (BlastService blows it up a little later).
+-- Fires (model, by, now) when a car's health reaches 0 and it catches fire (BlastService blows it up a little later, or at
+-- once with `now`: an aircraft that crashed).
 VehicleService.Burnt = Signal.new()
 -- Fires (model, player) when somebody tries the door of a car that is locked and not theirs (LockService).
 VehicleService.Locked = Signal.new()
@@ -233,6 +240,9 @@ local function besideDoor(record: CarRecord, spot: Spot): CFrame
 		then spot.place.door.Z
 		elseif spot.place.root.Z > 2 then spot.place.root.Z - 1
 		else 0
+	if record.spec.air then
+		along = spot.place.root.Z -- clear of the wing
+	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { folder }
@@ -403,6 +413,30 @@ local function onDoor(record: CarRecord, spot: Spot, player: Player)
 	end
 end
 
+-- Is there something solid close by, on the way it was going or right under it? The wing tips count too.
+local function airTouched(record: CarRecord, v: Vector3): boolean
+	local cf = record.chassis.root.CFrame
+	local spec = record.spec
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances = { record.model }
+	params.RespectCanCollide = true
+	local half = if spec.air and spec.air.kind == "plane" then spec.air.span / 2 - 1 else spec.size.X / 2
+	local way = if v.Magnitude > 1 then v.Unit else cf.LookVector
+	local reach = way * (spec.size.Z / 2 + 6 + math.min(v.Magnitude * 0.06, 24))
+	for _, x in { 0, -half, half } do
+		local from = cf * Vector3.new(x, 1, 0)
+		if Workspace:Raycast(from, reach, params) or Workspace:Raycast(from, Vector3.new(0, -9, 0), params) then
+			return true
+		end
+	end
+	for _, z in { -spec.size.Z / 2, spec.size.Z / 2 } do
+		if Workspace:Raycast(cf * Vector3.new(0, 1, z), Vector3.new(0, -9, 0), params) then
+			return true
+		end
+	end
+	return false
+end
+
 function VehicleService:Spawn(vehicleId: string, cframe: CFrame, ai: AIInput?, options: SpawnOptions?): Model
 	local base = Vehicles[vehicleId]
 	assert(base, `[Vehicle] unknown vehicle: {vehicleId}`)
@@ -500,6 +534,13 @@ function VehicleService:Spawn(vehicleId: string, cframe: CFrame, ai: AIInput?, o
 	-- Every client draws the smoke and the flames from the Health attribute (VehicleFxController).
 	model:GetAttributeChangedSignal("Health"):Connect(function()
 		if ((model:GetAttribute("Health") :: number?) or 1) <= 0 and model:GetAttribute("Wreck") ~= true then
+			if record.spec.air then
+				local root = record.chassis.root
+				if root.AssemblyLinearVelocity.Magnitude > 30 or not airTouched(record, Vector3.zero) then
+					record.fallingSince = os.clock()
+					return
+				end
+			end
 			local id = model:GetAttribute("HitBy")
 			VehicleService.Burnt:Fire(model, if type(id) == "number" then Players:GetPlayerByUserId(id) else nil)
 		end
@@ -751,12 +792,12 @@ end
 -- The state is stored as the "Crumple" attribute; every client bends the body from it.
 -- at: where on the car, as shares of half its width (X) and half its length (Z). Left out: where localDir leaves the body.
 function VehicleService:Crumple(model: Model, localDir: Vector3, severity: number, at: { X: number, Z: number }?)
-	if cars[model] == nil or severity <= 0 or localDir.Magnitude < 0.001 or (cars[model].spec :: any).tracks then
+	local spec = if cars[model] then cars[model].spec else nil
+	if spec == nil or severity <= 0 or localDir.Magnitude < 0.001 or spec.tracks or spec.air then
 		return
 	end
 	local current = Crumple.decode(model:GetAttribute("Crumple"))
 	local dir = localDir.Unit
-	local spec = cars[model].spec
 	if at == nil then
 		local out = math.max(math.abs(dir.X) / spec.size.X, math.abs(dir.Z) / spec.size.Z, 1e-3)
 		at = { X = dir.X / spec.size.X / out, Z = dir.Z / spec.size.Z / out }
@@ -932,18 +973,96 @@ local function scoreHit(record: CarRecord, against: CarRecord?, dvFlat: number, 
 	end
 end
 
+-- Whose doing its end is: whoever shot it down, or else its pilot, also one who jumped out just before.
+local function airCulprit(record: CarRecord, shotDown: boolean): Player?
+	local function by(name: string): Player?
+		local id = record.model:GetAttribute(name)
+		return if type(id) == "number" then Players:GetPlayerByUserId(id) else nil
+	end
+	return (if shotDown then by("HitBy") else nil) or driverOf(record) or by("LastDriver")
+end
+
+-- An aircraft that hit the ground or a wall (Logic/Flight): a hard landing hurts it, a real crash is the end of it. One that
+-- was shot down blows up where it comes down. In the sea it is lost.
+local function checkAir(record: CarRecord, now: number)
+	local model, root = record.model, record.chassis.root
+	local v = root.AssemblyLinearVelocity
+	local history = record.history
+	if model:GetAttribute("Wreck") ~= true and now - record.spawnedAt > SPAWN_GRACE and not root.Anchored then
+		local health = (model:GetAttribute("Health") :: number?) or 1
+		local falling = record.fallingSince
+		if falling and health <= 0 then
+			if root.Position.Y < SEA or now - falling > AIR_FALL or airTouched(record, Vector3.zero) then
+				record.fallingSince = nil
+				VehicleService.Burnt:Fire(model, airCulprit(record, true), true)
+			end
+			return
+		elseif root.Position.Y < SEA then
+			VehicleService:Damage(model, 1e6, "sank")
+			return
+		end
+		local hit = record.airHit
+		if hit == nil and now - record.lastHitAt > IMPACT_COOLDOWN then
+			local most, before = Flight.SCRATCH, nil
+			for _, sample in history do
+				local lost = Flight.lost(sample.v, v, now - sample.t)
+				if lost > most then
+					most, before = lost, sample.v
+				end
+			end
+			if before then
+				hit = { at = now, v = before, lost = most, touched = false }
+				record.airHit = hit
+			end
+		end
+		if hit then
+			hit.lost = math.max(hit.lost, Flight.lost(hit.v, v, now - hit.at))
+			hit.touched = hit.touched or airTouched(record, hit.v)
+			if now - hit.at > AIR_WINDOW then
+				record.airHit = nil
+				record.lastHitAt = now
+				table.clear(history)
+				local driver = driverOf(record)
+				local share = Flight.damage(hit.lost)
+				if hit.touched and share > 0 and not (driver and driver:GetAttribute("Passive") == true) then
+					local cause = `crashed at {math.round(hit.lost)} studs/s`
+					VehicleService:Damage(model, record.spec.health * share + 1, cause)
+					if share >= 1 or health <= 0 then
+						record.fallingSince = nil
+						VehicleService.Burnt:Fire(model, airCulprit(record, health <= 0), true)
+						return
+					end
+				end
+			end
+		end
+	end
+	table.insert(history, { t = now, v = v, own = v })
+	while #history > 1 and now - history[1].t > AIR_WINDOW do
+		table.remove(history, 1)
+	end
+	record.lastVelocity = v
+end
+
 -- Watches every car for crashes (Logic/Crash): a jolt that tires can't explain, with something solid on that side.
 -- Braking, drifting, jumping and landing are none.
 local function checkImpacts(now: number)
 	local records: { CarRecord } = {}
 	local samples: { [CarRecord]: Crash.Sample } = {}
+	local flying: { CarRecord } = {}
 	for _, record in cars do
-		if isIntact(record) then
+		if record.spec.air then
+			if isIntact(record) then
+				table.insert(flying, record)
+			end
+		elseif isIntact(record) then
 			local root = record.chassis.root
 			local v = root.AssemblyLinearVelocity
 			samples[record] = { t = now, v = v, own = root.CFrame:VectorToObjectSpace(v) }
 			table.insert(records, record)
 		end
+	end
+	for _, record in flying do
+		checkAir(record, now)
 	end
 	for _, record in records do
 		local sample = samples[record]

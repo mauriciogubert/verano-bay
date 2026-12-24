@@ -156,6 +156,20 @@ function Graybox.build(spec: Vehicles.VehicleSpec, paint: Color3?): Model
 	hull.CanCollide = true
 	hull.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.3, 0.05, 1, 40) -- metal gives, it does not bounce
 	table.insert(parts, hull)
+	local wing = spec.air and spec.air.wing
+	if spec.air and wing then
+		-- It can lose an argument with a lamp post.
+		local slab = makePart(
+			"Wing",
+			Vector3.new(spec.air.span, 0.7, wing[3]),
+			CFrame.new(0, groundY + wing[1], wing[2]),
+			spec.color,
+			Enum.Material.SmoothPlastic
+		)
+		slab.CanCollide = true
+		slab.CustomPhysicalProperties = hull.CustomPhysicalProperties
+		table.insert(parts, slab)
+	end
 
 	-- The cabin is see-through glass so the driver shows. It is not queryable (makePart
 	-- turns CanQuery off), so shots pass through it to whoever sits inside.

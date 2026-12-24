@@ -20,7 +20,7 @@ return function(Shared: Instance): { [string]: () -> () }
 		end,
 		["easy handling: steering stays within the grip"] = function()
 			for id, spec in Vehicles do
-				if spec.bike then
+				if spec.bike or spec.air then
 					continue
 				end
 				local sideways = (spec.grip.front + spec.grip.rear) / 2 * 1.95 * 196.2
@@ -150,6 +150,9 @@ return function(Shared: Instance): { [string]: () -> () }
 		end,
 		["every car reaches its top speed on a straight"] = function()
 			for id, spec in Vehicles do
+				if spec.air then
+					continue
+				end
 				local state = VM.newDriveState()
 				local v, t, dt = 0, 0, 1 / 60
 				while t < 60 and v < spec.topSpeed - 0.5 do

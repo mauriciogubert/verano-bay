@@ -16,6 +16,7 @@ local HudLayout = require(ReplicatedStorage.Shared.Logic.HudLayout)
 local Caption = require(ReplicatedStorage.Shared.Util.Caption)
 local HudText = require(ReplicatedStorage.Shared.Util.HudText)
 local MouseLock = require(ReplicatedStorage.Shared.Util.MouseLock)
+local Pilot = require(ReplicatedStorage.Shared.Util.Pilot)
 local Vehicles = require(Shared:WaitForChild("Config"):WaitForChild("Vehicles") :: ModuleScript)
 local CarMods = require(Shared:WaitForChild("Logic"):WaitForChild("CarMods") :: ModuleScript)
 local VehicleMath = require(Shared:WaitForChild("Logic"):WaitForChild("VehicleMath") :: ModuleScript)
@@ -31,6 +32,7 @@ local BASE_PITCH = math.rad(12)
 local SHAKE_PER_DAMAGE = 1 / 40
 local CAMERA_RENDER = "VeranoVehicleCamera"
 local MOUSE_TURN = 0.005 -- radians per pixel the mouse moves
+local AIR_FOV_SPEED = 420 -- the same for aircraft
 local MOUSE_MOST = 250 -- pixels in one frame: more is the mouse being caught, or a hitch
 
 -- What the mouse moved since the last frame. (The CameraDrag action keeps the last movement as its state while the mouse
@@ -71,6 +73,8 @@ type Active = {
 	shake: number,
 	lastHealth: number,
 	dial: number, -- 0..1, where the needle is
+	pilot: Pilot.Pilot?, -- in an aircraft
+	pitch: number, -- smoothed camera pitch in a plane, + up
 }
 
 local VehicleController = {}
@@ -123,7 +127,7 @@ local function holdFires(button: GuiButton, binding: InputBinding, value: any, z
 	end)
 end
 
-local function buildTouchControls(hud: ScreenGui, conns: { RBXScriptConnection }): Frame
+local function buildTouchControls(hud: ScreenGui, conns: { RBXScriptConnection }, flies: boolean): Frame
 	local touch = Instance.new("Frame")
 	touch.Name = "Touch"
 	touch.Size = UDim2.fromScale(1, 1)
@@ -221,6 +225,18 @@ local function buildTouchControls(hud: ScreenGui, conns: { RBXScriptConnection }
 		),
 		[actions.horn] = touchButton(touch, "Horn", "HORN", UDim2.fromOffset(80, 50), UDim2.new(1, -240, 0.45, 0)),
 	}
+	if flies then
+		-- No handbrake and no horn up there. UP and DOWN stand beside the pedals, clear of the buttons above.
+		for _, a in { actions.handbrake, actions.horn } do
+			buttons[a]:Destroy()
+			buttons[a] = nil :: any
+		end
+		local size = UDim2.fromOffset(90, 66)
+		Pilot.touch(
+			touchButton(touch, "Up", "UP", size, UDim2.new(1, -315, 1, -146)),
+			touchButton(touch, "Down", "DOWN", size, UDim2.new(1, -315, 1, -72))
+		)
+	end
 	for a, button in buttons do
 		local binding = a:FindFirstChild("Touch") :: InputBinding
 		binding.UIButton = button
@@ -328,7 +344,7 @@ local function buildHud(spec: Vehicles.VehicleSpec, conns: { RBXScriptConnection
 	unit.AnchorPoint = Vector2.new(0.5, 0)
 	unit.Position = UDim2.fromScale(0.5, 0.81)
 	local gear = HudText.new("Gear", panel, 20, HudText.NUMBERS, 12)
-	gear.Size = UDim2.fromScale(0.16, 0.12)
+	gear.Size = UDim2.fromScale(if spec.air then 0.5 else 0.16, 0.12) -- the height of an aircraft
 	gear.AnchorPoint = Vector2.new(0.5, 0)
 	gear.Position = UDim2.fromScale(0.5, 0.29)
 	gear.TextColor3 = Color3.fromRGB(255, 206, 92)
@@ -359,8 +375,11 @@ local function buildHud(spec: Vehicles.VehicleSpec, conns: { RBXScriptConnection
 	place()
 	table.insert(conns, hud:GetPropertyChangedSignal("AbsoluteSize"):Connect(place))
 	Caption.say(spec.displayName, 2)
+	if spec.air then
+		Caption.say(Pilot.help(spec.air), 6)
+	end
 
-	local touch = buildTouchControls(hud, conns)
+	local touch = buildTouchControls(hud, conns, spec.air ~= nil)
 	local function refreshTouch()
 		touch.Visible = UserInputService.PreferredInput == Enum.PreferredInput.Touch
 	end
@@ -376,7 +395,7 @@ local function updateHud(a: Active, dt: number)
 	local root = a.chassis.root
 	-- True speed over the ground, the same number a timed straight measures.
 	local v = root.AssemblyLinearVelocity
-	local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+	local speed = if a.pilot then v.Magnitude else Vector3.new(v.X, 0, v.Z).Magnitude
 	local speedLabel = panel:FindFirstChild("Speed") :: TextLabel
 	local mph = VehicleMath.toMph(speed)
 	speedLabel.Text = tostring(math.round(mph))
@@ -385,7 +404,12 @@ local function updateHud(a: Active, dt: number)
 	needle.Rotation = HudLayout.needle(a.dial)
 	local state = a.chassis.driveState
 	local gearLabel = panel:FindFirstChild("Gear") :: TextLabel
-	gearLabel.Text = if state.reverse then "R" else tostring(state.gear)
+	if a.pilot then
+		-- A stud is about 0.28 m.
+		gearLabel.Text = `{math.max(0, math.round((root.Position.Y - 6) * 0.92 / 5) * 5)} FT`
+	else
+		gearLabel.Text = if state.reverse then "R" else tostring(state.gear)
+	end
 	local health = (a.model:GetAttribute("Health") :: number?) or a.spec.health
 	local fraction = math.clamp(health / a.spec.health, 0, 1)
 	local fill = (panel:FindFirstChild("DamageBar") :: Frame):FindFirstChild("Fill") :: Frame
@@ -411,7 +435,6 @@ local function updateCamera(a: Active, dt: number)
 
 	-- Smoothly follow the car's heading.
 	local target = headingOf(root.CFrame)
-	a.yaw += wrapAngle(target - a.yaw) * (1 - math.exp(-5 * dt))
 
 	-- Player orbit: thumbstick rate, mouse moves, touch drags; swings back behind the car after a while.
 	local stick = actions.orbit:GetState() :: Vector2
@@ -421,6 +444,18 @@ local function updateCamera(a: Active, dt: number)
 		elseif UserInputService.PreferredInput == Enum.PreferredInput.Touch then actions.drag:GetState() :: Vector2
 		else mouseMoved * MOUSE_TURN
 	mouseMoved = Vector2.zero
+	local pilot = a.pilot
+	local flown = pilot ~= nil and Pilot.look(pilot, root.CFrame, root.AssemblyLinearVelocity.Magnitude, drag)
+	local rise = 0
+	if pilot and flown then
+		target, rise, drag = pilot.yaw, pilot.pitch, Vector2.zero
+		a.orbitYaw -= a.orbitYaw * (1 - math.exp(-6 * dt))
+		a.orbitPitch -= a.orbitPitch * (1 - math.exp(-6 * dt))
+	elseif pilot and pilot.air.kind == "plane" then
+		rise = math.asin(math.clamp(root.CFrame.LookVector.Y, -1, 1))
+	end
+	a.yaw += wrapAngle(target - a.yaw) * (1 - math.exp((if flown then -14 else -5) * dt))
+	a.pitch += (rise - a.pitch) * (1 - math.exp((if flown then -14 else -5) * dt))
 	local dYaw = -stick.X * ORBIT_RATE * dt - drag.X
 	local dPitch = stick.Y * ORBIT_RATE * dt * 0.5 + drag.Y
 	if math.abs(dYaw) + math.abs(dPitch) > 1e-4 then
@@ -436,8 +471,8 @@ local function updateCamera(a: Active, dt: number)
 	end
 
 	local yaw = a.yaw + a.orbitYaw + (if actions.lookBack:GetState() then math.pi else 0)
-	local pitch = BASE_PITCH + a.orbitPitch
-	local distance = a.spec.size.Z * 0.6 + 10
+	local pitch = math.clamp(BASE_PITCH + a.orbitPitch - a.pitch, -1.4, 1.4)
+	local distance = a.spec.size.Z * 0.6 + (if pilot then 16 else 10)
 	local focus = root.Position + Vector3.new(0, a.spec.size.Y * 0.6, 0)
 	local offset = CFrame.fromEulerAnglesYXZ(-pitch, yaw, 0):VectorToWorldSpace(Vector3.new(0, 0, distance))
 
@@ -465,7 +500,8 @@ local function updateCamera(a: Active, dt: number)
 	camera.CameraType = Enum.CameraType.Scriptable
 	camera.CFrame = CFrame.lookAt(position, focus)
 	local speed = root.AssemblyLinearVelocity.Magnitude
-	local targetFov = FOV_MIN + (FOV_MAX - FOV_MIN) * math.clamp(speed / FOV_SPEED, 0, 1)
+	local fast = speed / (if pilot then AIR_FOV_SPEED else FOV_SPEED)
+	local targetFov = FOV_MIN + (FOV_MAX - FOV_MIN) * math.clamp(fast, 0, 1)
 	camera.FieldOfView += (targetFov - camera.FieldOfView) * (1 - math.exp(-3 * dt))
 end
 
@@ -483,6 +519,7 @@ local function leave()
 	RunService:UnbindFromRenderStep(CAMERA_RENDER)
 	MouseLock.release()
 	a.hud:Destroy()
+	Pilot.stop()
 	driving.Enabled = false
 	onFoot.Enabled = true
 	local camera = Workspace.CurrentCamera
@@ -507,6 +544,7 @@ enter = function(model: Model)
 		Chassis.setIgnore(chassis, { player.Character })
 	end
 	local connections: { RBXScriptConnection } = {}
+	local pilot = Pilot.new(spec, chassis.root.CFrame) -- before the HUD, whose buttons need it
 	local a: Active = {
 		model = model,
 		spec = spec,
@@ -520,6 +558,8 @@ enter = function(model: Model)
 		shake = 0,
 		lastHealth = (model:GetAttribute("Health") :: number?) or spec.health,
 		dial = 0,
+		pilot = pilot,
+		pitch = 0,
 	}
 	active = a
 	mouseMoved = Vector2.zero
@@ -533,12 +573,13 @@ enter = function(model: Model)
 				return -- in a garage
 			end
 			local pedals = (actions.throttle:GetState() :: number) - (actions.brake:GetState() :: number)
-			local steer = (actions.steer:GetState() :: Vector2).X
-			Chassis.step(
-				chassis,
-				{ throttle = pedals, steer = steer, handbrake = actions.handbrake:GetState() :: boolean },
-				dt
-			)
+			local steer = actions.steer:GetState() :: Vector2
+			Chassis.step(chassis, {
+				throttle = pedals,
+				steer = steer.X,
+				handbrake = actions.handbrake:GetState() :: boolean,
+				fly = if pilot then Pilot.read(pilot, chassis.root.CFrame, pedals, steer) else nil,
+			}, dt)
 		end)
 	)
 	table.insert(

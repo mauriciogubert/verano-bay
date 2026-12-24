@@ -315,7 +315,9 @@ end
 local function policeCarsNear(pos: Vector3, gap: number): boolean
 	for _, u in PoliceAIService:GetUnits() do
 		local root = u.model.PrimaryPart
-		if root and not u.leaving and flat(root.Position - pos).Magnitude <= gap + 10 then
+		-- Not from underneath a helicopter.
+		local level = root ~= nil and math.abs(root.Position.Y - pos.Y) < 14
+		if root and level and not u.leaving and flat(root.Position - pos).Magnitude <= gap + 10 then
 			return true
 		end
 	end

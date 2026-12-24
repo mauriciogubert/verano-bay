@@ -9,7 +9,7 @@ return function(Shared: Instance): { [string]: () -> () }
 		Guns = (require :: any)((Shared :: any).Config.Sounds.Guns),
 		Engines = (require :: any)((Shared :: any).Config.Sounds.Engines),
 		Birds = (require :: any)((Shared :: any).Config.Sounds.Birds),
-		Lobbies = (require :: any)((Shared :: any).Config.Sounds.Lobbies),
+		Music = (require :: any)((Shared :: any).Config.Sounds.Music),
 	}
 
 	-- Calls `visit` for every profile (has layers) and every loop (has an id and a volume) in the area modules.
@@ -140,11 +140,16 @@ return function(Shared: Instance): { [string]: () -> () }
 		expect.truthy(areas.Birds.wait.Max > areas.Birds.wait.Min)
 	end
 
-	tests["every lobby plays a track that exists"] = function()
-		local Lobbies = areas.Lobbies
-		expect.truthy(#Lobbies.places > 0)
-		for i, place in Lobbies.places do
-			expect.truthy(Lobbies.tracks[place.track], `place {i}`)
+	tests["every place with music has a track and a position"] = function()
+		local Music = areas.Music
+		local list = Music.list()
+		expect.truthy(#list > 100)
+		for name in Music.places do
+			expect.truthy(Music.kinds[name], name)
+		end
+		for i, place in list do
+			expect.truthy(Music.tracks[place.track], `place {i}`)
+			expect.truthy(place.x and place.y and place.z, `place {i}`)
 			expect.eq(place.hx == nil, place.hz == nil, `place {i}`)
 		end
 	end

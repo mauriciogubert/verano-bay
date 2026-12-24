@@ -6,7 +6,9 @@
 local Workspace = game:GetService("Workspace")
 
 local Vehicles = require("../Config/Vehicles")
+local Flight = require("../Logic/Flight")
 local VehicleMath = require("../Logic/VehicleMath")
+local Aircraft = require("./Aircraft")
 local Graybox = require("./Graybox")
 
 local STEER_RATE = 3.5 -- steering units per second toward the input
@@ -25,7 +27,8 @@ local STEADY_HANDBRAKE = 1.2 -- the handbrake lets the tail out, but not all the
 local SLIDE, SLIDE_BIKE, SLIDE_HANDBRAKE = 0.16, 0.35, 0.5 -- radians the tail may hang out before the nose is pulled back
 local AIR_LEVEL = 3.5 -- in the air the car stays the right way up
 
-export type Input = { throttle: number, steer: number, handbrake: boolean }
+-- fly: what the pilot of an aircraft does; nil with nobody at the stick.
+export type Input = { throttle: number, steer: number, handbrake: boolean, fly: Flight.Input? }
 
 export type Wheel = {
 	name: string,
@@ -51,6 +54,7 @@ export type Chassis = {
 	forwardSpeed: number,
 	maxSlip: number,
 	groundedCount: number,
+	power: number, -- aircraft: rotor speed or throttle, 0..1
 	params: RaycastParams,
 }
 
@@ -91,6 +95,7 @@ function Chassis.new(model: Model, spec: Vehicles.VehicleSpec): Chassis
 		forwardSpeed = 0,
 		maxSlip = 0,
 		groundedCount = 0,
+		power = 0,
 		params = params,
 	}
 end
@@ -135,6 +140,10 @@ function Chassis.step(self: Chassis, input: Input, dt: number)
 	local spec = self.spec
 	local root = self.root
 	if dt <= 0 or root.Anchored then
+		return
+	end
+	if spec.air then
+		Aircraft.step(self, spec.air, input.fly, dt)
 		return
 	end
 	local cf = root.CFrame

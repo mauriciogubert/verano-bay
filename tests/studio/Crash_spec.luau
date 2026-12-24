@@ -27,6 +27,9 @@ return function(Shared: Instance): { [string]: () -> () }
 	return {
 		["braking to a stop is no crash, in any car, at any frame rate"] = function()
 			for id, spec in Vehicles do
+				if spec.air then
+					continue
+				end
 				local tires = Chassis.hold(spec, spec.topSpeed)
 				for _, step in { 1 / 60, 1 / 30, 1 / 15 } do
 					local braked = jolts(step, 5, Chassis.hold(spec, 0), function(t)

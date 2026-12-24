@@ -1,12 +1,12 @@
 --!strict
--- LobbyMusicController: quiet music in lobbies (Config/Sounds/Lobbies). The nearest one plays, on this player's screen
--- only, and fades with the distance from the room or the door.
+-- MusicController: music inside buildings (Config/Sounds/Music). Only the nearest place plays, on this player's screen
+-- alone, and it fades with the distance from the room or the door.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local Lobbies = require(ReplicatedStorage.Shared.Config.Sounds.Lobbies)
+local Music = require(ReplicatedStorage.Shared.Config.Sounds.Music)
 local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 local TICK = 0.5
@@ -15,13 +15,17 @@ local DOOR_FULL, DOOR_GONE = 16, 36 -- studs from a door
 local WALL = 12 -- studs outside a room over which it falls silent
 local STOREY = 30 -- studs above or below: another floor
 local BIG = 40 -- studs: a room with a longer half side than this carries further
+local STAY = 0.15 -- how much louder another place must be to take over
 
-local LobbyMusicController = {}
+type Spot = { place: Music.Place, at: CFrame }
+
+local MusicController = {}
 
 local player = Players.LocalPlayer
-local playing: Lobbies.Place? = nil
+local spots: { Spot } = {}
+local playing: Spot? = nil
 local handle: Sfx.Handle? = nil
-local spot: Attachment? = nil
+local holder: Attachment? = nil
 
 -- Where the player is: the body, or the camera without one.
 local function focus(): Vector3?
@@ -35,9 +39,9 @@ local function focus(): Vector3?
 end
 
 -- How much of its loudness a place has here, 0 to 1.
-local function share(place: Lobbies.Place, at: Vector3): number
-	local offset = at - place.at
-	local hx, hz = place.hx, place.hz
+local function share(spot: Spot, at: Vector3): number
+	local offset = spot.at:PointToObjectSpace(at)
+	local hx, hz = spot.place.hx, spot.place.hz
 	if hx and hz then
 		if math.abs(offset.Y) >= STOREY then
 			return 0
@@ -49,8 +53,8 @@ local function share(place: Lobbies.Place, at: Vector3): number
 end
 
 local function stop()
-	local h, at = handle, spot
-	playing, handle, spot = nil, nil, nil
+	local h, at = handle, holder
+	playing, handle, holder = nil, nil, nil
 	if h then
 		h:stop(FADE_OUT)
 	end
@@ -61,27 +65,29 @@ local function stop()
 	end
 end
 
-local function start(place: Lobbies.Place)
+local function start(spot: Spot)
 	local at = Instance.new("Attachment")
-	at.Name = "LobbyMusic"
+	at.Name = "Music"
 	at.Parent = Workspace.Terrain
-	at.WorldPosition = place.at + Vector3.new(0, 3, 0)
-	local loop = table.clone(Lobbies.tracks[place.track])
-	local hx, hz = place.hx, place.hz
+	at.WorldPosition = spot.at.Position + Vector3.new(0, 3, 0)
+	local loop = table.clone(Music.tracks[spot.place.track])
+	local hx, hz = spot.place.hx, spot.place.hz
 	if hx == nil or hz == nil then
 		loop.reach = "near"
 	elseif math.max(hx, hz) > BIG then
 		loop.reach = "street"
 	end
-	playing, spot, handle = place, at, Sfx.loop(loop, at, 0)
+	playing, holder, handle = spot, at, Sfx.loop(loop, at, 0)
 end
 
 local function look(at: Vector3)
-	local best, loudest: Lobbies.Place? = 0.02, nil
-	for _, place in Lobbies.places do
-		local here = share(place, at)
-		if here > best then
-			best, loudest = here, place
+	local loudest: Spot? = nil
+	local best, heard = 0.02, 0
+	for _, spot in spots do
+		local here = share(spot, at)
+		local rank = if spot == playing and here > 0.02 then here + STAY else here
+		if rank > best then
+			best, heard, loudest = rank, here, spot
 		end
 	end
 	if loudest ~= playing then
@@ -90,12 +96,16 @@ local function look(at: Vector3)
 			start(loudest)
 		end
 	end
-	if handle then
-		handle:volume(best, FADE_IN)
+	if handle and loudest then
+		handle:volume(heard * loudest.place.level, FADE_IN)
 	end
 end
 
-function LobbyMusicController:Start()
+function MusicController:Start()
+	for _, place in Music.list() do
+		local at = CFrame.new(place.x, place.y, place.z) * CFrame.Angles(0, math.rad(place.yaw), 0)
+		table.insert(spots, { place = place, at = at })
+	end
 	task.spawn(function()
 		while true do
 			local at = focus()
@@ -107,4 +117,4 @@ function LobbyMusicController:Start()
 	end)
 end
 
-return LobbyMusicController
+return MusicController

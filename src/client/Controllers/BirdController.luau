@@ -1,6 +1,6 @@
 --!strict
 -- BirdController: a bird chirps somewhere near the player now and then, by day and out of doors. Apart from the music
--- in lobbies (LobbyMusicController) it is the only sound of the surroundings: the owner wants no others
+-- in buildings (MusicController) it is the only sound of the surroundings: the owner wants no others
 -- (docs/DECISIONS.md).
 
 local Lighting = game:GetService("Lighting")

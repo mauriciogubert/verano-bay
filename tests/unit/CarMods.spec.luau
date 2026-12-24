@@ -59,7 +59,14 @@ local function makeTests(): { [string]: () -> () }
 				continue
 			end
 			local names = {}
+			local seats: { Vector3 } = {}
 			for i, place in Cabin.places(spec) do
+				if spec.air then
+					for _, other in seats do
+						expect.truthy((other - place.root).Magnitude > 2, spec.id .. ": people inside one another")
+					end
+					table.insert(seats, place.root)
+				end
 				expect.falsy(names[place.seat])
 				names[place.seat] = true
 				expect.eq(place.seat == "DriverSeat", i == 1)
