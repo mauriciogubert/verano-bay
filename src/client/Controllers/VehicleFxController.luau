@@ -2,10 +2,9 @@
 -- VehicleFxController: client-only visuals and sound for every nearby car
 -- (GAME_PROMPT 7.1 wheels, 7.11 audio). Wheels are local parts placed by a raycast
 -- each frame. Engine sound is two loops crossfaded and pitch-shifted by rpm, each car
--- with its own (Config/Sounds/Engines); tire squeal scales with slip; horn, police siren
--- and crash sounds follow the car's server attributes (Horn, Siren, Health). Traffic
--- drawn only on this client gets a single engine loop when it is near. Cars make no
--- other sounds: the owner's wish (docs/DECISIONS.md).
+-- with its own (Config/Sounds/Engines). Traffic drawn only on this client gets a single
+-- engine loop when it is near. Cars make no other sounds, not even horn, siren, tires or
+-- crashes: the owner's wish (docs/DECISIONS.md).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -30,18 +29,10 @@ local FAR = 350 -- cars further than this lose them
 local WHEEL_NEAR = 120 -- studs: wheels of cars beyond this refresh every WHEEL_FAR_STEP frames
 local WHEEL_FAR_STEP = 3
 local ATTACH_BUDGET = 0.003 -- seconds per frame spent attaching new cars
-local SQUEAL_START = 12 -- degrees of slip (7.1: skid effects above 12 deg)
 local ENGINE_NEAR = 160 -- studs: engines further off than this cannot be heard
 local TRAFFIC_NEAR = 110 -- studs: traffic drawn on this client is given an engine within this
 local TRAFFIC_MOST = 6 -- engines of such traffic at once
 local TRAFFIC_STEP = 0.25 -- seconds between looks at it
-
-local SOUNDS = {
-	tire = "rbxassetid://109487442763183",
-	horn = "rbxassetid://130596202107609",
-	siren = "rbxassetid://1081285613",
-	crash = "rbxassetid://9116546593", -- ProSoundEffects
-}
 
 type CarFx = {
 	model: Model,
@@ -55,9 +46,7 @@ type CarFx = {
 	spin: number,
 	wheelsPlaced: boolean, -- false until the first wheel refresh, so far cars never show unplaced wheels
 	driveState: VehicleMath.DriveState,
-	connections: { RBXScriptConnection },
 	params: RaycastParams,
-	lastHealth: number,
 	lastSpeed: number,
 	flash: number,
 	lost: { boolean }, -- wheels that have come off
@@ -66,7 +55,6 @@ type CarFx = {
 	engine: Engines.Engine,
 	exhaust: number, -- engine tuning: 0 to 3, each a little higher and louder
 	loops: { [string]: Sfx.Handle }, -- the engine loops sounding now
-	players: { [string]: AudioPlayer }, -- tire, horn, siren and crash
 	born: number, -- when it was first drawn: what it was already doing then makes no sound
 	running: boolean,
 	warmth: number, -- 0..1, the engine coming up after it starts
@@ -106,20 +94,6 @@ local function driven(model: Model): boolean
 	return model:FindFirstChild("NpcDriver") ~= nil
 end
 
-local function newPlayer(name: string, asset: string, looping: boolean, emitter: AudioEmitter): AudioPlayer
-	local p = Instance.new("AudioPlayer")
-	p.Name = name
-	p.Asset = asset
-	p.Looping = looping
-	p.Volume = 0
-	p.Parent = emitter
-	local wire = Instance.new("Wire")
-	wire.SourceInstance = p
-	wire.TargetInstance = emitter
-	wire.Parent = p
-	return p
-end
-
 local function attach(model: Model): CarFx?
 	local id = model:GetAttribute("VehicleId")
 	local spec = if type(id) == "string" then Vehicles[id] else nil
@@ -150,17 +124,6 @@ local function attach(model: Model): CarFx?
 		table.insert(wheels, wheel)
 	end
 
-	local emitter = Instance.new("AudioEmitter")
-	emitter.Name = "VehicleAudio"
-	emitter.Parent = root
-	local players = {
-		tire = newPlayer("Tire", SOUNDS.tire, true, emitter),
-		horn = newPlayer("Horn", SOUNDS.horn, true, emitter),
-		siren = newPlayer("Siren", SOUNDS.siren, true, emitter),
-		crash = newPlayer("Crash", SOUNDS.crash, false, emitter),
-	}
-	players.tire:Play()
-
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { model, fxFolder }
@@ -177,9 +140,7 @@ local function attach(model: Model): CarFx?
 		spin = 0,
 		wheelsPlaced = false,
 		driveState = VehicleMath.newDriveState(),
-		connections = {},
 		params = params,
-		lastHealth = (model:GetAttribute("Health") :: number?) or spec.health,
 		lastSpeed = 0,
 		flash = 0,
 		lost = { false, false, false, false },
@@ -188,7 +149,6 @@ local function attach(model: Model): CarFx?
 		engine = Engines.of(spec.id),
 		exhaust = mods.engine,
 		loops = {},
-		players = players,
 		born = os.clock(),
 		running = driven(model),
 		warmth = 1,
@@ -196,39 +156,6 @@ local function attach(model: Model): CarFx?
 		popAt = 0,
 	}
 
-	local function onHorn()
-		if model:GetAttribute("Horn") == true then
-			players.horn.Volume = 1.2
-			players.horn:Play()
-		else
-			players.horn:Stop()
-		end
-	end
-	local function onSiren()
-		if model:GetAttribute("Siren") == true then
-			players.siren.Volume = 1.5
-			players.siren:Play()
-		else
-			players.siren:Stop()
-		end
-	end
-	table.insert(fx.connections, model:GetAttributeChangedSignal("Horn"):Connect(onHorn))
-	table.insert(fx.connections, model:GetAttributeChangedSignal("Siren"):Connect(onSiren))
-	table.insert(
-		fx.connections,
-		model:GetAttributeChangedSignal("Health"):Connect(function()
-			local health = (model:GetAttribute("Health") :: number?) or spec.health
-			local lost = fx.lastHealth - health
-			fx.lastHealth = health
-			if lost > 0 then
-				players.crash.Volume = math.clamp(0.4 + lost / 60, 0.4, 2)
-				players.crash.TimePosition = 0
-				players.crash:Play()
-			end
-		end)
-	)
-	onHorn()
-	onSiren()
 	return fx
 end
 
@@ -281,15 +208,8 @@ local function detach(fx: CarFx)
 	for name in fx.loops do
 		quiet(fx, name)
 	end
-	for _, c in fx.connections do
-		c:Disconnect()
-	end
 	for _, wheel in fx.wheels do
 		wheel:Destroy()
-	end
-	local emitter = fx.root:FindFirstChild("VehicleAudio")
-	if emitter then
-		emitter:Destroy()
 	end
 end
 
@@ -358,14 +278,13 @@ local function update(fx: CarFx, dt: number, wheelsDue: boolean)
 	local up = cf.UpVector
 	local velocity = root.AssemblyLinearVelocity
 	local forwardSpeed = velocity:Dot(cf.LookVector)
-	local sideways = velocity:Dot(cf.RightVector)
 	local health = (fx.model:GetAttribute("Health") :: number?) or spec.health
 
 	-- Telemetry: exact for my own car, estimated for everyone else's.
 	local activeModel, chassis = VehicleController:GetActive()
-	local rpm: number, throttle: number, steerAngle: number, slip: number
+	local rpm: number, throttle: number, steerAngle: number
 	if chassis and activeModel == fx.model then
-		rpm, throttle, steerAngle, slip = chassis.rpm, chassis.throttle, chassis.steerAngle, chassis.maxSlip
+		rpm, throttle, steerAngle = chassis.rpm, chassis.throttle, chassis.steerAngle
 	else
 		local state = fx.driveState
 		local ratio = spec.gearRatios[state.gear]
@@ -387,9 +306,6 @@ local function update(fx: CarFx, dt: number, wheelsDue: boolean)
 				-spec.maxSteer,
 				spec.maxSteer
 			)
-			else 0
-		slip = if math.abs(forwardSpeed) + math.abs(sideways) > 4
-			then VehicleMath.slipAngle(forwardSpeed, sideways)
 			else 0
 	end
 	fx.lastSpeed = math.abs(forwardSpeed)
@@ -435,10 +351,6 @@ local function update(fx: CarFx, dt: number, wheelsDue: boolean)
 	-- Engine: two loops crossfaded by rpm, louder under load; silent when dead.
 	local groundSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
 	engineSound(fx, dt, rpm, throttle, groundSpeed)
-
-	-- Tire squeal above 12 degrees of slip.
-	local speedFactor = math.clamp((math.abs(forwardSpeed) + math.abs(sideways)) / 25, 0, 1)
-	fx.players.tire.Volume = math.clamp((slip - SQUEAL_START) / 15, 0, 1) * speedFactor * 1.2
 
 	-- Police lightbar flashes while the siren is on.
 	local red, blue = fx.red, fx.blue

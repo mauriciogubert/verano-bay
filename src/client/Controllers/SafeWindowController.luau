@@ -9,7 +9,7 @@ local Workspace = game:GetService("Workspace")
 local NEAR = 260 -- studs from the camera
 local PIECES = 22
 local SECONDS = 5
-local CRASH = "rbxassetid://9116546593" -- the car crash of VehicleFxController, played faster
+local CRASH = "rbxassetid://9116546593" -- Metal Crash 3 (Pro Sound Effects), played faster
 
 local SafeWindowController = {}
 local watched: { [Instance]: RBXScriptConnection } = {}

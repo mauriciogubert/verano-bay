@@ -126,12 +126,13 @@ The owner's decisions, and how they are built:
 - **The train** runs one closed loop around the island (`Config/Railway`, `Logic/TrackPath`, `Tools.BuildRailway`), 31,915 studs with ramps along all of it. What stood in the way is in `ServerStorage.SetAside`, with the old parent in the attribute `From`; nothing was deleted.
 - **Crowds** stay out of garages and driveways: `Tools.BuildCrowd` leaves those places free.
 
-## 2026-12-23 — Only guns, engines and a bird
+## 2026-12-23 — Only guns, engines, a bird and lobby music
 
-- **The owner heard a sound for everything and had it undone.** What stays of it: the guns (shots, handling, reloads, bullets landing and passing, grenades, rockets, explosions, the tank's cannon), an engine of its own for every car, and a bird chirp now and then by day. Do not add menu, phone, door, voice, crowd, music, weather or place sounds again unless asked.
-- **Older sounds are as they were before:** horn, siren, tire squeal, crash, the police helicopter's rotor, a safehouse window breaking, and Roblox's own jump and landing sounds.
-- **Not from the licensed library:** the siren, horn, tire squeal and rotor are Creator Store uploads. Replace them before the game goes public, if the owner agrees.
+- **The owner heard a sound for everything and had it undone.** What stays of it: the guns (shots, handling, reloads, bullets landing and passing, grenades, rockets, explosions, the tank's cannon), an engine of its own for every car, a bird chirp now and then by day, and music in lobbies. Do not add menu, phone, door, voice, crowd, shop, club, heist, weather or place sounds again unless asked.
+- **Lobby music** plays in the Halcyon Tower lobby, the First Verano Bank and at the hotels (`Config/Sounds/Lobbies`, `LobbyMusicController`), nowhere else.
+- **Cars have no horn, siren, tire or crash sounds.** The owner had those older ones removed too. The horn key still turns a police car's lights on, and traffic pulls over for them; in any other car it does nothing now.
+- **Left from before:** the police helicopter's rotor (a Creator Store upload, not from the licensed library), a safehouse window breaking, and Roblox's own jump and landing sounds.
 - **No footsteps**, for anyone. The owner had them removed; `Sounds_spec` fails if a profile is named after them.
-- **One engine, data by area.** `Util/Sfx` plays the profiles and loops in `Config/Sounds/*` (Guns, Engines, Birds). It uses the Audio API, reuses its voices, and plays nothing that is too far away to hear. New recordings come only from Roblox's licensed library.
+- **One engine, data by area.** `Util/Sfx` plays the profiles and loops in `Config/Sounds/*` (Guns, Engines, Birds, Lobbies). It uses the Audio API, reuses its voices, and plays nothing that is too far away to hear. New recordings come only from Roblox's licensed library.
 - **Volumes come from measurement** (`AudioPlayer:GetWaveformAsync`), so a new recording needs its own volume, not a copied one.
 - The removed sounds are in commit `24bc161`.
