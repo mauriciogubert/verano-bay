@@ -17,6 +17,8 @@ local Robberies = require(ReplicatedStorage.Shared.Config.Robberies)
 local Heist = require(ReplicatedStorage.Shared.Logic.Heist)
 local Counters = require(script.Parent.Parent.Store.Counters)
 local Modal = require(ReplicatedStorage.Shared.Util.Modal)
+local Heists = require(ReplicatedStorage.Shared.Config.Sounds.Heists)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 local DESIGN = Vector2.new(1000, 640) -- the folder's own units; a UIScale fits it to the screen
 local MANILA = Color3.fromRGB(222, 190, 130)
@@ -230,6 +232,7 @@ end
 
 local function turn(by: number)
 	page = (page - 1 + by) % #Contracts + 1
+	Sfx.flat(Heists.pageTurn)
 	showPage()
 	showStatus()
 end
@@ -501,6 +504,7 @@ function ContractController:Open()
 		return
 	end
 	isOpen = true
+	Sfx.flat(Heists.folderOpen)
 	Modal.set("Contracts", true, true)
 	promptsWere = ProximityPromptService.Enabled
 	ProximityPromptService.Enabled = false
@@ -519,6 +523,7 @@ function ContractController:Close()
 		return
 	end
 	isOpen = false
+	Sfx.flat(Heists.folderClose)
 	openContext.Enabled = false
 	gui.Enabled = false
 	ProximityPromptService.Enabled = promptsWere
@@ -530,6 +535,7 @@ function ContractController:Mark()
 	local site = bestSite(Contracts[page].kind)
 	if site then
 		player:SetAttribute("MarkedJob", site)
+		Sfx.flat(Heists.stamp)
 		ContractController:Close()
 	end
 end

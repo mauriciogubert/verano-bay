@@ -1,6 +1,6 @@
 --!strict
 -- Police helicopters and dogs, drawn: turning rotors, the searchlight on whoever it is after, the sound, smoke and fire
--- when it is hit; the dogs' legs.
+-- when it is hit; the dogs' legs. The rotor is heard near by and, thinner, from far off; a hit one sounds its warning.
 
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
@@ -9,9 +9,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local Engines = require(ReplicatedStorage.Shared.Config.Sounds.Engines)
 local Voxel = require(ReplicatedStorage.Shared.Fx.Voxel)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
-local SOUND = "rbxassetid://97463985403895"
+local SOUND = "rbxassetid://9113417759" -- Bell Huey Helicopter Rises For Takeoff 2
+local STEADY = NumberRange.new(1.4, 6) -- seconds of it in which the rotor turns evenly
 
 type Heli = {
 	root: BasePart,
@@ -25,6 +28,8 @@ type Heli = {
 	burn: string,
 	stops: { () -> () },
 	aim: Vector3,
+	sound: AudioPlayer,
+	warning: Sfx.Handle?,
 }
 
 type Dog = { root: BasePart, legs: { { weld: Weld, rest: CFrame } }, stride: number }
@@ -88,10 +93,24 @@ local function addHeli(model: Instance)
 	sound.Asset = SOUND
 	sound.Looping = true
 	sound.Volume = 0.9
+	sound.PlaybackRegion = STEADY
+	sound.TimePosition = STEADY.Min
 	sound.Parent = emitter
 	local wire = Instance.new("Wire")
 	wire.SourceInstance, wire.TargetInstance, wire.Parent = sound, emitter, sound
 	sound:Play()
+	-- From far off only the thump of the blades carries: the same rotor without its highs, fading in with distance.
+	local thump = Instance.new("AudioEqualizer")
+	thump.LowGain, thump.MidGain, thump.HighGain = 4, -8, -30
+	thump.Parent = emitter
+	local distant = Instance.new("AudioEmitter")
+	distant.Name = "RotorFar"
+	distant:SetDistanceAttenuation({ [0] = 0, [200] = 0, [500] = 0.3, [1000] = 0.14, [1800] = 0 })
+	distant.Parent = root
+	local into = Instance.new("Wire")
+	into.SourceInstance, into.TargetInstance, into.Parent = sound, thump, thump
+	local out = Instance.new("Wire")
+	out.SourceInstance, out.TargetInstance, out.Parent = thump, distant, thump
 
 	helis[model] = {
 		root = root,
@@ -105,6 +124,8 @@ local function addHeli(model: Instance)
 		burn = "",
 		stops = {},
 		aim = root.Position - Vector3.new(0, 60, 0),
+		sound = sound,
+		warning = nil,
 	}
 end
 
@@ -114,6 +135,9 @@ local function removeHeli(model: Instance)
 		return
 	end
 	helis[model] = nil
+	if h.warning then
+		h.warning:stop()
+	end
 	for _, stop in h.stops do
 		stop()
 	end
@@ -152,6 +176,17 @@ local function drawHeli(model: Instance, h: Heli, dt: number)
 		m.weld.C0 = CFrame.new(m.rest.Position) * CFrame.Angles(t * 40 % (math.pi * 2), 0, 0) * m.rest.Rotation
 	end
 	burn(h, if health <= 0 then "fire" elseif health < 0.4 then "smoke" else "")
+	-- A hurt one's rotor labours; a dead one's winds down.
+	h.sound.PlaybackSpeed = if health <= 0
+		then math.max(0.5, h.sound.PlaybackSpeed - dt * 0.2)
+		elseif health < 0.4 then 0.93 + math.sin(t * 7) * 0.04
+		else 1
+	if health > 0 and health < 0.4 then
+		h.warning = h.warning or Sfx.loop(Engines.heliWarning, h.root)
+	elseif h.warning then
+		h.warning:stop(0.2)
+		h.warning = nil
+	end
 
 	local id = model:GetAttribute("TargetUserId")
 	local player = if type(id) == "number" then Players:GetPlayerByUserId(id) else nil

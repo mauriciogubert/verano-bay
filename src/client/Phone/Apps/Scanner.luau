@@ -11,6 +11,8 @@ local Workspace = game:GetService("Workspace")
 local Art = require(ReplicatedStorage.Shared.Config.Art)
 local Config = require(ReplicatedStorage.Shared.Config.Phone)
 local CarMods = require(ReplicatedStorage.Shared.Logic.CarMods)
+local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Route = require(ReplicatedStorage.Shared.Logic.Route)
 local Vehicles = require(ReplicatedStorage.Shared.Config.Vehicles)
@@ -278,6 +280,7 @@ local function open(page: Frame, phone: any): () -> ()
 		end
 		if t and part >= 1 and shown ~= t.key then
 			shown = t.key
+			Sfx.flat(Interface.camera)
 			report(t)
 		end
 	end)

@@ -5,6 +5,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Art = require(ReplicatedStorage.Shared.Config.Art)
+local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local Kit = require(script.Parent.Parent.Kit)
 local Line = require(script.Parent.Parent.Line)
 
@@ -20,6 +22,7 @@ local function round(parent: Instance, icon: any, color: Color3, x: number, tap:
 	Kit.round(b, 38)
 	Kit.round(Kit.icon(b, icon, UDim2.new(), 76), 38)
 	b.Activated:Connect(tap)
+	Kit.tapped(b)
 	b.Parent = parent
 	return b
 end
@@ -102,7 +105,37 @@ local function open(page: Frame, phone: any): () -> ()
 	end
 end
 
+-- The line can be heard: ringing either way, picked up, put down.
+local function sounds()
+	local ring: Sfx.Handle? = nil
+	local was = Line.state
+	Line.changed:Connect(function()
+		local state = Line.state
+		if state == was then
+			if state == "idle" then
+				Sfx.flat(Interface.callEnd) -- a call that never got through
+			end
+			return
+		end
+		was = state
+		if ring then
+			ring:stop()
+			ring = nil
+		end
+		if state == "incoming" then
+			ring = Sfx.loop(Interface.ring)
+		elseif state == "ringing" then
+			ring = Sfx.loop(Interface.ringBack)
+		elseif state == "talking" then
+			Sfx.flat(Interface.callConnect)
+		else
+			Sfx.flat(Interface.callEnd)
+		end
+	end)
+end
+
 local function start(phone: any)
+	sounds()
 	Line.changed:Connect(function()
 		if Line.state == "incoming" then
 			phone.notify("call", Line.name, "is calling. Tap to answer", 21, nil, Line.id)

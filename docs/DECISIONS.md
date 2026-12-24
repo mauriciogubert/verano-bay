@@ -124,3 +124,12 @@ The owner's decisions, and how they are built:
 - **The wheel.** Press and hold an item to move it to another slot, or pull it out of the ring to drop it.
 - **The train** runs one closed loop around the island (`Config/Railway`, `Logic/TrackPath`, `Tools.BuildRailway`), 31,915 studs with ramps along all of it. What stood in the way is in `ServerStorage.SetAside`, with the old parent in the attribute `From`; nothing was deleted.
 - **Crowds** stay out of garages and driveways: `Tools.BuildCrowd` leaves those places free.
+
+## 2026-12-23 — A sound for everything
+
+- **No footsteps**, for anyone. The owner had them removed; `Sounds_spec` fails if a profile is named after them.
+- **Only Roblox's licensed library:** Pro Sound Effects for effects, and professional production labels (KPM, Sonoton, Bruton and the like) for music. The older siren, tire squeal and rotor were uploads by players and have been replaced.
+- **One engine, data by area.** `Util/Sfx` plays the profiles and loops in `Config/Sounds/*` (Guns, Engines, People, Places, Heists, Interface). It uses the Audio API, reuses its voices, and plays nothing that is too far away to hear.
+- **Everything is played by the client** from what it already knows (attributes, tags, remotes). The server sends nothing extra for sound.
+- **One piece of music at a time:** heist and chase music silences the music of shops and lobbies.
+- **Volumes come from measurement** (`AudioPlayer:GetWaveformAsync`), so a new recording needs its own volume, not a copied one.

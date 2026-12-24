@@ -1,16 +1,20 @@
 --!strict
--- Explosion.play(pos, radius?): a blast. The picture is Fx.Voxel (little cubes); this adds the sound and the shake of
--- the camera for whoever stands near. Client only. The shake moves only the camera, after the camera scripts (the
--- default camera rebuilds its position every frame, so nothing is left behind).
+-- Explosion.play(pos, radius?, quiet?): a blast. The picture is Fx.Voxel (little cubes); this adds the sound (not when
+-- quiet: the caller has its own) and the shake of the camera for whoever stands near. Client only. The shake moves
+-- only the camera, after the camera scripts (the default camera rebuilds its position every frame, so nothing is left
+-- behind).
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Voxel = require(script.Parent.Voxel)
+local Guns = require(script.Parent.Parent.Config.Sounds.Guns)
+local Sfx = require(script.Parent.Parent.Util.Sfx)
 
 local GRENADE = 12 -- studs: the radius a blast has unless told otherwise
-local SOUND = "rbxassetid://93530870983093"
+local BIG = 20 -- studs: a wider blast than this sounds like a car going up, not a grenade
+local FAR = 220 -- studs from the camera: beyond this only the dull boom arrives
 local SHAKE_STEP = "ExplosionShake"
 
 local Explosion = {}
@@ -58,33 +62,24 @@ local function shake(pos: Vector3, radius: number)
 end
 
 local function bang(pos: Vector3, radius: number)
-	local spot = Instance.new("Attachment")
-	spot.Name = "Blast"
-	spot.Parent = Workspace.Terrain
-	spot.WorldPosition = pos
-	local emitter = Instance.new("AudioEmitter")
-	emitter:SetDistanceAttenuation({ [0] = 1, [30] = 0.85, [150] = 0.4, [600] = 0.12, [1500] = 0 })
-	emitter.Parent = spot
-	local player = Instance.new("AudioPlayer")
-	player.Asset = SOUND
-	player.Volume = math.clamp(radius / 14, 0.6, 2)
-	player.PlaybackSpeed = math.clamp(1.25 - radius * 0.018, 0.65, 1.1) * rng:NextNumber(0.94, 1.06)
-	player.Parent = emitter
-	local wire = Instance.new("Wire")
-	wire.SourceInstance, wire.TargetInstance, wire.Parent = player, emitter, player
-	player:Play()
-	task.delay(7, function()
-		spot:Destroy()
-	end)
+	local camera = Workspace.CurrentCamera
+	if camera == nil then
+		return
+	end
+	local far = (camera.CFrame.Position - pos).Magnitude > FAR
+	local profile = if far then Guns.blastFar elseif radius > BIG then Guns.blastBig else Guns.blast
+	Sfx.play(profile, pos, math.clamp(radius / 16, 0.6, 1.3), math.clamp(1.25 - radius * 0.018, 0.65, 1.1))
 end
 
-function Explosion.play(pos: Vector3, radius: number?)
+function Explosion.play(pos: Vector3, radius: number?, quiet: boolean?)
 	if not RunService:IsClient() then
 		return
 	end
 	local r = radius or GRENADE
 	Voxel.explosion(pos, r)
-	bang(pos, r)
+	if not quiet then
+		bang(pos, r)
+	end
 	shake(pos, r)
 end
 

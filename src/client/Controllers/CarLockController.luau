@@ -5,8 +5,10 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Engines = require(ReplicatedStorage.Shared.Config.Sounds.Engines)
 local Caption = require(ReplicatedStorage.Shared.Util.Caption)
 local Modal = require(ReplicatedStorage.Shared.Util.Modal)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 
 local CarLockController = {}
@@ -56,6 +58,7 @@ function CarLockController:Start()
 	always.Priority = 900
 	key(always, "Lock", { Enum.KeyCode.L }, function()
 		if not Modal.any("Phone") then
+			Sfx.flat(Engines.fob)
 			Net.fireServer("ToggleLock")
 		end
 	end)

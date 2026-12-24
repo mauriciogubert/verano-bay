@@ -12,12 +12,16 @@ local Shared = ReplicatedStorage.Shared
 local Vehicles = require(Shared.Config.Vehicles)
 local Graybox = require(Shared.Vehicles.Graybox)
 local Explosion = require(Shared.Fx.Explosion)
+local Guns = require(Shared.Config.Sounds.Guns)
+local Sfx = require(Shared.Util.Sfx)
 local Voxel = require(Shared.Fx.Voxel)
 local Net = require(Shared.Net.Net)
 
 local PIVOT = Vector3.new(0, 6.4, 1) -- the same as TankService
 local TURN = math.rad(70) -- a second
 local SEND_EVERY = 0.12
+local BREECH_DELAY = 1.2 -- seconds from this player's shot to the next shell going in
+local OWN_MUZZLE = 35 -- studs: a shell starting this close to the turret is this tank's
 
 type Tank = {
 	root: BasePart,
@@ -34,6 +38,9 @@ local ring: Frame
 local gui: ScreenGui
 local context: InputContext
 local sentAt = 0
+local turret: Sfx.Handle? = nil -- the whine of the turret this player turns
+local turretRoot: BasePart? = nil
+local turning = false
 
 local function track(model: Model)
 	local spec = Vehicles[(model:GetAttribute("VehicleId") :: string?) or ""]
@@ -72,6 +79,24 @@ local function pivotOf(t: Tank): CFrame
 	return t.root.CFrame * CFrame.new(PIVOT - Vector3.new(0, Graybox.rideHeight(t.spec), 0))
 end
 
+local function quietTurret()
+	if turret then
+		turret:stop(0.1)
+		turret, turretRoot, turning = nil, nil, false
+	end
+end
+
+local function turretSound(root: BasePart, on: boolean)
+	if turretRoot ~= root then
+		quietTurret()
+		turret, turretRoot = Sfx.loop(Guns.turret, root, 0), root
+	end
+	if turret and turning ~= on then
+		turning = on
+		turret:volume(if on then 1 else 0, 0.15)
+	end
+end
+
 local function drive(car: Model, t: Tank, dt: number)
 	local camera = Workspace.CurrentCamera
 	local params = RaycastParams.new()
@@ -82,9 +107,13 @@ local function drive(car: Model, t: Tank, dt: number)
 	local aim = if hit then hit.Position else look.Position + look.LookVector * 900
 	local pivot = pivotOf(t)
 	local rel = pivot:PointToObjectSpace(aim)
+	local yawBefore, pitchBefore = t.yaw, t.pitch
 	t.yaw = toward(t.yaw, math.atan2(-rel.X, -rel.Z), TURN * dt)
 	local pitch = math.clamp(math.atan2(rel.Y, math.sqrt(rel.X ^ 2 + rel.Z ^ 2)), -0.2, 0.6)
 	t.pitch += math.clamp(pitch - t.pitch, -TURN * dt, TURN * dt)
+	-- Heard while it really swings, not for the small corrections that keep it on target.
+	local swung = math.abs((t.yaw - yawBefore + math.pi) % (math.pi * 2) - math.pi) + math.abs(t.pitch - pitchBefore)
+	turretSound(t.root, swung > TURN * dt * 0.3)
 	if os.clock() - sentAt > SEND_EVERY then
 		sentAt = os.clock()
 		Net.fireServer("TankAim", (t.yaw + math.pi) % (math.pi * 2) - math.pi, t.pitch)
@@ -163,7 +192,12 @@ function TankController:Start()
 		if typeof(from) ~= "Vector3" or typeof(to) ~= "Vector3" or type(seconds) ~= "number" then
 			return
 		end
-		Explosion.play(from, 7)
+		Explosion.play(from, 7, true)
+		Sfx.play(Guns.cannon, from)
+		local _, own = mine()
+		if own and (pivotOf(own).Position - from).Magnitude < OWN_MUZZLE then
+			task.delay(BREECH_DELAY, Sfx.flat, Guns.breech)
+		end
 		Voxel.puff(from, 5, 8)
 		local part = Instance.new("Part")
 		part.Name = "Shell"
@@ -193,6 +227,8 @@ function TankController:Start()
 		context.Enabled = own ~= nil
 		if car and own then
 			drive(car, own, dt)
+		else
+			quietTurret()
 		end
 		for model, t in tanks do
 			if model.Parent == nil or t.root.Parent == nil then

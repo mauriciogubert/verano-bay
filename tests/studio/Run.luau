@@ -54,6 +54,7 @@ local SPECS = {
 	"Prison",
 	"Phone",
 	"Garage",
+	"Sounds",
 	"Safehouse",
 	"TrackPath",
 }

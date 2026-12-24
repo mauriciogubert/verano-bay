@@ -11,6 +11,8 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Art = require(ReplicatedStorage.Shared.Config.Art)
+local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local ItemPicture = require(ReplicatedStorage.Shared.Util.ItemPicture)
 local Modal = require(ReplicatedStorage.Shared.Util.Modal)
 local Kit = require(script.Parent.Parent.Phone.Kit)
@@ -46,6 +48,7 @@ export type Setup = {
 	fill: (tab: string) -> (), -- (re)draws cards and detail
 	closed: (() -> ())?,
 	footer: number?, -- pixels kept free under the cards
+	sound: any?, -- what opening it sounds like; the shop bell when missing
 }
 
 type Shown = {
@@ -85,6 +88,7 @@ local from: Vector3? = nil
 local spin: ((number) -> ())? = nil
 local spinSince = 0
 local stale = false
+local had = 0 -- the cash when last looked: less of it at a counter is a sale
 
 local function rootOf(): BasePart?
 	local character = player.Character
@@ -224,6 +228,7 @@ local function make(i: number)
 	b.MouseLeave:Connect(function()
 		stroke.Color = if s.card.on then Panel.accent() else Kit.LINE
 	end)
+	Kit.tapped(b)
 	b.Activated:Connect(function()
 		s.card.tap()
 	end)
@@ -358,6 +363,8 @@ function Panel.action(text: string, enabled: boolean, onTap: () -> (), quiet: bo
 	local b = Kit.button(Panel.detail, text, color, function()
 		if enabled then
 			onTap()
+		elseif string.find(text, "$", 1, true) then
+			Sfx.flat(Interface.denied) -- a price they cannot pay
 		end
 	end, UDim2.new(1, 0, 0, 44), UDim2.new(0, 0, 1, -up + 8))
 	b.Name = "Action"
@@ -422,6 +429,7 @@ local function drawTabs(tabs: { Tab })
 		b.Activated:Connect(function()
 			Panel.pick(t.id)
 		end)
+		Kit.tapped(b)
 		b.Parent = tabList
 	end
 end
@@ -445,6 +453,7 @@ function Panel.close()
 	gui.Enabled = false
 	context.Enabled = false
 	Modal.set("Store", false)
+	Sfx.flat(Interface.shopClose)
 	clearCards()
 	Panel.clearDetail()
 	for _, child in Panel.footer:GetChildren() do
@@ -473,6 +482,8 @@ function Panel.open(what: Setup, first: string?)
 	gui.Enabled = true
 	context.Enabled = true
 	Modal.set("Store", true)
+	had = (player:GetAttribute("Cash") :: number?) or 0
+	Sfx.flat(what.sound or Interface.shopOpen)
 	Panel.pick(first or what.tabs[1].id)
 	if UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
 		task.defer(function()
@@ -570,6 +581,11 @@ local function build()
 	context.Parent = player:WaitForChild("PlayerScripts")
 
 	player:GetAttributeChangedSignal("Cash"):Connect(function()
+		local now = (player:GetAttribute("Cash") :: number?) or 0
+		if setup and now < had then
+			Sfx.flat(Interface.buy)
+		end
+		had = now
 		money()
 		Panel.refresh()
 	end)

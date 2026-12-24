@@ -13,6 +13,8 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Art = require(ReplicatedStorage.Shared.Config.Art)
+local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local CarConfig = require(ReplicatedStorage.Shared.Config.CarMods)
 local CarMods = require(ReplicatedStorage.Shared.Logic.CarMods)
 local Garage = require(ReplicatedStorage.Shared.Logic.Garage)
@@ -69,6 +71,42 @@ local context: InputContext
 -- The garage around the car: its groups of parts (GarageKit) that are out of the camera's way.
 local room: Instance? = nil
 local cut: { [Instance]: boolean } = {}
+-- The work that is heard when what was asked for is done.
+local WORK = {
+	paint = Interface.spray,
+	finish = Interface.spray,
+	rims = Interface.spray,
+	tint = Interface.spray,
+	neon = Interface.tune,
+	spoiler = Interface.tune,
+	wheels = Interface.wheels,
+	tuning = Interface.tune,
+	repair = Interface.repair,
+	tracker = Interface.tune,
+	register = Interface.keys,
+}
+local ordered: string? = nil -- the kind of work just asked for
+local paid = false
+
+local function request(kind: string, price: number)
+	local short = ((player:GetAttribute("Cash") :: number?) or 0) < price
+	if short then
+		Sfx.flat(Interface.denied)
+	end
+	ordered, paid = if short then nil else kind, price > 0
+end
+
+-- The car changed: if that was what was asked for, the work and the till.
+local function delivered()
+	local kind = ordered
+	ordered = nil
+	if kind then
+		Sfx.flat((WORK :: any)[kind])
+		if paid then
+			Sfx.flat(Interface.buy)
+		end
+	end
+end
 
 local function money(n: number): string
 	local text = tostring(math.floor(n))
@@ -194,6 +232,9 @@ local function tile(
 	b.MouseEnter:Connect(function()
 		if not owned then
 			rim.Color = Kit.WHITE
+			if onPoint then
+				Sfx.flat(Interface.preview)
+			end
 		end
 		if onPoint then
 			onPoint()
@@ -203,11 +244,15 @@ local function tile(
 		rim.Color = if owned then ORANGE else Kit.LINE
 	end)
 	b.SelectionGained:Connect(function()
+		if onPoint and not owned then
+			Sfx.flat(Interface.preview)
+		end
 		if onPoint then
 			onPoint()
 		end
 	end)
 	if not owned then
+		Kit.tapped(b)
 		b.Activated:Connect(onBuy)
 	end
 	b.Parent = grid
@@ -251,6 +296,7 @@ local function wide(
 		size = UDim2.new(0, 98, 1, 0),
 	})
 	if active then
+		Kit.tapped(b)
 		b.Activated:Connect(onTap)
 	end
 	b.Parent = grid
@@ -272,6 +318,7 @@ local function fillTuning(_model: Model, spec: Vehicles.VehicleSpec, mods: any)
 			if top then "Fitted" else money(CarMods.price(spec, t.id, nextLevel)),
 			not top,
 			function()
+				request("tuning", CarMods.price(spec, t.id, nextLevel))
 				Net.fireServer("ModBuy", t.id, tostring(nextLevel))
 			end
 		)
@@ -299,6 +346,7 @@ local function fillService(model: Model, spec: Vehicles.VehicleSpec)
 		if broken then money(CarMods.repairPrice(spec, 1 - health)) else "",
 		broken,
 		function()
+			request("repair", CarMods.repairPrice(spec, 1 - health))
 			Net.fireServer("ModBuy", "repair", "")
 		end
 	)
@@ -311,6 +359,7 @@ local function fillService(model: Model, spec: Vehicles.VehicleSpec)
 		if tracked then money(CarMods.trackerPrice(spec)) else "",
 		tracked,
 		function()
+			request("tracker", CarMods.trackerPrice(spec))
 			Net.fireServer("ModBuy", "tracker", "")
 		end
 	)
@@ -328,6 +377,7 @@ local function fillService(model: Model, spec: Vehicles.VehicleSpec)
 		if free then money(CarMods.registerPrice(spec)) else "",
 		free and not tracked,
 		function()
+			request("register", CarMods.registerPrice(spec))
 			Net.fireServer("ModBuy", "register", "")
 		end
 	)
@@ -367,6 +417,7 @@ fill = function()
 					preview(with)
 				end,
 				function()
+					request(id, CarMods.price(spec, id, entry.id))
 					Net.fireServer("ModBuy", id, entry.id)
 				end
 			)
@@ -530,6 +581,10 @@ local function close()
 	local model = car
 	car = nil
 	RunService:UnbindFromRenderStep(RENDER)
+	ordered = nil
+	if model then
+		Sfx.flat(Interface.shopClose)
+	end
 	for _, link in links do
 		link:Disconnect()
 	end
@@ -578,6 +633,8 @@ local function openFor(model: Model)
 		return
 	end
 	car = model
+	ordered = nil
+	Sfx.flat(Interface.shopOpen)
 	home = (model.PrimaryPart :: BasePart).CFrame
 	lights(home)
 	local bay = bayAt(home.Position)
@@ -601,6 +658,9 @@ local function openFor(model: Model)
 	layout()
 	yaw, pitch, reach = 10, 13, 1.1
 	pick(TABS[1])
+	for _, name in { "Mods", "Health", "Crumple", "Tracker", "OwnerUserId" } do
+		table.insert(links, model:GetAttributeChangedSignal(name):Connect(delivered))
+	end
 	table.insert(
 		links,
 		model:GetAttributeChangedSignal("Mods"):Connect(function()

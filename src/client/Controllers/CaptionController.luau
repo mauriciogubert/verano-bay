@@ -10,6 +10,7 @@ local Caption = require(ReplicatedStorage.Shared.Util.Caption)
 local HudText = require(ReplicatedStorage.Shared.Util.HudText)
 local Modal = require(ReplicatedStorage.Shared.Util.Modal)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
+local PeopleSound = require(script.Parent.PeopleSoundController)
 
 local SIZE = 46 -- on a screen 900 px high
 local FADE = 10 -- per second
@@ -63,6 +64,9 @@ function CaptionController:Start()
 				return
 			end
 			Caption.say(message, nil, kind == "bad" or kind == "heat")
+			if kind == "good" then
+				PeopleSound:Consumed(message)
+			end
 		end
 	end)
 	task.spawn(function()

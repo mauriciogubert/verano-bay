@@ -4,6 +4,8 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Art = require(ReplicatedStorage.Shared.Config.Art)
+local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 local Kit = {}
 
@@ -32,6 +34,24 @@ export type TextOptions = {
 	z: number?,
 	auto: boolean?, -- as tall as its text
 }
+
+-- The soft tap under every button. Kit's own have it; call this for a button made by hand.
+function Kit.tapped(button: GuiButton)
+	button.Activated:Connect(function()
+		Sfx.flat(Interface.tap)
+	end)
+end
+
+-- A key click for every change somebody types into a box.
+function Kit.typing(box: TextBox)
+	local last = 0
+	box:GetPropertyChangedSignal("Text"):Connect(function()
+		if box:IsFocused() and os.clock() - last > 0.05 then
+			last = os.clock()
+			Sfx.flat(Interface.key)
+		end
+	end)
+end
 
 function Kit.round(parent: Instance, px: number)
 	local c = Instance.new("UICorner")
@@ -118,6 +138,7 @@ function Kit.button(
 	b.Text = text
 	Kit.round(b, 10)
 	b.Activated:Connect(onTap)
+	Kit.tapped(b)
 	b.Parent = parent
 	return b
 end
@@ -224,6 +245,7 @@ function Kit.row(list: Instance, o: RowOptions): Row
 		b.Size = UDim2.fromScale(1, 1)
 		b.ZIndex = 2
 		b.Activated:Connect(o.tap)
+		Kit.tapped(b)
 		b.Parent = f
 	end
 	return { frame = f, title = title, sub = sub }

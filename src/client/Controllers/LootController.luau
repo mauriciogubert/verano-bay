@@ -5,9 +5,14 @@
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local Ragdoll = require(game:GetService("ReplicatedStorage").Shared.Util.Ragdoll)
+local Ragdoll = require(ReplicatedStorage.Shared.Util.Ragdoll)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
+local People = require(ReplicatedStorage.Shared.Config.Sounds.People)
+local Weapons = require(ReplicatedStorage.Shared.Config.Weapons)
 
 local BODY_REACH = 9 -- studs from a marker to the body it stands for
 
@@ -57,7 +62,76 @@ local function onPrompt(prompt: Instance)
 	end
 end
 
+-- The rummaging while a body is searched.
+local rummage: Sfx.Handle? = nil
+
+local function stopRummage()
+	if rummage then
+		rummage:stop(0.15)
+		rummage = nil
+	end
+end
+
+local function isGun(host: Instance): boolean
+	local id = host:GetAttribute("Item")
+	return type(id) == "string" and Weapons.list[id] ~= nil
+end
+
+local function onHold(prompt: ProximityPrompt)
+	if prompt.Name ~= "LootPrompt" then
+		return
+	end
+	stopRummage()
+	local mine = Sfx.loop(People.search)
+	rummage = mine
+	-- The prompt can go before the hold is let go of: somebody else was first.
+	task.delay(prompt.HoldDuration + 0.3, function()
+		if rummage == mine then
+			stopRummage()
+		end
+	end)
+end
+
+local function onTriggered(prompt: ProximityPrompt)
+	local host = prompt.Parent
+	if prompt.Name == "LootPrompt" then
+		stopRummage()
+		Sfx.flat(People.searched)
+	elseif host and host.Name == "Pickup" then
+		Sfx.flat(if isGun(host) then People.pickUpGun else People.pickUp)
+	elseif host and host.Name == "DroppedBag" then
+		Sfx.flat(People.pickUp, 1.2, 0.85)
+	elseif prompt.ActionText == "Take keycard" then
+		Sfx.flat(People.pickpocket)
+	end
+end
+
+local function onDropped(host: Instance)
+	if host:IsA("BasePart") and host.Name == "Pickup" then
+		Sfx.play(if isGun(host) then People.dropGun else People.drop, host.Position)
+	end
+end
+
+local function watchPickups(folder: Instance)
+	if folder.Name == "Pickups" then
+		folder.ChildAdded:Connect(onDropped)
+	end
+end
+
 function LootController:Start()
+	ProximityPromptService.PromptButtonHoldBegan:Connect(onHold)
+	ProximityPromptService.PromptButtonHoldEnded:Connect(stopRummage)
+	ProximityPromptService.PromptTriggered:Connect(onTriggered)
+	Workspace.ChildAdded:Connect(watchPickups)
+	local pickups = Workspace:FindFirstChild("Pickups")
+	if pickups then
+		watchPickups(pickups)
+	end
+	CollectionService:GetInstanceAddedSignal("DroppedBag"):Connect(function(bag)
+		if bag:IsA("BasePart") then
+			Sfx.play(People.dropBag, bag.Position)
+		end
+	end)
 	CollectionService:GetInstanceAddedSignal("PrivatePrompt"):Connect(onPrompt)
 	for _, prompt in CollectionService:GetTagged("PrivatePrompt") do
 		onPrompt(prompt)

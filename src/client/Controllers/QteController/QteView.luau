@@ -11,6 +11,7 @@ local Heist = require(ReplicatedStorage.Shared.Logic.Heist)
 local Qte = require(ReplicatedStorage.Shared.Logic.Qte)
 local QteArt = require(ReplicatedStorage.Shared.Config.QteArt)
 local Kit = require(script.Parent.SceneKit)
+local QteSounds = require(script.Parent.QteSounds)
 local Scenes = require(script.Parent.Scenes)
 
 local new = Kit.new
@@ -159,6 +160,7 @@ function QteView.open(title: string, subtitle: string, given: Handlers, stepName
 	step = stepName or ""
 	theme = QteArt.themes[step] or {}
 	pick = id or 0
+	QteSounds.open(step, theme, pick)
 	if current then
 		current.scene.group:Destroy()
 		current = nil
@@ -226,6 +228,7 @@ function QteView.stage(run: Qte.Run)
 	hintLabel.TextColor3 = Kit.WHITE
 	showDots(run)
 	view.draw(run, run.s, run.t)
+	QteSounds.stage(run)
 	Kit.tween(scene.group, 0.15, { GroupTransparency = 0 })
 	-- It drops into place.
 	scene.root.Position = HOME + UDim2.fromOffset(0, 26)
@@ -235,6 +238,7 @@ end
 function QteView.draw(run: Qte.Run, t: number)
 	if current then
 		current.view.draw(run, run.s, t)
+		QteSounds.update(run, t)
 	end
 end
 
@@ -289,6 +293,7 @@ function QteView.event(entry: Qte.Event, run: Qte.Run)
 		return
 	end
 	c.view.mark(entry)
+	QteSounds.event(entry)
 	local x, y = c.view.spot(entry)
 	if entry.what == "perfect" then
 		pop(c.scene, "PERFECT", Kit.GOLD, x, y)
@@ -309,6 +314,7 @@ function QteView.event(entry: Qte.Event, run: Qte.Run)
 end
 
 function QteView.result(run: Qte.Run)
+	QteSounds.result(run)
 	hintLabel.Text = if not run.ok then "It slipped. Try again" elseif run.misses == 0 then "Clean" else "Done"
 	hintLabel.TextColor3 = if run.ok then Kit.GREEN else Kit.RED
 	leaveLabel.Visible = false
@@ -317,6 +323,7 @@ end
 
 -- Takes the whole thing off the screen after `delay` seconds.
 function QteView.close(delay: number)
+	QteSounds.stop()
 	local mine = session
 	Kit.tween(shade, 0.2 + delay, { BackgroundTransparency = 1 })
 	task.delay(delay, function()

@@ -1,17 +1,28 @@
 --!strict
 -- FootstepController: no footsteps (the owner's wish). Roblox puts its own sounds on every player's character, on each
--- client; the two made of footsteps, running and climbing, are kept silent. Jumping, landing and swimming stay.
+-- client; the ones of footsteps (running and climbing) are kept silent. So are your own jumps, landings, splashes and falls:
+-- AnimController and PlaceSoundController play the game's own.
 
 local Players = game:GetService("Players")
 
 local SILENT = { "Running", "Climbing" }
+local SILENT_ME = { "Jumping", "Landing", "Splash", "Swimming", "FreeFalling" }
 
 local FootstepController = {}
 
-local function hush(root: Instance)
+local function hush(root: Instance, mine: boolean)
 	local function check(child: Instance)
-		if child:IsA("Sound") and table.find(SILENT, child.Name) then
+		if not child:IsA("Sound") then
+			return
+		end
+		if table.find(SILENT, child.Name) or (mine and table.find(SILENT_ME, child.Name)) then
 			child.Volume = 0
+			-- Roblox's script sets the volume of some of them again as they play.
+			child:GetPropertyChangedSignal("Volume"):Connect(function()
+				if child.Volume ~= 0 then
+					child.Volume = 0
+				end
+			end)
 		end
 	end
 	root.ChildAdded:Connect(check)
@@ -23,7 +34,7 @@ end
 local function onCharacter(character: Model)
 	local root = character:WaitForChild("HumanoidRootPart", 10)
 	if root then
-		hush(root)
+		hush(root, character == Players.LocalPlayer.Character)
 	end
 end
 

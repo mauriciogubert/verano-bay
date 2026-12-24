@@ -10,6 +10,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Net = require(ReplicatedStorage.Shared.Net.Net)
+local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 local TeamController = {}
 
@@ -100,6 +102,9 @@ local function touchButton(text: string, position: UDim2, onTap: () -> ())
 	corner.CornerRadius = UDim.new(0, 8)
 	corner.Parent = b
 	b.Activated:Connect(onTap)
+	b.Activated:Connect(function()
+		Sfx.flat(Interface.tap)
+	end)
 	b.Parent = touchFrame
 end
 
@@ -136,6 +141,13 @@ function TeamController:Start()
 	CollectionService:GetInstanceAddedSignal("NonPolicePrompt"):Connect(syncNonPolice)
 	CollectionService:GetInstanceRemovedSignal("NonPolicePrompt"):Connect(restoreNonPolice)
 	player:GetAttributeChangedSignal("Police"):Connect(syncAll)
+	local onDuty = isPolice()
+	player:GetAttributeChangedSignal("Police"):Connect(function()
+		if isPolice() ~= onDuty then
+			onDuty = isPolice()
+			Sfx.flat(if onDuty then Interface.dutyOn else Interface.dutyOff)
+		end
+	end)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(syncAll)
 	syncAll()
 end

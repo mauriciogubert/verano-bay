@@ -4,44 +4,25 @@
 
 local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+
+local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 local NEAR = 260 -- studs from the camera
 local PIECES = 22
 local SECONDS = 5
-local CRASH = "rbxassetid://9116546593" -- the car crash of VehicleFxController, played faster
 
 local SafeWindowController = {}
 local watched: { [Instance]: RBXScriptConnection } = {}
-
-local function sound(pane: BasePart)
-	local host = Instance.new("Part")
-	host.Name = "GlassSound"
-	host.Size = Vector3.one
-	host.CFrame = pane.CFrame
-	host.Transparency = 1
-	host.Anchored, host.CanCollide, host.CanQuery, host.CanTouch = true, false, false, false
-	local emitter = Instance.new("AudioEmitter")
-	emitter.Parent = host
-	local player = Instance.new("AudioPlayer")
-	player.Asset = CRASH
-	player.Volume = 0.9
-	player.PlaybackSpeed = 1.8
-	player.Parent = host
-	local wire = Instance.new("Wire")
-	wire.SourceInstance, wire.TargetInstance = player, emitter
-	wire.Parent = host
-	host.Parent = Workspace
-	player:Play()
-	Debris:AddItem(host, SECONDS)
-end
 
 local function burst(pane: BasePart)
 	local camera = Workspace.CurrentCamera
 	if camera == nil or (camera.CFrame.Position - pane.Position).Magnitude > NEAR then
 		return
 	end
-	sound(pane)
+	Sfx.play(Interface.shatter, pane.Position)
 	local size = pane.Size
 	for _ = 1, PIECES do
 		local piece = Instance.new("Part")
@@ -69,10 +50,15 @@ local function add(window: Instance)
 	if watched[window] then
 		return
 	end
+	local broken = window:GetAttribute("Broken") == true
 	watched[window] = window:GetAttributeChangedSignal("Broken"):Connect(function()
 		local pane = window:FindFirstChild("Pane")
-		if window:GetAttribute("Broken") == true and pane and pane:IsA("BasePart") then
+		local was = broken
+		broken = window:GetAttribute("Broken") == true
+		if broken and pane and pane:IsA("BasePart") then
 			burst(pane)
+		elseif was and pane and pane:IsA("BasePart") then
+			Sfx.play(Interface.mend, pane.Position) -- glazed again
 		end
 	end)
 end

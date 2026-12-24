@@ -33,6 +33,8 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config.Weapons)
+local Guns = require(ReplicatedStorage.Shared.Config.Sounds.Guns)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local Logic = require(ReplicatedStorage.Shared.Logic.Weapons)
 local Aim = require(ReplicatedStorage.Shared.Logic.Aim)
 local CameraConfig = require(ReplicatedStorage.Shared.Config.Camera)
@@ -57,6 +59,10 @@ local CLOSE = 5 -- studs from the muzzle: anything nearer than this is aimed at 
 local REACH_TAU = 0.04 -- seconds: how fast the ring's depth follows what the barrel points at
 local DROP_TAU = 0.09 -- the muzzle going down for a reload and back
 local PUMP_DELAY = 0.15 -- seconds from a shotgun shot to its pump (LocalPumpAt)
+local BOLT_DELAY = 0.35 -- seconds from a bolt-action shot to its bolt
+local CASING_DELAY = 0.45 -- seconds from the case leaving the gun to it landing
+local CASING_GAP = 0.09 -- at most one case is heard this often
+local BOLT_ACTION: { [string]: boolean } = { MOS = true, AWP = true }
 local HIP_TAU = 0.07 -- seconds: the ring closes this fast when the gun comes up to the eye
 local BLOOM_TAU = 0.045 -- seconds: how fast the drawn ring follows the bloom
 local GUN_UP = 0.9 -- a shot waits until the arms have the gun up this far ...
@@ -108,6 +114,9 @@ local reloadingUntil = 0
 local lastShot = -math.huge
 local firing = false
 local aiming = false
+local reloadToken = 0 -- a new reload or a change of gun silences the steps still to come
+local dryClicked = false -- one click for each pull on an empty gun
+local lastCasing = -math.huge
 
 -- Camera and aim state (the gun part is alive only while a gun is out).
 local camActive = false
@@ -220,6 +229,50 @@ local function rand(): number
 	return rng:NextNumber()
 end
 
+-- An empty case landing, a moment after it left the gun.
+local function dropCase(d: Config.WeaponDef)
+	local now = os.clock()
+	if d.class == "revolver" or d.class == "grenade" or now - lastCasing < CASING_GAP then
+		return
+	end
+	lastCasing = now
+	local case = if d.kind == "shotgun"
+		then Guns.casingShell
+		elseif d.class == "pistol" or d.kind == "smg" then Guns.casing
+		else Guns.casingRifle
+	task.delay(CASING_DELAY, Sfx.flat, case)
+end
+
+-- What follows a shot in the hands: the pump, the bolt, the cylinder, and the case landing.
+local function afterShot(tool: Tool, d: Config.WeaponDef)
+	if d.class == "shotgun" then
+		return -- with its pump, in shoot
+	elseif BOLT_ACTION[d.id] then
+		task.delay(BOLT_DELAY, function()
+			if equipped == tool and localMag > 0 then
+				Sfx.flat(Guns.bolt)
+				dropCase(d)
+			end
+		end)
+	elseif d.class == "revolver" then
+		task.delay(0.12, Sfx.flat, Guns.cylinderTurn)
+	elseif not d.stun and not d.rocket and d.id ~= "SR1" and d.id ~= "DB" then
+		dropCase(d)
+	end
+end
+
+local function playReload(d: Config.WeaponDef, seconds: number)
+	reloadToken += 1
+	local token = reloadToken
+	for _, step in Guns.reload(d.id, d.kind) do
+		task.delay(step.at * seconds, function()
+			if token == reloadToken then
+				Sfx.flat(step.sound)
+			end
+		end)
+	end
+end
+
 local function refreshHud()
 	local tool = equipped
 	local d = def
@@ -230,6 +283,7 @@ local function refreshHud()
 		lastScoped = scopedNow
 		player:SetAttribute("Scoped", scopedNow)
 		player:SetAttribute("ScopeStep", if scopedNow then scopeStep else nil)
+		Sfx.flat(if scopedNow then Guns.zoomIn else Guns.zoomOut)
 		if scopedNow then
 			blurStart = os.clock()
 		end
@@ -773,6 +827,7 @@ local function reload()
 	local faster = player:GetAttribute("ReloadMul") -- worn gloves
 	reloadingUntil = os.clock() + d.reloadSeconds * (if type(faster) == "number" then faster else 1)
 	Net.fireServer("Reload", d.id)
+	playReload(d, reloadingUntil - os.clock())
 	refreshHud()
 end
 
@@ -819,6 +874,10 @@ local function shoot()
 		return
 	end
 	if localMag <= 0 then
+		if not dryClicked then
+			dryClicked = true
+			Sfx.flat(Guns.dry)
+		end
 		reload()
 		return
 	end
@@ -863,11 +922,18 @@ local function shoot()
 	if d.class == "shotgun" then
 		task.delay(PUMP_DELAY, function()
 			player:SetAttribute("LocalPumpAt", os.clock())
+			if equipped == tool then
+				Sfx.flat(Guns.pump)
+				dropCase(d)
+			end
 		end)
 	end
+	Sfx.flat(Guns.shot[d.id])
+	afterShot(tool, d)
 
 	Muzzle.flash(muzzle, from, d.class)
 	local dirs = if d.pellets > 1 then Logic.spread(dir, d.pellets, d.spreadDeg, rng) else { dir }
+	local landed = 0 -- impacts heard of this shot: two are enough for a whole load of pellets
 	for _, pellet in dirs do
 		local result = Workspace:Raycast(from, pellet * d.range, params)
 		local flight = if result then (result.Position - from).Magnitude else d.range
@@ -876,7 +942,17 @@ local function shoot()
 			citizen, killed, inHead = AmbientCrowd:Shot(from, pellet, flight, d.damage, d.class)
 		end
 		Tracer.draw(from, citizen or if result then result.Position else from + pellet * d.range)
+		-- A body is heard through FeedbackController (PeopleSoundController); this is the bullet meeting anything else.
+		if citizen == nil and result and landed < 2 and not d.rocket and not isFlesh(result.Instance) then
+			landed += 1
+			local surface = Guns.surface(result.Instance, result.Material)
+			Sfx.play(surface, result.Position)
+			if (surface == Guns.metal or surface == Guns.concrete) and rand() < 0.15 then
+				Sfx.play(Guns.ricochet, result.Position)
+			end
+		end
 		if citizen then
+			Sfx.flat(if killed then Guns.kill elseif inHead then Guns.hitHead else Guns.hit)
 			Blood.burst(citizen, -pellet)
 			Feedback:Hit(citizen, if inHead then d.damage * 2 else d.damage, inHead, killed)
 		elseif result and isFlesh(result.Instance) then
@@ -892,7 +968,11 @@ local function shoot()
 end
 
 local function setAiming(on: boolean)
+	local was = aiming
 	aiming = on and equipped ~= nil and not isGrenade(def) and not Modal.any()
+	if aiming ~= was and not hasScope(def) then
+		Sfx.flat(if aiming then Guns.aimUp else Guns.aimDown)
+	end
 	player:SetAttribute("Aiming", aiming)
 	refreshHud()
 end
@@ -912,6 +992,7 @@ local function onWheel(input: InputObject)
 		scopeStep = nextStep
 		player:SetAttribute("ScopeStep", scopeStep)
 		blurStart = os.clock()
+		Sfx.flat(Guns.zoomStep, 1, 0.8 + nextStep * 0.2)
 	end
 end
 
@@ -920,6 +1001,7 @@ local function swapShoulder()
 		return
 	end
 	shoulderSide = -shoulderSide
+	Sfx.flat(Guns.aimUp, 0.8, 1.2)
 	player:SetAttribute("ShoulderSide", shoulderSide)
 end
 
@@ -949,9 +1031,12 @@ local function equip(tool: Tool?)
 	end
 	table.clear(toolConnections)
 	firing = false
+	local put = def -- the gun being put away, if any
 	equipped = nil
 	def = nil
 	scopeStep = 1
+	reloadToken += 1
+	dryClicked = false
 	if tool then
 		local id = tool:GetAttribute("WeaponId")
 		local d = if type(id) == "string" then Config.list[id] else nil
@@ -964,6 +1049,13 @@ local function equip(tool: Tool?)
 			table.insert(toolConnections, tool:GetAttributeChangedSignal("Mag"):Connect(onToolAttr))
 			table.insert(toolConnections, tool:GetAttributeChangedSignal("Total"):Connect(refreshHud))
 		end
+	end
+	local taken = def
+	if taken then
+		Sfx.warm(Guns.shot[taken.id], true)
+		Sfx.flat(if Config.longClasses[taken.class] then Guns.drawLong else Guns.draw)
+	elseif put then
+		Sfx.flat(if Config.longClasses[put.class] then Guns.holsterLong else Guns.holster)
 	end
 	context.Enabled = equipped ~= nil
 	if equipped == nil or isGrenade(def) then
@@ -1010,6 +1102,7 @@ local function showHit(kind: string, headshot: boolean)
 	hitKind = if type(kind) == "string" then kind else ""
 	hitHead = headshot == true
 	hitUntil = now + HIT_SECONDS
+	Sfx.flat(if hitHead then Guns.hitHead else Guns.hit, 1, if hitKind == "vehicle" then 0.7 else 1)
 	paintHit(now)
 	hitMarker.Visible = true
 end
@@ -1021,6 +1114,7 @@ local function watchTargets(now: number)
 		local floor = if t.isPlayer then 1 else 0
 		if t.before > floor and t.humanoid.Health <= floor then
 			killAt = now
+			Sfx.flat(Guns.kill)
 			table.remove(shotTargets, i)
 		elseif now - t.at > TARGET_MEMORY or t.humanoid.Parent == nil then
 			table.remove(shotTargets, i)
@@ -1250,6 +1344,7 @@ function WeaponController:Start()
 			return
 		end
 		firing = true
+		dryClicked = false
 		shoot()
 	end)
 	fire.Released:Connect(function()

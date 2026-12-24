@@ -16,6 +16,8 @@ local HudLayout = require(ReplicatedStorage.Shared.Logic.HudLayout)
 local Caption = require(ReplicatedStorage.Shared.Util.Caption)
 local HudText = require(ReplicatedStorage.Shared.Util.HudText)
 local MouseLock = require(ReplicatedStorage.Shared.Util.MouseLock)
+local Engines = require(ReplicatedStorage.Shared.Config.Sounds.Engines)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local Vehicles = require(Shared:WaitForChild("Config"):WaitForChild("Vehicles") :: ModuleScript)
 local CarMods = require(Shared:WaitForChild("Logic"):WaitForChild("CarMods") :: ModuleScript)
 local VehicleMath = require(Shared:WaitForChild("Logic"):WaitForChild("VehicleMath") :: ModuleScript)
@@ -619,6 +621,11 @@ function VehicleController:Init()
 	actions.exit.Pressed:Connect(function()
 		if active then
 			Net.fireServer("ExitVehicle")
+		end
+	end)
+	actions.handbrake.Pressed:Connect(function()
+		if active then
+			Sfx.flat(if Engines.of(active.spec.id).airBrake then Engines.airBrake else Engines.handbrake)
 		end
 	end)
 	actions.horn.Pressed:Connect(function()

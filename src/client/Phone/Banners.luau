@@ -7,6 +7,8 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Art = require(ReplicatedStorage.Shared.Config.Art)
+local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local Kit = require(script.Parent.Kit)
 
 local WIDTH = 348
@@ -28,12 +30,20 @@ export type Banner = {
 	face: any, -- whoever wrote, a picture or a player's UserId; the app's icon becomes the small mark
 	seconds: number?,
 	tap: () -> (),
+	tone: string?, -- which sound: "message", "job", "police", "money", "none"; a short notice otherwise
 }
 type Card = { app: string, frame: CanvasGroup, height: number, since: number, gone: boolean }
 
 local Banners = {}
 local holder: Frame
 local cards: { Card } = {} -- the newest first
+local TONES = {
+	message = Interface.message,
+	job = Interface.job,
+	police = Interface.police,
+	money = Interface.money,
+	notice = Interface.notice,
+}
 
 local function settle()
 	local y = 0
@@ -77,6 +87,8 @@ function Banners.build(gui: ScreenGui)
 end
 
 function Banners.push(b: Banner)
+	local tone = b.tone or (if b.app == "dispatch" then "police" elseif b.app == "call" then "none" else "notice")
+	Sfx.flat((TONES :: any)[tone])
 	local frame = Instance.new("CanvasGroup")
 	frame.Name = b.app
 	frame.BackgroundColor3 = GLASS
@@ -130,6 +142,7 @@ function Banners.push(b: Banner)
 	press.Size = UDim2.fromScale(1, 1)
 	press.ZIndex = 5
 	press.Parent = frame
+	Kit.tapped(press)
 	frame.Parent = holder
 
 	local card: Card = { app = b.app, frame = frame, height = 70, since = os.clock(), gone = false }

@@ -32,6 +32,7 @@ local specs: { Spec } = {
 	{ name = "CameraFeel", tests = require("./CameraFeel.spec") },
 	{ name = "Crumple", tests = require("./Crumple.spec") },
 	{ name = "Island", tests = require("./Island.spec") },
+	{ name = "Sounds", tests = require("./Sounds.spec") },
 	{ name = "TrackPath", tests = require("./TrackPath.spec") },
 	{ name = "Garage", tests = require("./Garage.spec") },
 	{ name = "Loot", tests = require("./Loot.spec") },

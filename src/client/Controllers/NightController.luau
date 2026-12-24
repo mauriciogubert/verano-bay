@@ -9,12 +9,17 @@
 --   * A graded night look (ambient, exposure, atmosphere, bloom, colour grade) blends in over dusk and dawn.
 --   * Setting the Lighting attribute "DebugClock" (hours, 0..24) overrides the server clock, for testing the look.
 --   * Parts that stream in later get the current look as they arrive.
+--   * The nearest street lamp is heard when the lamps switch at dusk and dawn.
 -- Lighting is local to each client, so nothing here replicates.
 
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+
+local Places = require(ReplicatedStorage.Shared.Config.Sounds.Places)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 local NightController = {}
 
@@ -173,6 +178,23 @@ local function sweepSearchlights()
 	end
 end
 
+-- The relays of the street lamp nearest the camera.
+local function lampsSound()
+	local camera = Workspace.CurrentCamera
+	if camera == nil then
+		return
+	end
+	local best, at = 70, nil :: Vector3?
+	for _, head in CollectionService:GetTagged("NightLight") do
+		if head:IsA("BasePart") and (head.Position - camera.CFrame.Position).Magnitude < best then
+			best, at = (head.Position - camera.CFrame.Position).Magnitude, head.Position
+		end
+	end
+	if at then
+		Sfx.play(Places.lampsOn, at)
+	end
+end
+
 local function applyAll(night: boolean)
 	for _, part in CollectionService:GetTagged("NightNeon") do
 		applyNeon(part, night)
@@ -313,6 +335,9 @@ function NightController:Start()
 		applyGrade(nightBlend(clock))
 		local night = nightAt(clock)
 		if night ~= isNight then
+			if isNight ~= nil then
+				lampsSound()
+			end
 			isNight = night
 			applyAll(night)
 		end

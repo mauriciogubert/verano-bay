@@ -6,6 +6,8 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Explosion = require(ReplicatedStorage.Shared.Fx.Explosion)
+local Guns = require(ReplicatedStorage.Shared.Config.Sounds.Guns)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Voxel = require(ReplicatedStorage.Shared.Fx.Voxel)
 local AmbientCrowd = require(script.Parent.AmbientCrowdController)
@@ -27,6 +29,7 @@ local function rocket(from: Vector3, to: Vector3, seconds: number)
 	body.CFrame = CFrame.lookAt(from, to)
 	body.Parent = Workspace.CurrentCamera
 	Voxel.puff(from, 3, 6)
+	local hiss = Sfx.loop(Guns.rocket, body)
 	local started, puffed = os.clock(), 0
 	local length = (to - from).Magnitude
 	while true do
@@ -42,6 +45,7 @@ local function rocket(from: Vector3, to: Vector3, seconds: number)
 		end
 		RunService.PreRender:Wait()
 	end
+	hiss:stop()
 	body:Destroy()
 end
 
@@ -62,6 +66,7 @@ function BlastController:Start()
 	Net.onClientEvent("CarThrown", function(car: any, velocity: any, spin: any)
 		local root = typeof(car) == "Instance" and car:IsA("Model") and car.PrimaryPart
 		if root and typeof(velocity) == "Vector3" and type(spin) == "number" then
+			Sfx.play(Guns.carThrown, root.Position)
 			root.AssemblyLinearVelocity += velocity
 			root.AssemblyAngularVelocity += Vector3.new(
 				math.random() * 2 - 1,

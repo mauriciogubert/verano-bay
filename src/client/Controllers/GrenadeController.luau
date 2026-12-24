@@ -19,6 +19,8 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config.Weapons)
 local Explosion = require(Shared.Fx.Explosion)
+local Guns = require(Shared.Config.Sounds.Guns)
+local Sfx = require(Shared.Util.Sfx)
 local Grenade = require(Shared.Logic.Grenade)
 local Net = require(Shared.Net.Net)
 local Modal = require(Shared.Util.Modal)
@@ -39,6 +41,7 @@ local MAX_BLAST_DELAY = 10 -- seconds: a GrenadeFx delay beyond this is ignored
 local PROJECTILE_SIZE = 0.6
 local TUMBLE = Vector3.new(12, 7, 0) -- radians a second
 local FX_FOLDER = "Fx"
+local PIN_DELAY = 0.15 -- seconds from the click to the pin coming out
 local PRIORITY = 1100 -- above WeaponController's Weapon context (1000)
 
 type Flying = {
@@ -51,6 +54,7 @@ type Flying = {
 	blastPos: Vector3,
 	age: number,
 	hurts: number?, -- this player's own: the blast radius for the ambient crowd
+	landed: boolean, -- its knock on landing has been heard
 }
 
 local GrenadeController = {}
@@ -193,6 +197,10 @@ local function stepFlying(dt: number)
 			f.part.CFrame = CFrame.new(pos) * CFrame.Angles(TUMBLE.X * f.age, TUMBLE.Y * f.age, 0)
 		else
 			f.part.Position = f.blastPos
+			if not f.landed then
+				f.landed = true
+				Sfx.play(Guns.bounce, f.blastPos)
+			end
 		end
 	end
 	if #flying == 0 and flyConnection then
@@ -231,6 +239,7 @@ local function launch(
 		blastPos = blastPos,
 		age = 0,
 		hurts = hurts,
+		landed = false,
 	})
 	if flyConnection == nil then
 		flyConnection = RunService.RenderStepped:Connect(stepFlying)
@@ -262,6 +271,7 @@ local function onGrenadeFx(userId: any, origin: any, velocity: any, blastPos: an
 		return
 	end
 	local landAt = Grenade.flightTime(origin, velocity, Workspace.Gravity, blastPos, blastDelay, fuseOf(userId))
+	Sfx.play(Guns.throw, origin)
 	launch(origin, velocity, landAt, blastPos, blastDelay)
 end
 
@@ -376,6 +386,7 @@ local function release(token: number, offset: Vector3)
 	lastRelease = os.clock()
 	localMag = math.max(0, localMag - 1)
 	Net.fireServer("ThrowGrenade", origin, velocity)
+	Sfx.flat(Guns.throw)
 	local flight = Grenade.simulate(origin, velocity, Workspace.Gravity, Grenade.STEP, g.maxFlight, castFor(char))
 	local blastPos, blastDelay = Grenade.blast(flight, g.fuse)
 	launch(origin, velocity, flight.time, blastPos, blastDelay, g.radius)
@@ -401,6 +412,12 @@ local function throw()
 	throwEndsAt = now + Grenade.THROW_SECONDS -- the arc comes back once the arm is back in the hold
 	player:SetAttribute("LocalThrowAt", now)
 	hideAim()
+	local token = throwToken
+	task.delay(PIN_DELAY, function()
+		if token == throwToken then
+			Sfx.flat(Guns.pin)
+		end
+	end)
 	task.delay(Grenade.RELEASE, release, throwToken, offset)
 end
 

@@ -16,6 +16,8 @@ local UserInputService = game:GetService("UserInputService")
 
 local Art = require(ReplicatedStorage.Shared.Config.Art)
 local Modal = require(ReplicatedStorage.Shared.Util.Modal)
+local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local PhoneFolder = script.Parent.Parent:WaitForChild("Phone")
 local Banners = require(PhoneFolder:WaitForChild("Banners"))
 local Kit = require(PhoneFolder:WaitForChild("Kit"))
@@ -168,6 +170,7 @@ drawHome = function()
 		b.Activated:Connect(function()
 			openApp(app.id)
 		end)
+		Kit.tapped(b)
 		b.Parent = content
 		Kit.text(content, app.title, 13, {
 			font = Kit.BOLD,
@@ -227,6 +230,7 @@ local function show(on: boolean)
 	isOpen = on
 	Modal.set("Phone", on, true)
 	player:SetAttribute("PhoneUp", on)
+	Sfx.flat(if on then Interface.phoneOut else Interface.phoneAway)
 	if closeContext then
 		closeContext.Enabled = on
 	end
@@ -305,6 +309,7 @@ local function build()
 	home.Position = UDim2.fromScale(0.5, 1)
 	home.Size = UDim2.fromOffset(200, 28)
 	home.Parent = top
+	Kit.tapped(home)
 	Kit.frame(home, UDim2.new(0.5, -62, 1, -13), UDim2.fromOffset(124, 5), Kit.WHITE, 3)
 	home.Activated:Connect(function()
 		if current then
@@ -354,9 +359,20 @@ function phone.scale(): number
 	return scaler.Scale
 end
 -- A card at the top right. seconds: how long it stays (6); argument: handed to the app when it is tapped; face: the picture
--- of whoever wrote.
-function phone.notify(id: string, title: string, text: string, seconds: number?, argument: any?, face: any?)
+-- of whoever wrote; tone: which sound it makes (Banners).
+function phone.notify(
+	id: string,
+	title: string,
+	text: string,
+	seconds: number?,
+	argument: any?,
+	face: any?,
+	tone: string?
+)
 	if phone.isOpen(id) then
+		if id == "messages" then
+			Sfx.flat(Interface.messageSoft)
+		end
 		return
 	end
 	local app = byId[id]
@@ -367,6 +383,7 @@ function phone.notify(id: string, title: string, text: string, seconds: number?,
 		icon = if app then app.icon else Art.apps.messages,
 		face = face,
 		seconds = seconds,
+		tone = tone,
 		tap = function()
 			phone.openApp(id, argument)
 		end,

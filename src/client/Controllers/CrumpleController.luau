@@ -14,6 +14,9 @@ local Vehicles = require(Shared:WaitForChild("Config"):WaitForChild("Vehicles") 
 local BodyRig = require(Shared:WaitForChild("Vehicles"):WaitForChild("BodyRig") :: ModuleScript)
 local Crumple = require(Shared:WaitForChild("Vehicles"):WaitForChild("Crumple") :: ModuleScript)
 local Graybox = require(Shared:WaitForChild("Vehicles"):WaitForChild("Graybox") :: ModuleScript)
+local Sfx = require(Shared:WaitForChild("Util"):WaitForChild("Sfx") :: ModuleScript)
+local SoundConfig = Shared:WaitForChild("Config"):WaitForChild("Sounds")
+local Engines = require(SoundConfig:WaitForChild("Engines") :: ModuleScript)
 
 local RANGE = 350 -- studs: cars farther from the camera are not re-posed
 local EASE_RATE = 11 -- per second: a crash reads as a quick crunch
@@ -125,9 +128,11 @@ local function dropPiece(rec: CarRec, p: PartRec, zone: string)
 	copy.Transparency = p.transparency
 	local push = rec.root.CFrame:VectorToWorldSpace(OUTWARD[zone])
 	toss(copy, rec.root.AssemblyLinearVelocity * 0.6 + push * 10 + Vector3.new(0, 12, 0))
+	Sfx.play(Engines.panel, rec.root.Position)
 end
 
 local function burstGlass(rec: CarRec, _p: PartRec)
+	Sfx.play(Engines.glass, rec.root.Position)
 	for _ = 1, SHARDS do
 		if debrisAlive >= MAX_DEBRIS then
 			return

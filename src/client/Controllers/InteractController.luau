@@ -14,6 +14,8 @@ local Cabin = require(ReplicatedStorage.Shared.Vehicles.Cabin)
 local Vehicles = require(ReplicatedStorage.Shared.Config.Vehicles)
 local HudText = require(ReplicatedStorage.Shared.Util.HudText)
 local Modal = require(ReplicatedStorage.Shared.Util.Modal)
+local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 local ROWS = 2
 local SMALL = 16 -- studs across: a model this size glows whole
@@ -38,6 +40,8 @@ local rows: { Row } = {}
 local glow: Highlight
 local gui: ScreenGui
 local subject: Instance? = nil
+local holding: Sfx.Handle? = nil -- the sound of a prompt being held
+local popped = 0 -- when a prompt last made itself heard
 -- A car door is about one seat, not about the car: a seat-shaped ghost glows through the bodywork.
 local ghost: Model
 local ghostParts: { BasePart } = {}
@@ -346,6 +350,13 @@ local function allowed(): boolean
 	return humanoid ~= nil and humanoid.SeatPart == nil and humanoid.Health > 0
 end
 
+local function letGo()
+	if holding then
+		holding:stop(0.05)
+		holding = nil
+	end
+end
+
 function InteractController:Start()
 	gui = Instance.new("ScreenGui")
 	gui.Name = "Interact"
@@ -370,6 +381,10 @@ function InteractController:Start()
 			prompt.Style = Enum.ProximityPromptStyle.Custom -- one the server forgot
 		end
 		if table.find(shown, prompt) == nil then
+			if os.clock() - popped > 0.6 then
+				popped = os.clock()
+				Sfx.flat(Interface.promptShow)
+			end
 			table.insert(shown, 1, prompt)
 			subject = InteractController.subjectOf(prompt)
 		end
@@ -377,6 +392,10 @@ function InteractController:Start()
 	ProximityPromptService.PromptHidden:Connect(function(prompt: ProximityPrompt)
 		local i = table.find(shown, prompt)
 		if i then
+			local row = rowOf(prompt)
+			if row and row.heldSince then
+				letGo()
+			end
 			table.remove(shown, i)
 			local first = shown[1]
 			subject = if first then InteractController.subjectOf(first) else nil
@@ -387,12 +406,21 @@ function InteractController:Start()
 		if row then
 			row.heldSince = os.clock()
 		end
+		letGo()
+		if prompt.HoldDuration > 0 then
+			holding = Sfx.loop(Interface.hold)
+		end
 	end)
 	ProximityPromptService.PromptButtonHoldEnded:Connect(function(prompt: ProximityPrompt)
 		local row = rowOf(prompt)
 		if row then
 			row.heldSince = nil
 		end
+		letGo()
+	end)
+	ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt)
+		letGo()
+		Sfx.flat(if prompt.HoldDuration > 0 then Interface.holdDone else Interface.promptPress)
 	end)
 	RunService.RenderStepped:Connect(function()
 		local on = allowed()

@@ -9,6 +9,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Art = require(ReplicatedStorage.Shared.Config.Art)
 local Config = require(ReplicatedStorage.Shared.Config.Phone)
 local CarMods = require(ReplicatedStorage.Shared.Logic.CarMods)
+local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
+local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local Logic = require(ReplicatedStorage.Shared.Logic.Phone)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Vehicles = require(ReplicatedStorage.Shared.Config.Vehicles)
@@ -37,6 +39,9 @@ local function open(page: Frame, phone: any): () -> ()
 						text = Kit.cash(Config.tow.plan),
 						color = Kit.ORANGE,
 						tap = function()
+							if ((player:GetAttribute("Cash") :: number?) or 0) < Config.tow.plan then
+								Sfx.flat(Interface.denied)
+							end
 							Net.fireServer("TowPlan")
 						end,
 					},
@@ -83,6 +88,12 @@ local function open(page: Frame, phone: any): () -> ()
 	for _, name in { "Garage", "TowPlan", "TowFree" } do
 		table.insert(links, player:GetAttributeChangedSignal(name):Connect(fill))
 	end
+	local paid = player:GetAttributeChangedSignal("TowPlan"):Connect(function()
+		if player:GetAttribute("TowPlan") then
+			Sfx.flat(Interface.buy)
+		end
+	end)
+	table.insert(links, paid)
 	return function()
 		for _, l in links do
 			l:Disconnect()
