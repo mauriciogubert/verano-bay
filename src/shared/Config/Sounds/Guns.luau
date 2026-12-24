@@ -394,22 +394,6 @@ Guns.flyby = profile(0.3, "close", 3, {
 })
 Guns.flyby.jitter = 0.15
 
--- The player's own hits.
-local function tick(seconds: number, layers: { Sounds.Layer }): Sounds.Profile
-	return { layers = layers, seconds = seconds, voices = 2, jitter = 0 }
-end
-
-Guns.hit = tick(0.12, { l(9113873357, 1.4, 1.8, 0.14) }) -- Computer Keyboard 68
-Guns.hitHead = tick(0.2, {
-	l(9116674812, 1.2, 2.2, 0.3), -- Metal Impact Railroad Hammer 2
-	l(9113873357, 1, 2.2, 0.14),
-})
-Guns.kill = tick(0.3, {
-	l(9117973375, 1.6, 1.2, 0.54, 0.28), -- Punch Thud 8
-	l(9113873357, 1.2, 0.9, 0.14, 0, 0.06),
-})
-Guns.downed = tick(0.3, { l(9126064462, 1.4, 0.7, 0.14) }) -- Synth Fx Small High Pitch Synth Tones
-
 -- Grenades.
 Guns.pin = profile(1, "close", 2, { l(9114659662, 3.5, 1, 1, 0.06) }) -- Grenade Pull Pin 1
 Guns.throw = profile(0.6, "close", 3, { l(9126089063, 5, 1.3, 0.86, 0.24) }) -- Synth Whooshes Airy Pass Bys
@@ -443,16 +427,7 @@ Guns.breech = hand(1, {
 	l(LATCH_LID, 1.3, 0.55, 0.55),
 	l(LATCH_HARD, 1.4, 0.55, 0.24, 0, 0.55),
 })
-Guns.turret = {
-	id = 9114259512, -- Electric Typewriter Light Motor Hum 4
-	volume = 6,
-	pitch = 0.65,
-	from = 0.1,
-	to = 4,
-	reach = "street",
-} :: Sounds.Loop
-
--- A rocket in the air, and a car thrown by a blast.
+-- A rocket in the air.
 Guns.rocket = {
 	id = 9126009937, -- Super Animal Rocket By Hissing Jet Whooshes
 	volume = 7,
@@ -460,6 +435,5 @@ Guns.rocket = {
 	to = 1.2,
 	reach = "loud",
 } :: Sounds.Loop
-Guns.carThrown = profile(3, "street", 2, { l(9116546325, 2.4, 0.9, 2.8, 0.18) }) -- Metal Crash 1
 
 return Guns

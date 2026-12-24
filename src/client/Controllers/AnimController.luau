@@ -52,7 +52,6 @@ local Lean = require(ReplicatedStorage.Shared.Anim.Lean)
 local Sampler = require(ReplicatedStorage.Shared.Anim.Sampler)
 local Stance = require(ReplicatedStorage.Shared.Anim.Stance)
 local Weapons = require(ReplicatedStorage.Shared.Config.Weapons)
-local PeopleSound = require(script.Parent.PeopleSoundController)
 
 type Pose = Sampler.Pose
 type Angles = Rig6.Angles
@@ -1525,7 +1524,6 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number, d
 	local state = inputs.state
 	if state ~= actor.stateName then
 		local was = actor.stateName
-		PeopleSound:Move(char, was, state)
 		if was == "Prone" and state == "Roll" and actor.standUpAt == nil then
 			-- F while lying: the Humanoid stands the root up in about one step and no clip carries the body,
 			-- so the lying pitch (and height, below) eases out over GETUP_SECONDS instead.
@@ -1569,13 +1567,7 @@ local function animate(actor: Actor, char: Model, root: BasePart, now: number, d
 		actor.recoilAt = now
 	end
 	local recentShot = now - actor.lastShot < RECENT_SHOT_SECONDS
-	local wasAir, jumped = actor.wasAir, actor.airJumped
 	local airborne = stepAir(actor, humanoid, inputs.vertical, now)
-	if actor.airJumped and not jumped then
-		PeopleSound:Jump(char)
-	elseif wasAir and not airborne then
-		PeopleSound:Land(char, actor.fallSpeed, state)
-	end
 
 	-- Base layer.
 	local desired = chooseClip(actor, inputs, airborne, now)

@@ -118,18 +118,20 @@ The owner's decisions, and how they are built:
 - **Safehouses lock.** E opens and closes the door, K locks it. Police cannot use a locked door: they warn, shoot out a window and climb in. Panes break with one bullet and mend after two minutes. Built by `Tools.BuildSafeDoors` on all 14 safehouses.
 - **Two garages beside a safehouse.** The silver one parks. The gold one, with the dollar sign, sells any car you drive in; Rico sometimes asks for one model in one color and pays extra. Both open by themselves. Built by `Tools.BuildSafeGarages` at the 6 safehouses with room beside them: Eastside, Docks, South Coast, Eastvale, Sunfield and North Loop.
 - **Price tags.** A stolen car standing in a silver garage or a mod garage gets a price tag. Hold T to pay and keep it. Bikes, wrecks, law cars and story cars never get one.
-- **Mod garages** open their shutter first. The menu comes up once the car stands inside (`Tools.BuildGarages`, 36 sites).
+- **Mod garages** open their shutter first. The menu comes up once the car stands inside (`Tools.BuildGarages`, 36 sites). The room stands inside the shop building, behind its middle bay, not on the forecourt. The shop is only drawn; plain unseen parts (`Solid`) stop people, cars and bullets.
+- **Leaving a mod garage.** The menu turns the car on this screen only. It is put back nose to the door before the server lets go of it, because it drives off from wherever the driver's client has it.
 - **Standing still means horizontal speed** (`GarageCars.speed`). The suspension keeps a parked car bobbing at 2 to 9 studs/s, so the full speed never reads zero.
 - **Loot.** Hold E on a body. Civilians carry cash and food; police and soldiers carry their gun, rounds and gear. A looted gun is lost on death, in jail and on leaving, and cannot go into the stash.
 - **The wheel.** Press and hold an item to move it to another slot, or pull it out of the ring to drop it.
 - **The train** runs one closed loop around the island (`Config/Railway`, `Logic/TrackPath`, `Tools.BuildRailway`), 31,915 studs with ramps along all of it. What stood in the way is in `ServerStorage.SetAside`, with the old parent in the attribute `From`; nothing was deleted.
 - **Crowds** stay out of garages and driveways: `Tools.BuildCrowd` leaves those places free.
 
-## 2026-12-23 — A sound for everything
+## 2026-12-23 — Only guns, engines and a bird
 
+- **The owner heard a sound for everything and had it undone.** What stays of it: the guns (shots, handling, reloads, bullets landing and passing, grenades, rockets, explosions, the tank's cannon), an engine of its own for every car, and a bird chirp now and then by day. Do not add menu, phone, door, voice, crowd, music, weather or place sounds again unless asked.
+- **Older sounds are as they were before:** horn, siren, tire squeal, crash, the police helicopter's rotor, a safehouse window breaking, and Roblox's own jump and landing sounds.
+- **Not from the licensed library:** the siren, horn, tire squeal and rotor are Creator Store uploads. Replace them before the game goes public, if the owner agrees.
 - **No footsteps**, for anyone. The owner had them removed; `Sounds_spec` fails if a profile is named after them.
-- **Only Roblox's licensed library:** Pro Sound Effects for effects, and professional production labels (KPM, Sonoton, Bruton and the like) for music. The older siren, tire squeal and rotor were uploads by players and have been replaced.
-- **One engine, data by area.** `Util/Sfx` plays the profiles and loops in `Config/Sounds/*` (Guns, Engines, People, Places, Heists, Interface). It uses the Audio API, reuses its voices, and plays nothing that is too far away to hear.
-- **Everything is played by the client** from what it already knows (attributes, tags, remotes). The server sends nothing extra for sound.
-- **One piece of music at a time:** heist and chase music silences the music of shops and lobbies.
+- **One engine, data by area.** `Util/Sfx` plays the profiles and loops in `Config/Sounds/*` (Guns, Engines, Birds). It uses the Audio API, reuses its voices, and plays nothing that is too far away to hear. New recordings come only from Roblox's licensed library.
 - **Volumes come from measurement** (`AudioPlayer:GetWaveformAsync`), so a new recording needs its own volume, not a copied one.
+- The removed sounds are in commit `24bc161`.

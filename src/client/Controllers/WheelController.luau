@@ -19,7 +19,6 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
 local Art = require(Shared.Config.Art)
-local Interface = require(Shared.Config.Sounds.Interface)
 local Items = require(Shared.Config.Items)
 local Armor = require(Shared.Logic.Armor)
 local CameraFeel = require(Shared.Logic.CameraFeel)
@@ -29,7 +28,6 @@ local Net = require(Shared.Net.Net)
 local InventoryStore = require(Shared.Util.InventoryStore)
 local ItemPicture = require(Shared.Util.ItemPicture)
 local Modal = require(Shared.Util.Modal)
-local Sfx = require(Shared.Util.Sfx)
 
 local SEGMENTS = PanelMath.SEGMENTS
 local CANVAS = 660 -- design units; the ring is RING wide in its middle
@@ -386,13 +384,8 @@ local function refresh()
 	refreshCentre()
 end
 
-local ticked = 0 -- when the last segment ticked
 local function hover(i: number)
 	if i ~= hovered then
-		if state == "open" and os.clock() - ticked >= 0.05 then
-			ticked = os.clock()
-			Sfx.flat(Interface.wheelTick)
-		end
 		hovered = i
 		refreshCentre()
 	end
@@ -490,7 +483,6 @@ local function carry(p: Press)
 			return
 		end
 		p.dragging = true
-		Sfx.flat(Interface.pickUp)
 		manual = nil
 		hover(p.i)
 		dim(segments[p.i], true)
@@ -655,7 +647,6 @@ function WheelController:Release(at: Vector2)
 	if not p.dragging then
 		return
 	end
-	Sfx.flat(if p.outside then Interface.drop else Interface.putDown)
 	if p.outside then
 		InventoryStore.drop(p.slot)
 	elseif p.target ~= nil and p.target ~= p.i then
@@ -678,7 +669,6 @@ function WheelController:Open(byTouch: boolean?): boolean
 	end
 	state = "open"
 	since = os.clock()
-	Sfx.flat(Interface.wheelOpen)
 	touchMode = byTouch == true
 	manual = nil
 	pitch, pitchVel, yaw, yawVel = 0, 0, 0, 0
@@ -709,7 +699,6 @@ function WheelController:Close(pick: boolean)
 	stopPress()
 	state = "closing"
 	since = os.clock()
-	Sfx.flat(Interface.wheelClose)
 	openContext.Enabled = false
 	grabContext.Enabled = false
 	catcher.Visible = false

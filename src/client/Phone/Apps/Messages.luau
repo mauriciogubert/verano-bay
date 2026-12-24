@@ -9,8 +9,6 @@ local Workspace = game:GetService("Workspace")
 local Art = require(ReplicatedStorage.Shared.Config.Art)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Route = require(ReplicatedStorage.Shared.Logic.Route)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
-local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
 local Feed = require(script.Parent.Parent.Feed)
 local Jobs = require(script.Parent.Parent.Jobs)
 local Kit = require(script.Parent.Parent.Kit)
@@ -155,9 +153,7 @@ end
 
 local function start(phone: any)
 	Threads.changed:Connect(function(id: string, message: Threads.Message)
-		if message.mine then
-			Sfx.flat(Interface.sent)
-		else
+		if not message.mine then
 			local t = Threads.get(id)
 			-- A robbery that just opened stays a little longer.
 			phone.notify(
@@ -166,8 +162,7 @@ local function start(phone: any)
 				message.text,
 				if message.job then 9 else nil,
 				id,
-				if t then t.icon else nil,
-				if message.job or id == "rico" then "job" elseif id == "bank" then "money" else "message"
+				if t then t.icon else nil
 			)
 		end
 	end)
@@ -221,8 +216,7 @@ local function start(phone: any)
 								`Somebody is hitting {name} right now. Stay clear, or don't.`,
 								6,
 								"moss",
-								Art.apps.handler,
-								"message"
+								Art.apps.handler
 							)
 						end
 					end

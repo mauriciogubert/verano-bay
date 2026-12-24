@@ -4,15 +4,12 @@
 -- attribute with the same function the server uses, so lamps match the cars'
 -- behavior without any network traffic. Works with streaming: only intersections
 -- that are streamed in are touched.
--- A lamp close by clicks as it lights, and the nearest walk signal beeps while it is on.
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local Places = require(ReplicatedStorage.Shared.Config.Sounds.Places)
 local TrafficLogic = require(ReplicatedStorage.Shared.Logic.TrafficLogic)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 local LAMP_ON = {
 	Red = Color3.fromRGB(255, 45, 35),
@@ -27,7 +24,6 @@ local SIGNAL_TO_LAMP = { G = "Green", Y = "Yellow", R = "Red" }
 local TrafficLightController = {}
 
 local lastKey: { [Instance]: string } = {}
-local walkOn: { [BasePart]: boolean } = {} -- walk signals showing "walk"
 
 local function paint(intersection: Instance, phase: string, walkLeft: number)
 	for _, signal in intersection:GetDescendants() do
@@ -38,9 +34,6 @@ local function paint(intersection: Instance, phase: string, walkLeft: number)
 				local lamp = signal:FindFirstChild(name)
 				if lamp and lamp:IsA("BasePart") then
 					local on = name == lit
-					if on and lamp.Color ~= color then
-						Sfx.play(Places.lightClick, lamp.Position)
-					end
 					lamp.Color = if on then color else LAMP_OFF
 					lamp.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
 				end
@@ -49,7 +42,6 @@ local function paint(intersection: Instance, phase: string, walkLeft: number)
 			local crosses = signal:GetAttribute("Crosses")
 			local walk = TrafficLogic.walkAllowed(phase, if type(crosses) == "string" then crosses else "EW", walkLeft)
 			signal.Color = if walk then WALK_ON else DONT_WALK
-			walkOn[signal] = if walk then true else nil
 		end
 	end
 end
@@ -72,24 +64,6 @@ local function update()
 	end
 end
 
-local function beep()
-	local camera = Workspace.CurrentCamera
-	if camera == nil then
-		return
-	end
-	local best, at = 45, nil :: Vector3?
-	for signal in walkOn do
-		if not signal:IsDescendantOf(Workspace) then
-			walkOn[signal] = nil
-		elseif (signal.Position - camera.CFrame.Position).Magnitude < best then
-			best, at = (signal.Position - camera.CFrame.Position).Magnitude, signal.Position
-		end
-	end
-	if at then
-		Sfx.play(Places.walkBeep, at)
-	end
-end
-
 function TrafficLightController:Start()
 	for _, tag in { "TrafficSignal", "WalkSignal" } do
 		CollectionService:GetInstanceAddedSignal(tag):Connect(function(inst: Instance)
@@ -102,12 +76,6 @@ function TrafficLightController:Start()
 	end
 	CollectionService:GetInstanceRemovedSignal("Intersection"):Connect(function(inst: Instance)
 		lastKey[inst] = nil -- repaint when it streams back in
-	end)
-	task.spawn(function()
-		while true do
-			beep()
-			task.wait(1)
-		end
 	end)
 	task.spawn(function()
 		while true do

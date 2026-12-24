@@ -8,10 +8,7 @@ return function(Shared: Instance): { [string]: () -> () }
 	local areas: { [string]: any } = {
 		Guns = (require :: any)((Shared :: any).Config.Sounds.Guns),
 		Engines = (require :: any)((Shared :: any).Config.Sounds.Engines),
-		People = (require :: any)((Shared :: any).Config.Sounds.People),
-		Places = (require :: any)((Shared :: any).Config.Sounds.Places),
-		Heists = (require :: any)((Shared :: any).Config.Sounds.Heists),
-		Interface = (require :: any)((Shared :: any).Config.Sounds.Interface),
+		Birds = (require :: any)((Shared :: any).Config.Sounds.Birds),
 	}
 
 	-- Calls `visit` for every profile (has layers) and every loop (has an id and a volume) in the area modules.
@@ -135,6 +132,11 @@ return function(Shared: Instance): { [string]: () -> () }
 			end
 		end
 		expect.eq(table.concat(missing, ", "), "")
+	end
+
+	tests["a bird chirps only now and then"] = function()
+		expect.truthy(areas.Birds.wait.Min >= 20)
+		expect.truthy(areas.Birds.wait.Max > areas.Birds.wait.Min)
 	end
 
 	tests["there are no footstep sounds"] = function()

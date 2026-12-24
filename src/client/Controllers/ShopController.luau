@@ -10,11 +10,9 @@ local Art = require(Shared.Config.Art)
 local Config = require(Shared.Config.Weapons)
 local Economy = require(Shared.Config.Economy)
 local Items = require(Shared.Config.Items)
-local Interface = require(Shared.Config.Sounds.Interface)
 local Inventory = require(Shared.Logic.Inventory)
 local InventoryStore = require(Shared.Util.InventoryStore)
 local Net = require(Shared.Net.Net)
-local Sfx = require(Shared.Util.Sfx)
 local Kit = require(script.Parent.Parent.Phone.Kit)
 local Panel = require(script.Parent.Parent.Store.Panel)
 local Counters = require(script.Parent.Parent.Store.Counters)
@@ -250,12 +248,7 @@ function ShopController:Start()
 		table.insert(tabs, { id = "supplies", name = "Supplies", item = "medkit" })
 		Panel.open({ title = "BULLET BARN", icon = Art.icons.gun, accent = ACCENT, tabs = tabs, fill = fill })
 	end)
-	player:GetAttributeChangedSignal("OwnedWeapons"):Connect(function()
-		if Panel.isOpen("BULLET BARN") then
-			Sfx.flat(Interface.equip) -- the new gun handed over
-		end
-		Panel.refresh()
-	end)
+	player:GetAttributeChangedSignal("OwnedWeapons"):Connect(Panel.refresh)
 	InventoryStore.changed:Connect(Panel.refresh)
 end
 

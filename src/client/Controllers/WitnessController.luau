@@ -13,8 +13,6 @@ local Workspace = game:GetService("Workspace")
 
 local Caption = require(ReplicatedStorage.Shared.Util.Caption)
 local Outfit = require(ReplicatedStorage.Shared.Util.Outfit)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
-local People = require(ReplicatedStorage.Shared.Config.Sounds.People)
 
 local TAG = "Witness"
 local RED = Color3.fromRGB(255, 30, 24)
@@ -145,7 +143,6 @@ function WitnessController:Start()
 			if not glow.phone then
 				glow.phone = true
 				Outfit.hold(rig, "Phone")
-				Sfx.play(People.call, rig:GetPivot().Position)
 			end
 			local level = math.clamp((now - starts) / math.max(0.1, ends - starts), 0, 1)
 			local late = level > 0.7

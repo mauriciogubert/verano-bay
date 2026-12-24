@@ -942,8 +942,10 @@ local function shoot()
 			citizen, killed, inHead = AmbientCrowd:Shot(from, pellet, flight, d.damage, d.class)
 		end
 		Tracer.draw(from, citizen or if result then result.Position else from + pellet * d.range)
-		-- A body is heard through FeedbackController (PeopleSoundController); this is the bullet meeting anything else.
-		if citizen == nil and result and landed < 2 and not d.rocket and not isFlesh(result.Instance) then
+		if citizen and landed < 2 then
+			landed += 1
+			Sfx.play(Guns.body, citizen)
+		elseif result and landed < 2 and not d.rocket then
 			landed += 1
 			local surface = Guns.surface(result.Instance, result.Material)
 			Sfx.play(surface, result.Position)
@@ -952,7 +954,6 @@ local function shoot()
 			end
 		end
 		if citizen then
-			Sfx.flat(if killed then Guns.kill elseif inHead then Guns.hitHead else Guns.hit)
 			Blood.burst(citizen, -pellet)
 			Feedback:Hit(citizen, if inHead then d.damage * 2 else d.damage, inHead, killed)
 		elseif result and isFlesh(result.Instance) then
@@ -1102,7 +1103,6 @@ local function showHit(kind: string, headshot: boolean)
 	hitKind = if type(kind) == "string" then kind else ""
 	hitHead = headshot == true
 	hitUntil = now + HIT_SECONDS
-	Sfx.flat(if hitHead then Guns.hitHead else Guns.hit, 1, if hitKind == "vehicle" then 0.7 else 1)
 	paintHit(now)
 	hitMarker.Visible = true
 end
@@ -1114,7 +1114,6 @@ local function watchTargets(now: number)
 		local floor = if t.isPlayer then 1 else 0
 		if t.before > floor and t.humanoid.Health <= floor then
 			killAt = now
-			Sfx.flat(Guns.kill)
 			table.remove(shotTargets, i)
 		elseif now - t.at > TARGET_MEMORY or t.humanoid.Parent == nil then
 			table.remove(shotTargets, i)

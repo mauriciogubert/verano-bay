@@ -8,8 +8,6 @@ local Art = require(ReplicatedStorage.Shared.Config.Art)
 local Config = require(ReplicatedStorage.Shared.Config.Phone)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Route = require(ReplicatedStorage.Shared.Logic.Route)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
-local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
 local Jobs = require(script.Parent.Parent.Jobs)
 local Kit = require(script.Parent.Parent.Kit)
 local Marker = require(script.Parent.Parent.Marker)
@@ -56,9 +54,6 @@ local function open(page: Frame, phone: any): () -> ()
 					end
 					sure = if asked then nil else p.id
 					if asked then
-						if ((player:GetAttribute("Cash") :: number?) or 0) < p.price then
-							Sfx.flat(Interface.denied)
-						end
 						Net.fireServer("BuyProperty", p.id)
 					end
 					fill()
@@ -74,13 +69,8 @@ local function open(page: Frame, phone: any): () -> ()
 	end
 	fill()
 	local a = player:GetAttributeChangedSignal("Properties"):Connect(fill)
-	local b = player:GetAttributeChangedSignal("Properties"):Connect(function()
-		Sfx.flat(Interface.buy)
-		Sfx.flat(Interface.keys)
-	end)
 	return function()
 		a:Disconnect()
-		b:Disconnect()
 	end
 end
 

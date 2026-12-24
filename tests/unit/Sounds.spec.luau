@@ -9,10 +9,7 @@ local function makeTests(): { [string]: () -> () }
 	local areas: { [string]: any } = {
 		Guns = loadShared("Config/Sounds/Guns"),
 		Engines = loadShared("Config/Sounds/Engines"),
-		People = loadShared("Config/Sounds/People"),
-		Places = loadShared("Config/Sounds/Places"),
-		Heists = loadShared("Config/Sounds/Heists"),
-		Interface = loadShared("Config/Sounds/Interface"),
+		Birds = loadShared("Config/Sounds/Birds"),
 	}
 
 	-- Calls `visit` for every profile (has layers) and every loop (has an id and a volume) in the area modules.
@@ -136,6 +133,11 @@ local function makeTests(): { [string]: () -> () }
 			end
 		end
 		expect.eq(table.concat(missing, ", "), "")
+	end
+
+	tests["a bird chirps only now and then"] = function()
+		expect.truthy(areas.Birds.wait.Min >= 20)
+		expect.truthy(areas.Birds.wait.Max > areas.Birds.wait.Min)
 	end
 
 	tests["there are no footstep sounds"] = function()

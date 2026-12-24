@@ -16,14 +16,12 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage.Shared
 local Art = require(Shared.Config.Art)
 local HairColors = require(Shared.Config.HairColors)
-local Interface = require(Shared.Config.Sounds.Interface)
 local Items = require(Shared.Config.Items)
 local Inventory = require(Shared.Logic.Inventory)
 local Look = require(Shared.Logic.Look)
 local InventoryStore = require(Shared.Util.InventoryStore)
 local Mannequin = require(Shared.Util.Mannequin)
 local Outfit = require(Shared.Util.Outfit)
-local Sfx = require(Shared.Util.Sfx)
 local WornGear = require(Shared.Util.WornGear)
 local Net = require(Shared.Net.Net)
 local Kit = require(script.Parent.Parent.Phone.Kit)
@@ -189,10 +187,6 @@ end
 
 -- Puts a key on the doll, and on the player when it is theirs.
 local function try(kind: string, key: string?)
-	if draft[kind] ~= key then
-		local cut = mode == "Barber" and (kind == "Hair" or kind == "Beard")
-		Sfx.flat(if cut then Interface.scissors else Interface.cloth)
-	end
 	draft = table.clone(saved)
 	draft[kind] = key :: any
 	chosen, chosenKind = key, kind
@@ -361,7 +355,6 @@ local function drawColors()
 		end
 		local on = (draft.tint or HairColors.DEFAULT) == tint
 		Panel.stroke(b, if on then Kit.WHITE else Kit.LINE, if on then 3 else 1.5)
-		Kit.tapped(b)
 		b.Activated:Connect(function()
 			dye(tint)
 		end)
@@ -389,11 +382,7 @@ local function gearCards(slot: string): { Panel.Card }
 					tap = function()
 						chosen = id
 						-- Off if it is on, on if it is not; what was there goes to the stash.
-						if InventoryStore.move(at, "q", 0) then
-							Sfx.flat(Interface.armor)
-						else
-							Sfx.flat(Interface.denied)
-						end
+						InventoryStore.move(at, "q", 0)
 						dressDoll()
 						Panel.refresh()
 					end,
@@ -433,7 +422,6 @@ local function drawIdLine()
 		end
 	end)
 	box.Parent = Panel.footer
-	Kit.typing(box)
 	local button = Kit.button(Panel.footer, "", Kit.CARD, function()
 		lookUp()
 	end, UDim2.fromOffset(118, 44), UDim2.fromOffset(261, 14))
@@ -529,7 +517,6 @@ local function open(kind: string)
 		tabs = tabs,
 		fill = fill,
 		closed = dropDoll,
-		sound = if kind == "Closet" then Interface.cloth else nil,
 		footer = if kind == "Closet" then 0 else ID_LINE,
 	})
 	if kind ~= "Closet" then
@@ -544,14 +531,7 @@ function WardrobeController:Start()
 		if type(data) ~= "table" then
 			return
 		end
-		local bought = false
-		for key in data.clothes or {} do
-			bought = bought or not clothes[key]
-		end
 		saved, clothes, customs = data.look or {}, data.clothes or {}, data.customs or {}
-		if bought and doll then
-			Sfx.flat(Interface.cloth) -- it is theirs now, and on
-		end
 		if doll then
 			draft = table.clone(saved)
 			-- Whatever they were trying on stays on.
@@ -568,9 +548,6 @@ function WardrobeController:Start()
 			return
 		end
 		problem = if kind then nil else tostring(text)
-		if not kind then
-			Sfx.flat(Interface.denied)
-		end
 		if kind then
 			local key = Look.customKey(id)
 			-- It may take a moment to get here.

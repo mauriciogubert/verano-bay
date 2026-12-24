@@ -26,8 +26,6 @@ local Armor = require(ReplicatedStorage.Shared.Logic.Armor)
 local LimbFigure = require(ReplicatedStorage.Shared.Util.LimbFigure)
 local Weapons = require(ReplicatedStorage.Shared.Config.Weapons)
 local Modal = require(ReplicatedStorage.Shared.Util.Modal)
-local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 local WHITE = Color3.new(1, 1, 1)
 local SEA = Color3.fromRGB(26, 84, 164)
@@ -198,11 +196,6 @@ local function buildCorner()
 			cashLabel.Text = `${commas(cash)}`
 			if lastCash ~= nil and lastCash ~= cash then
 				cashUntil = os.clock() + CASH_SECONDS
-				if cash > lastCash then
-					Sfx.flat(Interface.moneyUp)
-				elseif not Modal.any() then -- shops, the phone and the mod shop have a sound of their own
-					Sfx.flat(Interface.moneyDown)
-				end
 			end
 			lastCash = cash
 		end
@@ -214,15 +207,6 @@ local function buildCorner()
 		player:GetAttributeChangedSignal(attribute):Connect(money)
 	end
 	money()
-
-	local lastHeat = (player:GetAttribute("Heat") :: number?) or 0
-	player:GetAttributeChangedSignal("Heat"):Connect(function()
-		local heat = (player:GetAttribute("Heat") :: number?) or 0
-		if heat > lastHeat then
-			Sfx.flat(Interface.police, 0.8, 1 + 0.04 * heat) -- another star
-		end
-		lastHeat = heat
-	end)
 end
 
 local function drawCorner(now: number)

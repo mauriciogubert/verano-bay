@@ -3909,14 +3909,26 @@ function M.NB_Motel(K)
 	H.ac(K, 58, 23.6, 0, 1.2)
 end
 
--- Car repair: three gabled bays (one door half open), office, tyre on the roof sign.
+-- Car repair: three gabled bays, office, tyre on the roof sign. The middle bay is a real opening, x -20.4 to -5.6, and
+-- nothing lies behind it: BuildGarages puts the garage in there.
 function M.NB_AutoShop(K)
 	K:size(90, 70, 26)
 	K.tints = { "#d9d2c2", "#c98f5a", "#8fa3a8", "#b5674a" }
 	local RD, DARK, YE = "#c8372b", "#33383f", "#f2b632"
 	H.slab(K, 90, 70, "#8d8a84")
 	on(K, "trim", DARK)
-	bx(K, -43.4, 43.4, 0.4, 3, -12.4, 33.4, {})
+	-- the plinth: only its outside and the ledge on top, the rest would lie in the garage
+	bx(K, -43.4, 43.4, 0.4, 3, -12.4, 33.4, { skip = "ft" })
+	for _, x in { { -43.4, -40.4 }, { -25.6, -20.4 }, { -5.6, -0.4 }, { 14.4, 43.4 } } do
+		qF(K, x[1], x[2], 0.4, 3, -12.4)
+		qT(K, x[1], x[2], -12.4, -12, 3)
+	end
+	for _, x in { -33, 7 } do -- behind the shut doors
+		qF(K, x - 7.4, x + 7.4, 0.4, 3, -12.05)
+	end
+	qT(K, -43.4, 43.4, 33, 33.4, 3)
+	qT(K, -43.4, -43, -12, 33, 3)
+	qT(K, 43, 43.4, -12, 33, 3)
 	on(K, "paint", "#ffffff")
 	bx(K, -43, 17, 3, 16, -12, 33, { skip = "f" , top = "#8b8780" })
 	bx(K, 17, 43, 3, 13.4, -12, 33, { skip = "t" })
@@ -3933,19 +3945,15 @@ function M.NB_AutoShop(K)
 		gableZ(K, cx, if i == 1 then 10 else 10, 16, 22, -14.6, 34.6, 1.2, RD, "#8a2219")
 		on(K, "trim", DARK)
 		frame(K, rect(cx, 0.4, 14.8, 13), 1, 12, 1, { open = true })
-		local y0 = if i == 1 then 8 else 0.6
-		if i == 1 then
-			qF(K, cx - 7.4, cx + 7.4, 0.4, 8, -12.1, "#1d2126")
-			K:color(YE)
-			bx(K, cx - 5, cx - 4, 0.4, 7, -12.6, -12.2, { skip = "k" })
-			bx(K, cx + 4, cx + 5, 0.4, 7, -12.6, -12.2, { skip = "k" })
-		end
-		local n = floor((13.4 - y0) / 2.5)
+		local y0 = 0.6
+		local n = if i == 1 then 0 else floor((13.4 - y0) / 2.5)
 		for j = 0, n - 1 do
 			local a = y0 + (13.4 - y0) * j / n
 			qF(K, cx - 7.4, cx + 7.4, a + 0.12, a + (13.4 - y0) / n - 0.12, -12.4, if j == n - 2 then "#3a4a5c" else "#dcd7cb")
 		end
-		qF(K, cx - 7.4, cx + 7.4, y0, 13.4, -12.2, "#8f8b82")
+		if i ~= 1 then
+			qF(K, cx - 7.4, cx + 7.4, y0, 13.4, -12.2, "#8f8b82")
+		end
 		on(K, "trim", YE)
 		pane(K, round(cx, 17.4, 1.9, 8), -12.3)
 		K:sign(tostring(3 - i), cx, 17.4, -12.45, 2.6, 2.8, "f", { ink = "#23262b" })

@@ -979,24 +979,6 @@ local function carNearby()
 	scareAll(ahead, CAR_RADIUS, true)
 end
 
--- The groups that are standing together now, for their noise: where, how many, and whether they dance or cheer.
-function AmbientCrowdController:Gatherings(): { { at: Vector3, size: number, lively: boolean } }
-	local list = {}
-	for group, members in shown do
-		local size, lively = 0, false
-		for _, p in members do
-			if p.state == "stay" then
-				size += 1
-				lively = lively or p.anim == "cheer" or p.anim == "dance" or p.anim == "danceB"
-			end
-		end
-		if size >= 2 then
-			table.insert(list, { at = group.center, size = size, lively = lively })
-		end
-	end
-	return list
-end
-
 function AmbientCrowdController:Count(): (number, number, number)
 	return people, #walkers, #loose
 end

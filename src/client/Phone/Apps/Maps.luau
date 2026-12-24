@@ -208,7 +208,6 @@ local function open(page: Frame, phone: any): () -> ()
 	raise.Size = UDim2.new(1, 0, 0, 54)
 	raise.ZIndex = 22
 	raise.Parent = sheet
-	Kit.tapped(raise)
 	local function setRaised(on: boolean)
 		raised = on
 		list.Visible = on

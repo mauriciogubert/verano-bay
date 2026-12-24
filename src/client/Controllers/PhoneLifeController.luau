@@ -53,7 +53,6 @@ local function pill(gui: ScreenGui, phone: any)
 	b.Activated:Connect(function()
 		phone.openApp("call")
 	end)
-	Kit.tapped(b)
 	RunService.Heartbeat:Connect(function()
 		local on = Line.state == "talking" and not phone.isOpen("call")
 		b.Visible = on

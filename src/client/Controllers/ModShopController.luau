@@ -5,7 +5,6 @@
 -- walls between it and the car are gone for the while, on this screen only.
 
 local CollectionService = game:GetService("CollectionService")
-local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -13,8 +12,6 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Art = require(ReplicatedStorage.Shared.Config.Art)
-local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local CarConfig = require(ReplicatedStorage.Shared.Config.CarMods)
 local CarMods = require(ReplicatedStorage.Shared.Logic.CarMods)
 local Garage = require(ReplicatedStorage.Shared.Logic.Garage)
@@ -62,51 +59,18 @@ local yaw, pitch, reach = 38, 14, 1
 local dragging = false
 local handsOff = 0
 local home: CFrame? = nil -- where the car really stands; it turns on the spot for the camera
+local leaving = false -- asked to drive out: it stands straight and turns no more
 local HIDE = { "Hud", "DrivingHud", "WeaponHud" }
 local hidden: { ScreenGui } = {}
 local lamps: Model
 local CAMERA_YAW = 24
+local INDOORS = 1.4 -- studs from the shutter to the camera, at least
 local FOV = 68
 local context: InputContext
 -- The garage around the car: its groups of parts (GarageKit) that are out of the camera's way.
 local room: Instance? = nil
+local doorway: CFrame? = nil -- its shutter; outside is -Z
 local cut: { [Instance]: boolean } = {}
--- The work that is heard when what was asked for is done.
-local WORK = {
-	paint = Interface.spray,
-	finish = Interface.spray,
-	rims = Interface.spray,
-	tint = Interface.spray,
-	neon = Interface.tune,
-	spoiler = Interface.tune,
-	wheels = Interface.wheels,
-	tuning = Interface.tune,
-	repair = Interface.repair,
-	tracker = Interface.tune,
-	register = Interface.keys,
-}
-local ordered: string? = nil -- the kind of work just asked for
-local paid = false
-
-local function request(kind: string, price: number)
-	local short = ((player:GetAttribute("Cash") :: number?) or 0) < price
-	if short then
-		Sfx.flat(Interface.denied)
-	end
-	ordered, paid = if short then nil else kind, price > 0
-end
-
--- The car changed: if that was what was asked for, the work and the till.
-local function delivered()
-	local kind = ordered
-	ordered = nil
-	if kind then
-		Sfx.flat((WORK :: any)[kind])
-		if paid then
-			Sfx.flat(Interface.buy)
-		end
-	end
-end
 
 local function money(n: number): string
 	local text = tostring(math.floor(n))
@@ -232,9 +196,6 @@ local function tile(
 	b.MouseEnter:Connect(function()
 		if not owned then
 			rim.Color = Kit.WHITE
-			if onPoint then
-				Sfx.flat(Interface.preview)
-			end
 		end
 		if onPoint then
 			onPoint()
@@ -244,15 +205,11 @@ local function tile(
 		rim.Color = if owned then ORANGE else Kit.LINE
 	end)
 	b.SelectionGained:Connect(function()
-		if onPoint and not owned then
-			Sfx.flat(Interface.preview)
-		end
 		if onPoint then
 			onPoint()
 		end
 	end)
 	if not owned then
-		Kit.tapped(b)
 		b.Activated:Connect(onBuy)
 	end
 	b.Parent = grid
@@ -296,7 +253,6 @@ local function wide(
 		size = UDim2.new(0, 98, 1, 0),
 	})
 	if active then
-		Kit.tapped(b)
 		b.Activated:Connect(onTap)
 	end
 	b.Parent = grid
@@ -318,7 +274,6 @@ local function fillTuning(_model: Model, spec: Vehicles.VehicleSpec, mods: any)
 			if top then "Fitted" else money(CarMods.price(spec, t.id, nextLevel)),
 			not top,
 			function()
-				request("tuning", CarMods.price(spec, t.id, nextLevel))
 				Net.fireServer("ModBuy", t.id, tostring(nextLevel))
 			end
 		)
@@ -346,7 +301,6 @@ local function fillService(model: Model, spec: Vehicles.VehicleSpec)
 		if broken then money(CarMods.repairPrice(spec, 1 - health)) else "",
 		broken,
 		function()
-			request("repair", CarMods.repairPrice(spec, 1 - health))
 			Net.fireServer("ModBuy", "repair", "")
 		end
 	)
@@ -359,7 +313,6 @@ local function fillService(model: Model, spec: Vehicles.VehicleSpec)
 		if tracked then money(CarMods.trackerPrice(spec)) else "",
 		tracked,
 		function()
-			request("tracker", CarMods.trackerPrice(spec))
 			Net.fireServer("ModBuy", "tracker", "")
 		end
 	)
@@ -377,7 +330,6 @@ local function fillService(model: Model, spec: Vehicles.VehicleSpec)
 		if free then money(CarMods.registerPrice(spec)) else "",
 		free and not tracked,
 		function()
-			request("register", CarMods.registerPrice(spec))
 			Net.fireServer("ModBuy", "register", "")
 		end
 	)
@@ -417,7 +369,6 @@ fill = function()
 					preview(with)
 				end,
 				function()
-					request(id, CarMods.price(spec, id, entry.id))
 					Net.fireServer("ModBuy", id, entry.id)
 				end
 			)
@@ -490,16 +441,17 @@ local function hideWall(group: Instance, hide: boolean)
 	cut[group] = if hide then true else nil
 end
 
--- The group of the garage a part belongs to; not its floor.
+-- The group of the garage a part belongs to, if the camera may look through it.
+local STAYS: { [string]: boolean } = { Floor = true, Front = true, Shutter = true }
 local function wallOf(part: Instance): Instance?
 	local at: Instance? = part
 	while at and at.Parent ~= room do
 		at = at.Parent
 	end
-	return if at and at.Name ~= "Floor" then at else nil
+	return if at and not STAYS[at.Name] then at else nil
 end
 
--- Work lights over the bay, stronger after dark.
+-- Work lights over the bay; the garage has a roof, so the hour makes little difference.
 local function lights(at: CFrame)
 	lamps = Instance.new("Model")
 	lamps.Name = "GarageLights"
@@ -510,14 +462,34 @@ local function lights(at: CFrame)
 		part.Size = Vector3.one
 		part.CFrame = at * CFrame.new(spot)
 		local light = Instance.new("PointLight")
-		light.Range = 32
+		light.Range = 26
 		light.Color = Color3.fromRGB(255, 244, 226)
-		local hour = Lighting.ClockTime
-		light.Brightness = if hour < 6.6 or hour > 17.6 then 1.7 else 0.35
+		light.Brightness = 0.35
 		light.Parent = part
 		part.Parent = lamps
 	end
 	lamps.Parent = Workspace
+end
+
+-- The car stands the way the server put it, nose to the door. Where this client leaves it is where it drives off from,
+-- so this has to come before it is let go.
+local function straighten(root: BasePart)
+	if home == nil or (root.Position - home.Position).Magnitude > 6 then
+		return -- somewhere else by now
+	end
+	root.CFrame = home
+	if not root.Anchored then
+		root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+	end
+end
+
+local function driveOut()
+	local root = car and car.PrimaryPart
+	if root then
+		leaving = true
+		straighten(root)
+	end
+	Net.fireServer("ModClose")
 end
 
 local function updateCamera(dt: number)
@@ -536,7 +508,11 @@ local function updateCamera(dt: number)
 	end
 	-- The camera stays on the street side; the car turns under it.
 	local stand = home or root.CFrame
-	root.CFrame = stand * CFrame.Angles(0, math.rad(CAMERA_YAW - yaw), 0)
+	if leaving or not root.Anchored then
+		straighten(root)
+	else
+		root.CFrame = stand * CFrame.Angles(0, math.rad(CAMERA_YAW - yaw), 0)
+	end
 	local camera = Workspace.CurrentCamera
 	local target = root.Position + Vector3.new(0, 0.4, 0)
 	local around = stand.Rotation * CFrame.Angles(0, math.rad(CAMERA_YAW), 0) * CFrame.Angles(math.rad(-pitch), 0, 0)
@@ -555,8 +531,17 @@ local function updateCamera(dt: number)
 	local distance = (5 + spec.size.Z * 0.78) * reach
 	local look = CFrame.lookAt(target + dir * distance, target)
 	local eye = look * CFrame.new(-halfWide * distance, 0, 0)
+	if doorway then
+		-- Not out through the shutter, which may still be on its way down.
+		local from = doorway:PointToObjectSpace(target).Z - INDOORS
+		local out = from + INDOORS - doorway:PointToObjectSpace(eye.Position).Z
+		if out > from and from > 0 then
+			distance = math.max(9, distance * from / out)
+			eye = CFrame.lookAt(target + dir * distance, target) * CFrame.new(-halfWide * distance, 0, 0)
+		end
+	end
 	local hit = Workspace:Spherecast(target, 0.8, eye.Position - target, params)
-	-- A wall of the garage between: away with it.
+	-- A wall of the garage between: away with it. Not the front: behind that is the street side of the shop.
 	for _ = 1, 4 do
 		local wall = if hit and room and hit.Instance:IsDescendantOf(room) then wallOf(hit.Instance) else nil
 		if wall == nil then
@@ -567,7 +552,7 @@ local function updateCamera(dt: number)
 		params.FilterDescendantsInstances = through
 		hit = Workspace:Spherecast(target, 0.8, eye.Position - target, params)
 	end
-	-- Trees and lamp posts: closer.
+	-- The front of the garage: closer.
 	if hit then
 		distance = math.max(9, distance * (hit.Distance - 0.5) / (eye.Position - target).Magnitude)
 		eye = CFrame.lookAt(target + dir * distance, target) * CFrame.new(-halfWide * distance, 0, 0)
@@ -581,10 +566,6 @@ local function close()
 	local model = car
 	car = nil
 	RunService:UnbindFromRenderStep(RENDER)
-	ordered = nil
-	if model then
-		Sfx.flat(Interface.shopClose)
-	end
 	for _, link in links do
 		link:Disconnect()
 	end
@@ -596,14 +577,14 @@ local function close()
 		screen.Enabled = true
 	end
 	table.clear(hidden)
-	if model and model.PrimaryPart and home and model.PrimaryPart.Anchored then
-		model.PrimaryPart.CFrame = home
+	if model and model.PrimaryPart then
+		straighten(model.PrimaryPart)
 	end
-	home = nil
+	home, leaving = nil, false
 	for group in table.clone(cut) do
 		hideWall(group, false)
 	end
-	room = nil
+	room, doorway = nil, nil
 	lamps:Destroy()
 	if model and model.Parent then
 		-- Back to what the server says.
@@ -633,18 +614,13 @@ local function openFor(model: Model)
 		return
 	end
 	car = model
-	ordered = nil
-	Sfx.flat(Interface.shopOpen)
+	leaving = false
 	home = (model.PrimaryPart :: BasePart).CFrame
 	lights(home)
 	local bay = bayAt(home.Position)
 	room = if bay then bay.Parent else nil
-	for _, name in { "Front", "Shutter", "Roof" } do
-		local group = room and room:FindFirstChild(name)
-		if group then
-			hideWall(group, true)
-		end
-	end
+	local shutter = room and room:FindFirstChild("Shutter")
+	doorway = if shutter and shutter:IsA("Model") and shutter.PrimaryPart then shutter.PrimaryPart.CFrame else nil
 	for _, name in HIDE do
 		local screen = (player :: any).PlayerGui:FindFirstChild(name)
 		if screen and screen.Enabled then
@@ -658,9 +634,6 @@ local function openFor(model: Model)
 	layout()
 	yaw, pitch, reach = 10, 13, 1.1
 	pick(TABS[1])
-	for _, name in { "Mods", "Health", "Crumple", "Tracker", "OwnerUserId" } do
-		table.insert(links, model:GetAttributeChangedSignal(name):Connect(delivered))
-	end
 	table.insert(
 		links,
 		model:GetAttributeChangedSignal("Mods"):Connect(function()
@@ -722,10 +695,8 @@ local function build()
 		18,
 		{ font = Kit.BOLD, color = Kit.GREEN, at = UDim2.fromOffset(68, 38), size = UDim2.fromOffset(280, 20) }
 	)
-	Kit.button(back, "Drive out", ORANGE, function()
-		Net.fireServer("ModClose")
-	end, UDim2.fromOffset(118, 40), UDim2.new(1, -134, 0, 16)).TextColor3 =
-		Color3.fromRGB(24, 20, 10)
+	local out = Kit.button(back, "Drive out", ORANGE, driveOut, UDim2.fromOffset(118, 40), UDim2.new(1, -134, 0, 16))
+	out.TextColor3 = Color3.fromRGB(24, 20, 10)
 	tabList = Kit.frame(back, UDim2.fromOffset(16, 78), UDim2.fromOffset(130, 620))
 	local tl = Instance.new("UIListLayout")
 	tl.Padding = UDim.new(0, 8)
@@ -785,9 +756,7 @@ local function build()
 		binding.KeyCode = code
 		binding.Parent = action
 	end
-	action.Pressed:Connect(function()
-		Net.fireServer("ModClose")
-	end)
+	action.Pressed:Connect(driveOut)
 	action.Parent = context
 	context.Parent = player:WaitForChild("PlayerScripts")
 end

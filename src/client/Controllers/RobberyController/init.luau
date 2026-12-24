@@ -17,12 +17,9 @@ local Heist = require(ReplicatedStorage.Shared.Logic.Heist)
 local HeistLines = require(ReplicatedStorage.Shared.Config.HeistLines)
 local HudLayout = require(ReplicatedStorage.Shared.Logic.HudLayout)
 local Caption = require(ReplicatedStorage.Shared.Util.Caption)
-local Heists = require(ReplicatedStorage.Shared.Config.Sounds.Heists)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local HudText = require(ReplicatedStorage.Shared.Util.HudText)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Inspect = require(script.Inspect)
-local SiteSounds = require(script.SiteSounds)
 
 local GREEN = Color3.fromRGB(150, 232, 150)
 local RED = Color3.fromRGB(255, 105, 95)
@@ -312,7 +309,6 @@ function RobberyController:Start()
 			return
 		end
 		sayOnce(current, "first")
-		Sfx.flat(Heists.take[step])
 		local show = HeistLines.items[kind] and HeistLines.items[kind][step]
 		local looks = current.seen[step] or 0
 		if show and (looks == 0 or show.every) then
@@ -324,7 +320,6 @@ function RobberyController:Start()
 	player:GetAttributeChangedSignal("Scoped"):Connect(function()
 		gui.Enabled = player:GetAttribute("Scoped") ~= true
 	end)
-	SiteSounds.start()
 	local acc = 0
 	RunService.Heartbeat:Connect(function(dt: number)
 		acc += dt

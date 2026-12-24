@@ -10,8 +10,6 @@ local Workspace = game:GetService("Workspace")
 
 local Art = require(ReplicatedStorage.Shared.Config.Art)
 local CarConfig = require(ReplicatedStorage.Shared.Config.CarMods)
-local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Route = require(ReplicatedStorage.Shared.Logic.Route)
 local Vehicles = require(ReplicatedStorage.Shared.Config.Vehicles)
@@ -152,10 +150,6 @@ local function open(page: Frame, _phone: any): () -> ()
 	glow.Parent = player:WaitForChild("PlayerGui")
 
 	local signature = ""
-	local heard = 0 -- tenths of the copy that have beeped
-	local copies = player:GetAttributeChangedSignal("Keys"):Connect(function()
-		Sfx.flat(Interface.copied)
-	end)
 	local function fill()
 		local all = cars()
 		local parts = {}
@@ -223,11 +217,6 @@ local function open(page: Frame, _phone: any): () -> ()
 		end
 		signature = ""
 		local progress = (player:GetAttribute("KeyProgress") :: number?) or 0
-		local tenth = math.floor(progress * 10)
-		if tenth > heard then
-			Sfx.flat(Interface.copying, 1, 1 + tenth * 0.05)
-		end
-		heard = tenth
 		local owner = ownerOf(id :: number)
 		local torso = owner and owner:FindFirstChild("Torso")
 		local pos = here()
@@ -259,7 +248,6 @@ local function open(page: Frame, _phone: any): () -> ()
 	end)
 	return function()
 		link:Disconnect()
-		copies:Disconnect()
 		setHold(false)
 		glow:Destroy()
 	end

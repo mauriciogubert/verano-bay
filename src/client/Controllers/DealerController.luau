@@ -14,9 +14,6 @@ local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Vehicles = require(ReplicatedStorage.Shared.Config.Vehicles)
 
 local Wheels = require(ReplicatedStorage.Shared.Vehicles.Wheels)
-local Kit = require(script.Parent.Parent.Phone.Kit)
-local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 local ACCENT = Color3.fromRGB(255, 140, 0)
 local PANEL = Color3.fromRGB(20, 22, 26)
@@ -32,7 +29,6 @@ local closeButton: TextButton
 local closeContext: InputContext
 local firstBuy: TextButton? = nil
 local openedAt: Vector3? = nil
-local ordered: string? = nil -- the car just asked for
 
 local function corner(parent: Instance, r: number)
 	local c = Instance.new("UICorner")
@@ -165,14 +161,7 @@ local function fill()
 			buy.BackgroundColor3 = ACCENT
 			buy.TextColor3 = PANEL
 			local id = spec.id
-			local price = spec.price
-			Kit.tapped(buy)
 			buy.Activated:Connect(function()
-				local short = ((player:GetAttribute("Cash") :: number?) or 0) < price
-				if short then
-					Sfx.flat(Interface.denied)
-				end
-				ordered = if short then nil else id
 				Net.fireServer("BuyCar", id)
 			end)
 		end
@@ -197,9 +186,6 @@ local function focusPanel()
 end
 
 local function close()
-	if panel.Visible then
-		Sfx.flat(Interface.shopClose)
-	end
 	panel.Visible = false
 	closeContext.Enabled = false
 	openedAt = nil
@@ -251,7 +237,6 @@ local function build()
 	x.Text = "X"
 	corner(x, 6)
 	x.Activated:Connect(close)
-	Kit.tapped(x)
 	x.Parent = panel
 	closeButton = x
 	list = Instance.new("ScrollingFrame")
@@ -300,13 +285,8 @@ function DealerController:Start()
 		panel.Visible = true
 		closeContext.Enabled = true
 		focusPanel()
-		Sfx.flat(Interface.shopOpen)
 	end)
 	player:GetAttributeChangedSignal("Garage"):Connect(function()
-		if ordered and owned()[ordered] then
-			ordered = nil
-			Sfx.flat(Interface.keys) -- HudController sounds the money
-		end
 		if panel.Visible then
 			fill()
 			focusPanel()

@@ -62,7 +62,7 @@ local function flyby(from: Vector3, to: Vector3)
 	end
 end
 
--- A hit on this player is heard through FeedbackController.
+-- A hit on this player is shown on the screen, not heard.
 local function atMe(at: Vector3): boolean
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -160,7 +160,6 @@ end
 local function onDownedFeed(victimName: any)
 	if type(victimName) == "string" and victimName ~= player.DisplayName then
 		Caption.say(`{victimName} is down.`)
-		Sfx.flat(Guns.downed)
 	end
 end
 

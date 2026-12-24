@@ -10,24 +10,15 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config.Garages)
-local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 local NEAR = 500 -- studs from the camera: beyond, it just jumps to where it should be
 
-type Shutter = {
-	model: Model,
-	up: number,
-	dirty: boolean,
-	link: RBXScriptConnection?,
-	noise: Sfx.Handle?, -- the rolling, while it moves
-}
+type Shutter = { model: Model, up: number, dirty: boolean, link: RBXScriptConnection? }
 
 local GarageController = {}
 
 local player = Players.LocalPlayer
 local shutters: { [Instance]: Shutter } = {}
-local cars: { [Instance]: boolean } = {} -- the cars with a price on them that are listened to
 
 -- Every slat to its place. The ones above the opening have gone around the drum.
 local function pose(shutter: Shutter)
@@ -48,27 +39,6 @@ local function pose(shutter: Shutter)
 	end
 end
 
-local function quiet(shutter: Shutter)
-	if shutter.noise then
-		shutter.noise:stop(0.1)
-		shutter.noise = nil
-	end
-end
-
--- Rolling while it moves, and a clunk where it stops.
-local function hear(shutter: Shutter, was: number, target: number)
-	local block = shutter.model:FindFirstChild("Block")
-	if block == nil or not block:IsA("BasePart") then
-		return
-	end
-	if shutter.up ~= target then
-		shutter.noise = shutter.noise or Sfx.loop(Interface.shutter, block)
-	elseif was ~= target then
-		quiet(shutter)
-		Sfx.play(if target == 0 then Interface.shutterShut else Interface.shutterOpen, block.Position)
-	end
-end
-
 local function step(dt: number)
 	local eye = (Workspace.CurrentCamera :: Camera).CFrame.Position
 	for _, shutter in shutters do
@@ -79,12 +49,9 @@ local function step(dt: number)
 		shutter.dirty = false
 		if (shutter.model:GetPivot().Position - eye).Magnitude > NEAR then
 			shutter.up = target
-			quiet(shutter)
 		else
 			local by = dt / Config.shutter.seconds
-			local was = shutter.up
-			shutter.up = if target > was then math.min(1, was + by) else math.max(0, was - by)
-			hear(shutter, was, target)
+			shutter.up = if target > shutter.up then math.min(1, shutter.up + by) else math.max(0, shutter.up - by)
 		end
 		pose(shutter)
 	end
@@ -99,7 +66,6 @@ local function add(inst: Instance)
 		up = if inst:GetAttribute("Open") == true then 1 else 0,
 		dirty = true,
 		link = nil,
-		noise = nil,
 	}
 	shutters[inst] = shutter
 	-- Parts that stream in later stand where the builder left them.
@@ -111,11 +77,8 @@ end
 local function remove(inst: Instance)
 	local shutter = shutters[inst]
 	shutters[inst] = nil
-	if shutter then
-		quiet(shutter)
-		if shutter.link then
-			shutter.link:Disconnect()
-		end
+	if shutter and shutter.link then
+		shutter.link:Disconnect()
 	end
 end
 
@@ -139,47 +102,6 @@ local function sort(prompt: Instance)
 	end
 end
 
--- A car that got a price on it: heard when it is claimed or sold.
-local function listen(car: Model)
-	if cars[car] then
-		return
-	end
-	cars[car] = true
-	local function heard(profile: any)
-		local root = car.PrimaryPart
-		if root and car:GetAttribute("InShop") == nil then
-			Sfx.play(profile, root.Position)
-		end
-	end
-	local owner = car:GetAttribute("OwnerUserId")
-	car:GetAttributeChangedSignal("OwnerUserId"):Connect(function()
-		local was = owner
-		owner = car:GetAttribute("OwnerUserId")
-		if was == nil and owner ~= nil then
-			heard(Interface.claimed)
-		end
-	end)
-	car:GetAttributeChangedSignal("Sold"):Connect(function()
-		if car:GetAttribute("Sold") == true then
-			heard(Interface.sold)
-		end
-	end)
-	car.Destroying:Once(function()
-		cars[car] = nil
-	end)
-end
-
-local function priced(prompt: Instance, new: boolean)
-	local root = prompt.Parent
-	local car = prompt:FindFirstAncestorOfClass("Model")
-	if car then
-		listen(car)
-	end
-	if new and meant(prompt) and root and root:IsA("BasePart") then
-		Sfx.play(Interface.priceTag, root.Position)
-	end
-end
-
 function GarageController:Start()
 	for _, inst in CollectionService:GetTagged("AutoShutter") do
 		add(inst)
@@ -188,12 +110,8 @@ function GarageController:Start()
 	CollectionService:GetInstanceRemovedSignal("AutoShutter"):Connect(remove)
 	for _, prompt in CollectionService:GetTagged("GaragePrompt") do
 		sort(prompt)
-		priced(prompt, false)
 	end
-	CollectionService:GetInstanceAddedSignal("GaragePrompt"):Connect(function(prompt)
-		sort(prompt)
-		priced(prompt, true)
-	end)
+	CollectionService:GetInstanceAddedSignal("GaragePrompt"):Connect(sort)
 	player:GetAttributeChangedSignal("Crew"):Connect(function()
 		for _, prompt in CollectionService:GetTagged("GaragePrompt") do
 			sort(prompt)

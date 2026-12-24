@@ -3,11 +3,7 @@
 -- only show for parts on screen, so without this the window prompts never appear for a player looking the other way.
 
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
-
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
-local People = require(ReplicatedStorage.Shared.Config.Sounds.People)
 
 local TraversalController = {}
 
@@ -17,7 +13,6 @@ local function faceWall()
 	if player:GetAttribute("Rappelling") ~= true then
 		return
 	end
-	Sfx.flat(People.rope)
 	task.wait(0.1) -- the server's pivot arrives after the attribute
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?

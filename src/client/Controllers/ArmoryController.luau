@@ -7,12 +7,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Art = require(Shared.Config.Art)
 local Items = require(Shared.Config.Items)
-local Interface = require(Shared.Config.Sounds.Interface)
 local Weapons = require(Shared.Config.Weapons)
 local Inventory = require(Shared.Logic.Inventory)
 local InventoryStore = require(Shared.Util.InventoryStore)
 local ItemPicture = require(Shared.Util.ItemPicture)
-local Sfx = require(Shared.Util.Sfx)
 local Kit = require(script.Parent.Parent.Phone.Kit)
 local Counters = require(script.Parent.Parent.Store.Counters)
 local ItemInfo = require(script.Parent.Parent.Store.ItemInfo)
@@ -39,7 +37,6 @@ end
 
 local function move(from: string, to: string)
 	local ok, why = InventoryStore.move(from, to, 0)
-	Sfx.flat(if ok then Interface.equip else Interface.denied)
 	refusal = if ok then nil else why
 	slot = nil
 	Panel.refresh()
@@ -117,7 +114,6 @@ local function drawSlots()
 				Panel.refresh()
 			end)
 			b.Parent = Panel.footer
-			Kit.tapped(b)
 			slots[i] = { button = b, picture = picture, count = count, rim = rim }
 		end
 	end
@@ -196,7 +192,6 @@ function ArmoryController:Start()
 			tabs = tabs,
 			fill = fill,
 			footer = 108,
-			sound = Interface.lockerOpen,
 		})
 	end)
 end

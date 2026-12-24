@@ -15,7 +15,6 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config.Fx)
 local Net = require(Shared.Net.Net)
-local PeopleSound = require(script.Parent.PeopleSoundController)
 
 local FOLDER_NAME = "Fx"
 local NUMBER_COLOR = Color3.fromRGB(255, 214, 90)
@@ -226,7 +225,6 @@ local function onHitFx(pos: any, damage: any, headshot: any, killed: any)
 	local isHead = headshot == true
 	local isKill = killed == true
 	pcall(showNumber, pos, damage, isHead)
-	PeopleSound:Struck(pos, isHead, isKill)
 	startWash(isKill)
 end
 
@@ -293,7 +291,6 @@ local function watchCharacter(character: Model)
 	humanoid.HealthChanged:Connect(function(health: number)
 		if health < last then
 			hurtLeft = Config.flash.hurt
-			PeopleSound:Hurt()
 		end
 		last = health
 	end)

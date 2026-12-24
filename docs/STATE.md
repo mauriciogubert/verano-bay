@@ -18,7 +18,8 @@ Phase 4 (cops and robbers) is built and checked in Studio. Phases 1–4 were bui
 
 ## Last done
 
-- **2026-12-23, sounds:** a sound for nearly everything: each gun and engine its own, reloads, impacts, crashes, voices and crowds, music in lobbies, shops and clubs, a background for each district, the train and its crossings, heist and chase music, every minigame step, the phone, menus, doors and shutters. Not heard in a playtest yet. 489 Studio tests pass.
+- **2026-12-23, sounds:** only guns, car engines and an occasional bird have new sounds; the rest of the sound pass was undone at the owner's request (`DECISIONS.md`).
+- **2026-12-23, mod garages:** the room stands inside the shop building, with dimmer lamps. Driving in was seen working in a playtest. Not seen yet: driving out after turning the car in the menu (`ModShopController.straighten`), and the light level.
 - **2026-12-23 batch:** lockable safehouses with breakable windows, silver and gold garages, price tags, drive-in mod garages, searchable bodies, moving and dropping items on the wheel, and a train loop with ramps around the island.
   - Seen working in a playtest: claiming and selling a car, the door, the lock, police coming in through a window, looting a civilian, an officer and a soldier, moving and dropping a gun on the wheel, losing stolen guns on death, and the mod garage.
   - Not seen yet: a Rico car job, walking while pickpocketing, a full train lap, hopping on from a ramp, the level crossings and the helicopter.
@@ -57,7 +58,7 @@ Phase 4 (cops and robbers) is built and checked in Studio. Phases 1–4 were bui
 - Police driving works but is rough: cars sometimes overshoot a turn and loop back.
 - Traffic: a median of 11 cars moving within 250 studs of an intersection, just under the target of 12.
 - There are no minimap tiles (no art assets yet).
-- The sounds of 2026-12-23 have been measured but not heard in a playtest. Listen for loop points, balance and stand-ins (dogs are wolves, the heartbeat is a low thump).
+- The gun and engine sounds were balanced by measurement. Listen for loop points and balance.
 - Not verified:
   - siren pull-over, honking, flee at ≤30% health, the adaptive traffic cap stepping down, and the 60 s despawn of an unseen stolen car
   - the bank drill pausing with no robber within 40 studs

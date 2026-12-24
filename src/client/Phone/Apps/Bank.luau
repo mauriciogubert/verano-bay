@@ -9,8 +9,6 @@ local Config = require(ReplicatedStorage.Shared.Config.Phone)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Route = require(ReplicatedStorage.Shared.Logic.Route)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
-local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 local Feed = require(script.Parent.Parent.Feed)
 local Jobs = require(script.Parent.Parent.Jobs)
 local Kit = require(script.Parent.Parent.Kit)
@@ -181,9 +179,6 @@ end
 local function start(_phone: any)
 	Feed.on("bank", function(p: any)
 		table.insert(lines, 1, { n = p.n, why = p.why })
-		if p.why == "savings" or p.why == "bill" then
-			Sfx.flat(Interface.transfer)
-		end
 		if #lines > 20 then
 			table.remove(lines)
 		end

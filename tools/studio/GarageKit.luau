@@ -2,7 +2,8 @@
 -- walls have to go one by one when the mod shop's camera looks in.
 --   M.room(parent, name, at, o) -> the Model.   at: the middle of the opening, on the floor; outside is -Z.
 --   o = { wide, high, deep (outside measures along Z), wall, door = { w, h }, foot, tag, label, shutter, body, trim,
---         left, right (false: the neighbour's wall does), sign = { text, ink }, board (a big character over the door) }
+--         left, right (false: the neighbour's wall does), sign = { text, ink, y } (y: its middle, else over the wall),
+--         board (a big character over the door), dress = true (a workshop's things along the walls) }
 -- Inside the Model, by name: Front, Left, Right, Back, Roof, Floor (each a Model of parts), Shutter (tag AutoShutter,
 -- attributes Deep and Foot: Block is solid, the Slats are drawn; GarageDoorService and GarageController) and the part
 -- Bay (tag o.tag, attribute Label): the floor a car has to stand on.
@@ -12,6 +13,7 @@ local M = {}
 
 local FRONT = 0.5 -- how thick the front wall is
 local PLATE = 3 -- how far the floor reaches down, over low ground
+local LAMP = "#a89f8c" -- the tubes under the roof: brighter than this and they bloom
 
 local function group(parent, name)
 	local g = Instance.new("Model")
@@ -85,6 +87,37 @@ local function shutter(room, at, o)
 	door.Parent = room
 end
 
+-- A workshop's things: a bench and a tool chest at the back, tyres on a rack along the left wall. They hang on the walls'
+-- groups, so they go out of the camera's way with them. A car turns on the spot in the middle: keep 10.7 studs from it.
+local function workshop(room, at, o)
+	local side, back = o.wide / 2 - o.wall, o.deep - o.wall
+	local metal, wood = Enum.Material.Metal, Enum.Material.WoodPlanks
+	local b = room.Back
+	M.part(b, "Bench", V(9, 0.4, 2.4), at * CF(-3.4, 3.2, back - 1.3), "#8a6a45", wood)
+	for _, x in { -7.5, 0.7 } do
+		M.part(b, "Leg", V(0.4, 3, 2), at * CF(x, 1.5, back - 1.3), "#33383f", metal)
+	end
+	M.thin(M.part(b, "Pegboard", V(9, 3.4, 0.16), at * CF(-3.4, 6, back - 0.1), "#5b4a35", wood))
+	for i, tool in { { 0.3, 1.8 }, { 0.24, 2.2 }, { 1.1, 0.8 }, { 0.3, 1.4 }, { 0.9, 1.2 } } do
+		local where = at * CF(-8 + i * 1.55, 6.1, back - 0.24)
+		M.thin(M.part(b, "Tool", V(tool[1], tool[2], 0.14), where, if i % 2 == 0 then "#c8372b" else "#aab0b6", metal))
+	end
+	M.part(b, "Chest", V(4, 4.6, 2), at * CF(5, 2.3, back - 1.05), "#c8372b", metal)
+	for y = 1, 4 do
+		M.thin(M.part(b, "Drawer", V(3.6, 0.1, 0.1), at * CF(5, y, back - 2.08), "#2a2c30", metal))
+	end
+	local l = room.Left
+	for _, y in { 1.2, 4.6 } do
+		M.part(l, "Shelf", V(1.7, 0.2, 7.6), at * CF(-side + 0.9, y, back - 4.4), "#33383f", metal)
+		for i = 0, 2 do
+			local where = at * CF(-side + 0.9, y + 1.35, back - 7 + i * 2.6)
+			local tyre = M.part(l, "Tyre", V(0.9, 2.5, 2.5), where, "#1d1e21")
+			tyre.Shape = Enum.PartType.Cylinder
+			tyre.CanCollide = false
+		end
+	end
+end
+
 function M.room(parent, name, at, o)
 	local room = Instance.new("Model")
 	room.Name = name
@@ -107,7 +140,7 @@ function M.room(parent, name, at, o)
 	M.part(front, "Header", V(w, H - h, FRONT), at * CF(0, (H + h) / 2, FRONT / 2), o.body, concrete)
 	M.thin(M.part(front, "Trim", V(w + 0.6, 0.3, 0.12), at * CF(0, h + 0.15, -0.05), o.trim, neon))
 	if o.sign then
-		local board = M.thin(M.part(front, "Sign", V(w, 1.7, 0.3), at * CF(0, H + 0.75, 0.1), "#15171b"))
+		local board = M.thin(M.part(front, "Sign", V(w, 1.7, 0.3), at * CF(0, o.sign[3] or H + 0.75, if o.sign[3] then -0.12 else 0.1), "#15171b"))
 		M.text(board, Enum.NormalId.Front, o.sign[1], o.sign[2])
 	end
 	if o.board then
@@ -134,10 +167,11 @@ function M.room(parent, name, at, o)
 
 	local roof = group(room, "Roof")
 	M.part(roof, "Roof", V(x1 - x0, 0.5, D), at * CF((x0 + x1) / 2, H + 0.25, D / 2), "#3a3d42", concrete)
+	-- Soft light: tubes that do not glare, and just enough of it to see the car by.
 	for z = 6, D - 4, 11 do
-		local tube = M.thin(M.part(roof, "Lamp", V(w * 0.7, 0.16, 0.6), at * CF(0, H - 0.1, z), "#fff4dc", neon))
+		local tube = M.thin(M.part(roof, "Lamp", V(w * 0.5, 0.16, 0.4), at * CF(0, H - 0.1, z), LAMP, neon))
 		local lamp = Instance.new("PointLight")
-		lamp.Color, lamp.Range, lamp.Brightness = Color3.fromRGB(255, 240, 214), 20, 0.9
+		lamp.Color, lamp.Range, lamp.Brightness = Color3.fromRGB(255, 232, 198), 20, 0.6
 		lamp.Parent = tube
 	end
 
@@ -147,6 +181,9 @@ function M.room(parent, name, at, o)
 		M.thin(M.part(floor, "Line", V(0.24, 0.04, D - 4), at * CF(x, 0.02, D / 2 + 0.6), o.trim))
 	end
 
+	if o.dress then
+		workshop(room, at, o)
+	end
 	shutter(room, at, o)
 
 	-- From behind the shutter to the back wall.

@@ -13,8 +13,6 @@ local Limbs = require(Shared.Logic.Limbs)
 local PanelMath = require(Shared.Logic.PanelMath)
 local Net = require(Shared.Net.Net)
 local Modal = require(Shared.Util.Modal)
-local Sfx = require(Shared.Util.Sfx)
-local People = require(Shared.Config.Sounds.People)
 
 local MODAL = "Bandage"
 local HEIGHT = 0.62 -- of the screen
@@ -113,7 +111,6 @@ function BandageController:Open(): boolean
 	gui.Enabled = true
 	pickContext.Enabled = true
 	Modal.set(MODAL, true, true)
-	Sfx.flat(People.bandageOut)
 	BandageController:Step()
 	return true
 end
@@ -122,7 +119,6 @@ end
 function BandageController:Choose(limb: string?)
 	if isOpen and limb ~= nil and table.find(broken(), limb) ~= nil then
 		Net.fireServer("InvBandage", limb)
-		Sfx.flat(People.bandage)
 		if #broken() == 1 then
 			task.delay(0.35, function() -- long enough to see it turn from black
 				BandageController:Close()

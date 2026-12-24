@@ -13,8 +13,6 @@ local Route = require(ReplicatedStorage.Shared.Logic.Route)
 local RoadGraph = require(ReplicatedStorage.Shared.Traffic.RoadGraph)
 local HudText = require(ReplicatedStorage.Shared.Util.HudText)
 local RouteStore = require(ReplicatedStorage.Shared.Util.RouteStore)
-local Interface = require(ReplicatedStorage.Shared.Config.Sounds.Interface)
-local Sfx = require(ReplicatedStorage.Shared.Util.Sfx)
 
 local BLUE = Color3.fromRGB(64, 150, 255)
 local AHEAD = 750 -- studs of ribbon drawn in front of you
@@ -196,35 +194,6 @@ local function clear()
 end
 
 local lastLeg, lastPublish = 0, 0
-local awaiting: Vector3? = nil -- the marker, once far enough away to say when you get there
-
--- A marker put on the map or taken off; one sound however many attributes changed with it.
-local noting = false
-local function noted()
-	if noting then
-		return
-	end
-	noting = true
-	task.defer(function()
-		noting = false
-		local set = player:GetAttribute("MarkedJob") ~= nil or player:GetAttribute("Waypoint") ~= nil
-		-- HudController takes the marker off when you reach it.
-		local character = player.Character
-		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local reached = awaiting ~= nil
-			and root ~= nil
-			and ((awaiting - root.Position) * Vector3.new(1, 0, 1)).Magnitude < 75
-		awaiting = nil
-		Sfx.flat(if set then Interface.marker elseif reached then Interface.arrived else Interface.markerOff)
-	end)
-end
-
-local function arrival(pos: Vector3, want: Vector3)
-	local away = ((want - pos) * Vector3.new(1, 0, 1)).Magnitude
-	if away > 70 then
-		awaiting = want
-	end
-end
 
 local function step()
 	local character = player.Character
@@ -237,7 +206,6 @@ local function step()
 		return
 	end
 	local pos = root.Position
-	arrival(pos, want)
 	local humanoid = (character :: Model):FindFirstChildOfClass("Humanoid")
 	local seated = humanoid and humanoid.SeatPart ~= nil
 	local look = root.CFrame.LookVector
@@ -296,9 +264,6 @@ function RouteController:Start()
 		graph = RoadGraph.fromTag("RoadNode")
 	end)
 	RunService.RenderStepped:Connect(step)
-	for _, name in { "Waypoint", "MarkedJob" } do
-		player:GetAttributeChangedSignal(name):Connect(noted)
-	end
 end
 
 return RouteController
