@@ -65,7 +65,7 @@ Every feature has to serve at least one pillar. If it serves none, it gets cut.
 1. **The city reacts.** Traffic stops at lights, pedestrians scatter at gunfire, drivers pull over for sirens, witnesses report you. The world notices what you do.
 2. **Every crime ends in a getaway.** Payouts aren't real until you escape and bank them. The drive out is the main event, not the walk in.
 3. **Cars feel like cars.** Weight, momentum, grip, body roll, damage and engine sound. Driving is fun on its own, even with no crime involved.
-4. **Short jobs, long goals.** A robbery takes 3 to 10 minutes. The things you save up for (cars, garages, upgrades, rank) take weeks.
+4. **Short jobs, long goals.** A robbery takes 3 to 10 minutes. The things you save up for (cars, garages, upgrades, weapons) take weeks.
 5. **Fair on every device.** It's as playable on a phone as on a PC or a console controller. Paying never buys an edge in a fight, a chase or a robbery.
 
 ### 2.3 The core loop
@@ -94,7 +94,7 @@ Every feature has to serve at least one pillar. If it serves none, it gets cut.
  at a safehouse
     │
     ▼
- spend: cars · upgrades · weapons · garages · cosmetics · rank unlocks
+ spend: cars · upgrades · weapons · garages · cosmetics
 ```
 
 Police players run the mirror loop: go on shift, respond to wanted players, arrest them, earn bounties.
@@ -214,7 +214,7 @@ verano-bay/
 ├── .github/workflows/ci.yml
 ├── src/
 │   ├── shared/                 # → ReplicatedStorage.Shared
-│   │   ├── Config/             # Economy, Vehicles, Weapons, Heat, Robberies, Police, Traffic, Ranks
+│   │   ├── Config/             # Economy, Vehicles, Weapons, Heat, Robberies, Police, Traffic
 │   │   ├── Net/                # Net.luau (wrapper), Remotes.luau (every remote + its schema)
 │   │   ├── Logic/              # pure modules, no engine calls: VehicleMath, HeatRules,
 │   │   │                       #   RobberyStateMachine, IDM (traffic car-following), EconomyMath,
@@ -252,7 +252,7 @@ Each service and controller is a ModuleScript that returns a table with `Init()`
 | Service | Owns |
 |---|---|
 | `DataService` | Loading and saving profiles (ProfileStore), schema migrations, purchase receipts |
-| `EconomyService` | The **only** code that changes cash, bag value or XP. Every change is logged to analytics. |
+| `EconomyService` | The **only** code that changes cash or bag value. Every change is logged to analytics. |
 | `TeamService` | Criminal or police team, team caps, police requirements, strikes and bans |
 | `VehicleService` | Spawning and despawning cars, network ownership, occupants, damage, locks, garages |
 | `TrafficService` | Road graph, traffic lights, the physical and logical traffic tiers, promotion and demotion |
@@ -266,7 +266,6 @@ Each service and controller is a ModuleScript that returns a table with `Init()`
 | `SafehouseService` | Banking bags, safehouse spawns |
 | `ShopService` | Car dealership, gun shop, upgrades, cosmetics, and cash price checks |
 | `MonetizationService` | Game passes, developer products, subscriptions, rewarded ads, receipts |
-| `ProgressionService` | Rank, XP, unlock checks |
 | `CrewService` | Parties of up to 4 people, shared payouts, friendly-fire rules |
 | `AntiCheatService` | Sanity checks, strike counts, kicks, bans (`Players:BanAsync`) |
 | `AnalyticsService` (wrapper) | Economy, funnel and custom events through Roblox's `AnalyticsService` |
@@ -319,8 +318,6 @@ export type OwnedCar = {
 export type SaveData = {
 	version: number,          -- schema version; starts at 1; Migrations.luau upgrades old saves
 	cash: number,             -- banked dollars, integer
-	xp: number,
-	rank: number,
 	ownedCars: { [string]: OwnedCar },   -- key = GUID from HttpService:GenerateGUID(false)
 	garageSlots: number,
 	ownedWeapons: { [string]: boolean },
@@ -338,7 +335,7 @@ export type SaveData = {
 **Never saved:** bag contents, Heat, current team, position. A player who leaves while carrying a bag loses it. That's deliberate: it stops "log out to escape" and duplication tricks.
 
 **Rules:**
-- Only `EconomyService` changes `cash` or `xp`. Every change goes through `EconomyService:Grant(player, amount, reason)` or `:Charge(...)`. Both log an analytics economy event and refuse negative balances.
+- Only `EconomyService` changes `cash`. Every change goes through `EconomyService:Grant(player, amount, reason)` or `:Charge(...)`. Both log an analytics economy event and refuse negative balances.
 - Receipts are idempotent. Before granting a purchase, check whether its `PurchaseId` is already in `receipts`. If the profile isn't loaded yet, return `NotProcessedYet`.
 - If a profile fails to load, kick the player with a friendly message rather than letting them play on unsaved data.
 - Every schema change bumps `version` and adds a migration function with a Lune test that upgrades a sample old save.
@@ -371,7 +368,7 @@ These are starting targets. Measure them at the end of every phase, from Phase 1
 
 Assume some players will run exploit tools. Bad reviews from flying cars and teleporting robbers kill Roblox games.
 
-- **The server decides everything that has value** (section 1.4). Clients can't grant money, XP, items, damage or robbery progress.
+- **The server decides everything that has value** (section 1.4). Clients can't grant money, items, damage or robbery progress.
 - **Validation runs on everything:** schemas, rate limits, distance checks on every prompt trigger, team and state checks on every action.
 - **Movement:**
   - Under classic networking: keep 5 seconds of position history per character and car. Flag moves faster than a speed cap (character 40 studs/s, car = spec top speed × 1.15), jumps over 20 studs between frames that physics doesn't explain, and positions inside solid building volumes.
@@ -411,17 +408,17 @@ Each system lists what it's for, its rules and starting numbers, and where its c
 
 **The starter car list (Phases 1–5):**
 
-| Car | Class | Price | Rank | Top speed (mph) | Health | Role |
-|---|---|---|---|---|---|---|
-| Kaito Mino | Compact | free starter | 1 | 92 | 600 | Everyone's first car; also traffic |
-| Brandt Arlo | Sedan | $9,000 | 2 | 110 | 800 | Also traffic |
-| Halden Hauler | Pickup | $14,000 | 4 | 100 | 1,000 | Also traffic |
-| Halden Brawler | Muscle | $28,000 | 6 | 130 | 900 | Loud, tail-happy |
-| Brandt Kestrel | SUV | $35,000 | 8 | 115 | 1,200 | Tough getaway car |
-| Kaito Raijin | Sports | $75,000 | 12 | 155 | 700 | Grippy, quick |
-| Orsini Vespera | Super | $240,000 | 25 | 190 | 650 | Long-term goal |
-| Halden Sentinel | Police cruiser | police only | — | 140 | 1,300 | Police and AI police |
-| Verano Transit Bus, Box Van | Traffic only | — | — | 60 | 2,000 | Traffic variety |
+| Car | Class | Price | Top speed (mph) | Health | Role |
+|---|---|---|---|---|---|
+| Kaito Mino | Compact | free starter | 92 | 600 | Everyone's first car; also traffic |
+| Brandt Arlo | Sedan | $9,000 | 110 | 800 | Also traffic |
+| Halden Hauler | Pickup | $14,000 | 100 | 1,000 | Also traffic |
+| Halden Brawler | Muscle | $28,000 | 130 | 900 | Loud, tail-happy |
+| Brandt Kestrel | SUV | $35,000 | 115 | 1,200 | Tough getaway car |
+| Kaito Raijin | Sports | $75,000 | 155 | 700 | Grippy, quick |
+| Orsini Vespera | Super | $240,000 | 190 | 650 | Long-term goal |
+| Halden Sentinel | Police cruiser | police only | 140 | 1,300 | Police and AI police |
+| Verano Transit Bus, Box Van | Traffic only | — | 60 | 2,000 | Traffic variety |
 
 **Damage.**
 - **Collisions.** Damage per collision = max(0, relative speed in studs/s − 25) × (other mass ÷ own mass, clamped 0.5–2) × 1.2.
@@ -447,7 +444,7 @@ Each system lists what it's for, its rules and starting numbers, and where its c
 | Throttle / brake & reverse | W / S | RT / LT | Right-side pedals |
 | Steer | A / D | Left stick | Left thumb slider (default), tilt or buttons in Settings |
 | Handbrake | Space | X / Square | Button above the pedals |
-| Enter / exit | F | Y / Triangle | Context button |
+| Enter / exit | E | Y / Triangle | Context button |
 | Look back | C | B / Circle | Button |
 | Horn (siren for police) | H | Left stick press | Button |
 | Camera | Mouse | Right stick | Drag on the right half |
@@ -569,12 +566,12 @@ Speed limits are 48 studs/s (≈30 mph) in town, 72 (≈45 mph) on arterial road
 
 ### 7.5 Player police, arrests and jail
 
-**Joining the police.** Walk into a police station or use the phone's Team app. You need rank ≥ 5 and no active cop ban. There's a team cap: police ≤ ceil(players × 0.35). Switching teams clears your Heat only if it's 0; you can't switch to escape a chase.
+**Joining the police.** Walk into a police station or use the phone's Team app. You need no active cop ban. There's a team cap: police ≤ ceil(players × 0.35). Switching teams clears your Heat only if it's 0; you can't switch to escape a chase.
 
 **Police kit:**
 - **Stun gun:** stuns for 3 s, 25-stud range, 6 s cooldown.
 - **P9 pistol.**
-- **R12 shotgun:** unlocks at rank 10, the same as in the gun shop.
+- **R12 shotgun.**
 - **Cuffs:** a 1 s hold on a stunned or downed suspect, or on a suspect in a stopped car.
 - **Spike strip:** one every 90 s.
 - **Siren and lights** on the Halden Sentinel.
@@ -603,13 +600,13 @@ Speed limits are 48 studs/s (≈30 mph) in town, 72 (≈45 mph) on arterial road
 
 **Weapons (starting values):**
 
-| Weapon | Damage | Fire mode / rate | Magazine | Range (studs) | Price | Rank |
-|---|---|---|---|---|---|---|
-| P9 Pistol | 18 | Semi, max 300 rpm | 12 | 250 | starter | 1 |
-| MX SMG | 12 | Auto, 750 rpm | 30 | 180 | $6,000 | 5 |
-| R12 Shotgun | 8 × 8 pellets | Pump, 70 rpm | 6 | 80 | $9,000 | 10 |
-| K7 Rifle | 22 | Auto, 600 rpm | 30 | 400 | $22,000 | 20 |
-| Stun gun (police) | stun 3 s | 1 shot per 6 s | 1 | 25 | police kit | 5 |
+| Weapon | Damage | Fire mode / rate | Magazine | Range (studs) | Price |
+|---|---|---|---|---|---|
+| P9 Pistol | 18 | Semi, max 300 rpm | 12 | 250 | starter |
+| MX SMG | 12 | Auto, 750 rpm | 30 | 180 | $11,000 |
+| R12 Shotgun | 8 × 8 pellets | Pump, 70 rpm | 6 | 80 | $31,500 |
+| K7 Rifle | 22 | Auto, 600 rpm | 30 | 400 | $89,500 |
+| Stun gun (police) | stun 3 s | 1 shot per 6 s | 1 | 25 | police kit |
 
 **Damage rules.**
 - **Health.** Players have 100 health, and headshots do 1.5×. Armor vests ($800 at the gun shop) absorb the first 50 damage.
@@ -669,7 +666,7 @@ Later robberies (section 10, Phase 7): the harbor container yard, a Hillcrest ma
   | Tier 3 | $20,000 | $75,000 |
 
   Payouts over the cap are lost, so "the bag is full" is a real moment.
-- **Banking.** Walk into any safehouse while at **Heat ≤ 1**. The cash moves to `cash`, and you get XP.
+- **Banking.** Walk into any safehouse while at **Heat ≤ 1**. The cash moves to `cash`.
 - **Losing it:**
   - **Busted:** the bag is confiscated (section 7.5).
   - **Downed by a non-cop:** the bag drops as a pickup for 60 s. Any criminal can grab it (up to their cap), and a cop who grabs it recovers it for a 25% bonus.
@@ -692,32 +689,9 @@ Later robberies (section 10, Phase 7): the harbor container yard, a Hillcrest ma
 
 **Starting state for a new player:** $2,500 banked, a Kaito Mino, a P9 pistol with 48 rounds, a Tier 1 bag.
 
-### 7.9 Progression, garages and customization
+### 7.9 Garages and customization
 
-- **Rank.** XP to reach the next rank = 250 + 50 × current rank, capped at rank 100 for launch. That fits the time targets in 7.8:
-
-  | Rank | Total XP | Play time | Unlocks |
-  |---|---|---|---|
-  | 5 | ≈1,500 | ≈1 hour | The police team |
-  | 10 | ≈4,500 | ≈2 hours | |
-  | 20 | ≈14,250 | ≈5 hours | |
-  | 25 | ≈21,000 | ≈7 hours | The Orsini Vespera |
-  | 100 | ≈270,000 | long tail | |
-
-  Those times assume about 1,500 XP an hour early on and about 3,500 an hour for a mid-game crew.
-- **XP sources:**
-
-  | Source | XP |
-  |---|---|
-  | Corner store | 100 |
-  | Jewelry store | 300 |
-  | Armored truck | 300 |
-  | Bank | 600 |
-  | Evading Heat | 50 × level |
-  | Arrest (cop) | 150 × Heat |
-  | Race win | 200 |
-
-  Rank gates cars, weapons and the police team (tables above).
+- **No ranks, levels or XP.** Never add them. Guns are gated by price only (`Config/Weapons`).
 - **Garages.** Each player starts with 4 slots. A Downtown apartment ($50,000) adds a spawn point and 6 slots.
 - **Customization (Phase 5).** At Prism Wraps (a paint and wheels shop) and the tuning garage:
   - **Looks:** paint (12 base colors free, metallic and pearl $500–$2,000), wheels (8 styles), window tint, underglow.
@@ -770,7 +744,6 @@ It has its own visual identity, not a copy of any game's phone.
   - Passive switches off automatically the moment you gain Heat or step into a robbery volume.
   - Cops can't use passive mode while on duty.
 - **Fights between criminals.** Allowed only when both are non-passive. Knocking down another criminal pays nothing, which removes the reason to grief. You can still grab their dropped bag.
-- **New-player protection.** Players under rank 3 start in passive mode by default.
 
 ### 7.13 Monetization (built in Phase 6)
 
@@ -799,8 +772,8 @@ A skippable guided first session. Each step is logged as an onboarding funnel st
 4. Rob the register.
 5. Heat 2: escape. Tutorial police are 20% slower and don't use PIT maneuvers.
 6. Evade the heat. The timer is explained on screen once.
-7. Drive to the Eastside safehouse and bank the bag: +$1,000 and 200 XP.
-8. The phone opens on its own: here's your free Kaito Mino in Garage, here's the Jobs app. "Banks and jewelry stores are better with a crew. Police unlock at rank 5."
+7. Drive to the Eastside safehouse and bank the bag: +$1,000.
+8. The phone opens on its own: here's your free Kaito Mino in Garage, here's the Jobs app. "Banks and jewelry stores are better with a crew."
 
 The goal is ≥ 70% of new players reaching step 7 (measured in the funnel).
 
@@ -949,7 +922,6 @@ Eight phases. Each one ends with something playable and a pass/fail acceptance l
 - `PoliceAIService` with the full response table in 7.4, including roadblocks, the helicopter and spike strips.
 - `WeaponService` and `WeaponController`: P9, MX, R12 and K7 (the stun gun can wait until Phase 4). Ragdoll downed state, hospital respawn.
 - `ArrestService` (AI busts) and a timer-only jail in the graybox Lockup.
-- `ProgressionService`: rank, XP and unlock checks. The gun shop's rank gates work from here on.
 - The Eastside corner stores (Sunny Mart and Bayline Gas), the bag, the Eastside safehouse, the gun shop.
 - The HUD: cash, bag, HEAT bar, minimap v1 with blips, notifications.
 - The Eastside graybox, the Route 9 stretch linking it to Downtown, and the Lockup graybox (section 8).
@@ -987,7 +959,6 @@ Eight phases. Each one ends with something playable and a pass/fail acceptance l
 ### Phase 5: Depth and the rest of the city
 
 **Deliverables:**
-- Rank and XP numbers re-tuned from the Phase 4 analytics. The rank system itself arrives in Phase 3.
 - The Downtown apartment and garages.
 - Prism Wraps and the tuning garage (paint, wheels, 4 upgrade categories).
 - The armored truck robbery.
@@ -1086,7 +1057,6 @@ export type VehicleSpec = {
 	displayName: string,
 	class: "Compact" | "Sedan" | "Pickup" | "Muscle" | "SUV" | "Sports" | "Super" | "Police" | "Traffic",
 	price: number,              -- 0 = not sold
-	rank: number,
 	mass: number,               -- Roblox mass units; chassis density is set to reach this
 	torqueCurve: { { rpm: number, torque: number } },
 	redline: number,
@@ -1133,7 +1103,7 @@ return {
 | `ExitVehicle` | client → server | — | |
 | `FireWeapon` | client → server | weaponId, origin: Vector3, direction: Vector3, hit: Instance?, hitPos: Vector3?, clientTime: number | Validated per 6.9 |
 | `Reload` | client → server | weaponId | |
-| `SetTeam` | client → server | team: "Criminal" \| "Police" | Checks cap, rank, Heat 0, cop ban |
+| `SetTeam` | client → server | team: "Criminal" \| "Police" | Checks cap, Heat 0, cop ban |
 | `SetPassive` | client → server | on: boolean | Checks Heat 0, cooldown |
 | `CrewInvite` / `CrewRespond` | client → server | player / accept: boolean | |
 | `ShopBuy` | client → server | itemId: string | Price from config, never from the client |

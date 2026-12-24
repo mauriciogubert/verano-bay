@@ -326,10 +326,7 @@ Phone.hustle = {
 	packagePerStud = 0.45,
 	packageSpeed = 38, -- studs a second they give you
 	packageSpare = 45,
-	carBase = 900,
-	carShare = 0.05,
-	carSeconds = 720,
-	most_worth = 90000,
+	carSeconds = 720, -- what a car pays: Config/Garages.job
 }
 
 return Phone

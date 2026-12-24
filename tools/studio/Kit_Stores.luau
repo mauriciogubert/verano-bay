@@ -42,7 +42,8 @@ local function wall(K, layer, col, x0, x1, z, thick, y0, y1, holes)
 end
 
 -- The empty shop: slab, four walls, roof, windows and an open double door.
--- o: w, d, h, out = outside colour, inside, floor, frame, base, holes = windows in the front, door = half width
+-- o: w, d, h, out = outside colour, inside, floor, frame, base, holes = windows in the front, door = half width,
+--    bare = openings with nothing in them (the safehouse: BuildSafeDoors hangs real doors and glass)
 local function shell(K, o)
 	local w, d, h = o.w, o.d, o.h
 	local F = T.FLOOR
@@ -71,14 +72,16 @@ local function shell(K, o)
 		paint(K, "trim", o.frame, cx, a[4] - 0.4, front + 0.2, ww, 0.4, 1.5, { bottom = true })
 		if not isDoor then
 			paint(K, "trim", o.frame, cx, a[3], front + 0.2, ww, 0.4, 1.7)
-			paint(K, "clear", "#bfe2f2", cx, a[3] + 0.4, front, ww - 0.8, hh - 0.8, 0.12)
+			if not o.bare then
+				paint(K, "clear", "#bfe2f2", cx, a[3] + 0.4, front, ww - 0.8, hh - 0.8, 0.12)
+			end
 			local n = math.max(1, math.floor(ww / 7 + 0.5))
 			for i = 1, n - 1 do
 				paint(K, "trim", o.frame, a[1] + ww * i / n, a[3] + 0.4, front, 0.3, hh - 0.8, 0.3)
 			end
 		else
 			-- leaves standing open against the inside
-			for _, s in { -1, 1 } do
+			for _, s in if o.bare then {} else { -1, 1 } do
 				K:at(CF(s * (o.door - 0.4), 0, front + 0.8) * ANG(0, rad(s * -78), 0), function()
 					local lw = o.door - 0.6
 					paint(K, "trim", o.frame, -s * lw / 2, F + 0.1, 0, lw, 0.9, 0.3)
@@ -685,7 +688,7 @@ function T.SV_Safehouse(MK)
 	local K = MK.new("SV_Safehouse")
 	local W, D, H, F = 50, 42, 15, T.FLOOR
 	K:size(56, 50, 26)
-	shell(K, { w = W, d = D, h = H, out = "#6c5a52", inside = "#b9b2a6", floor = "#7a5a3c", frame = "#2b2e35", base = "#7d818a", cap = "#3c3f47", ceiling = "#8f8a82", door = 4.2, holes = { { -21, -9, 5, 11 }, { 9, 21, 5, 11 } } })
+	shell(K, { w = W, d = D, h = H, out = "#6c5a52", inside = "#b9b2a6", floor = "#7a5a3c", frame = "#2b2e35", base = "#7d818a", cap = "#3c3f47", ceiling = "#8f8a82", door = 4.2, bare = true, holes = { { -21, -9, 3.8, 11 }, { 9, 21, 3.8, 11 } } })
 	-- brick courses, a steel canopy, vents; it does not want to be noticed
 	for r = 0, 10 do
 		for _, s in { -1, 1 } do
@@ -707,12 +710,7 @@ function T.SV_Safehouse(MK)
 	K:layer("neon"):color("#46e08a")
 	K:box(6.4, 6.5, -D / 2 - 0.46, 1.3, 0.9, 0.12, { bottom = true })
 	K:tri(V(7.4, 7.4, -D / 2 - 0.52), V(5.4, 7.4, -D / 2 - 0.52), V(6.4, 8.3, -D / 2 - 0.52))
-	-- window bars, bins, meters
-	for _, s in { -1, 1 } do
-		for i = 0, 6 do
-			paint(K, "trim", "#23262b", s * (9.9 + i * 1.7), 5.3, -D / 2 - 0.2, 0.14, 5.4, 0.14)
-		end
-	end
+	-- bins, meters (no bars on the windows: a broken one is a way in)
 	paint(K, "trim", "#3f6b45", -21, 0, -D / 2 - 2.4, 5, 3.8, 3, { taper = { 1, 0.9 } })
 	paint(K, "trim", "#2f5236", -21, 3.8, -D / 2 - 2.4, 5.2, 0.4, 3)
 	paint(K, "trim", "#8b8f98", 23, 3, -D / 2 - 0.5, 1.4, 2.2, 0.8)
@@ -750,9 +748,10 @@ function T.SV_Safehouse(MK)
 	for i = 0, 2 do
 		K:layer("trim"):color(if i == 1 then "#d63a34" else "#3f8fd2"):cyl(-12.4 + i * 0.5, F + 1.35, -7.6 + (i % 2) * 0.5, 0.16, 0.6, 8)
 	end
-	paint(K, "trim", "#33291f", -13.5, F, -D / 2 + 2.6, 9, 1.7, 1.8)
-	paint(K, "trim", "#15171a", -13.5, F + 1.7, -D / 2 + 2.6, 7.4, 4.2, 0.3)
-	paint(K, "neon", "#1f6f92", -13.5, F + 1.95, -D / 2 + 2.78, 6.9, 3.7, 0.05)
+	-- low enough to climb over from the window behind it
+	paint(K, "trim", "#33291f", -13.5, F, -D / 2 + 2.6, 9, 0.9, 1.8)
+	paint(K, "trim", "#15171a", -13.5, F + 0.9, -D / 2 + 2.6, 6, 2.9, 0.3)
+	paint(K, "neon", "#1f6f92", -13.5, F + 1.1, -D / 2 + 2.78, 5.6, 2.5, 0.05)
 	-- kitchen along the left wall, back
 	for i = 0, 3 do
 		local z = 4.4 + i * 3.4

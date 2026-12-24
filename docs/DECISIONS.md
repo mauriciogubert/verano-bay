@@ -81,7 +81,7 @@ The place isn't published yet and Studio API access is off, so ProfileStore fall
 Every AnalyticsService call goes through `src/server/Util/Analytics.luau`, which wraps each call in `pcall`:
 
 - economy events, from EconomyService only
-- the onboarding funnel: Joined, First robbery step, First deposit, Reached rank 2
+- the onboarding funnel: Joined, First robbery step, First deposit
 - a recurring Robbery funnel: Started, Alarm, Paid, Banked
 - custom counters, batched and flushed every 30 s and on leave: Arrest, JailEscape, PoliceJoin, CarBought, CrewJoined
 
@@ -100,3 +100,27 @@ The user's reference clips set the target feel for guns and movement (plan: `doc
 - **Moves:** sprint, slide, dive to prone, roll on landing, vault and mantle.
 - **Built on the classic Humanoid, not the Character Controller Library.** Roblox recommends CCL for new games, but it is a Studio beta the user must switch on, and cars (VehicleSeat), the downed ragdoll, pedestrians and police all rely on Humanoid. Revisit when CCL leaves beta.
 - Body tilt (slide, dive, prone) is physical (`AlignOrientation` on the root), so hitboxes match on every machine. Limb poses are procedural `Transform` offsets on each client, because there are no animation assets yet.
+
+## 2026-12-23 — No ranks, avatars, keys, police dogs and stolen guns
+
+The owner's decisions:
+
+- **Never add ranks, levels or XP.** The game has none and never will. Guns are gated by price only (the note and the prices are in `src/shared/Config/Weapons.luau`). The save schema v5 drops the old rank and XP fields. Police heat levels are not player levels and stay.
+- **Players are their own Roblox avatar.** There is no character maker.
+- **Keys.** F aims (as does right mouse), ` swaps the camera shoulder, and E is for prompts.
+- **Police dogs.** A dog that is shot runs away and despawns once nobody can see it.
+- **Stolen guns** are carried, not owned.
+
+## 2026-12-23 — Safehouses, garages, loot and the train
+
+The owner's decisions, and how they are built:
+
+- **Safehouses lock.** E opens and closes the door, K locks it. Police cannot use a locked door: they warn, shoot out a window and climb in. Panes break with one bullet and mend after two minutes. Built by `Tools.BuildSafeDoors` on all 14 safehouses.
+- **Two garages beside a safehouse.** The silver one parks. The gold one, with the dollar sign, sells any car you drive in; Rico sometimes asks for one model in one color and pays extra. Both open by themselves. Built by `Tools.BuildSafeGarages` at the 6 safehouses with room beside them: Eastside, Docks, South Coast, Eastvale, Sunfield and North Loop.
+- **Price tags.** A stolen car standing in a silver garage or a mod garage gets a price tag. Hold T to pay and keep it. Bikes, wrecks, law cars and story cars never get one.
+- **Mod garages** open their shutter first. The menu comes up once the car stands inside (`Tools.BuildGarages`, 36 sites).
+- **Standing still means horizontal speed** (`GarageCars.speed`). The suspension keeps a parked car bobbing at 2 to 9 studs/s, so the full speed never reads zero.
+- **Loot.** Hold E on a body. Civilians carry cash and food; police and soldiers carry their gun, rounds and gear. A looted gun is lost on death, in jail and on leaving, and cannot go into the stash.
+- **The wheel.** Press and hold an item to move it to another slot, or pull it out of the ring to drop it.
+- **The train** runs one closed loop around the island (`Config/Railway`, `Logic/TrackPath`, `Tools.BuildRailway`), 31,915 studs with ramps along all of it. What stood in the way is in `ServerStorage.SetAside`, with the old parent in the attribute `From`; nothing was deleted.
+- **Crowds** stay out of garages and driveways: `Tools.BuildCrowd` leaves those places free.

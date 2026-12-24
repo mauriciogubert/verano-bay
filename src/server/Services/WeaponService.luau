@@ -1,6 +1,7 @@
 --!strict
 -- WeaponService (GAME_PROMPT 7.6, 6.9): weapons as Tools, server-checked shots.
---   * Each owned weapon on the hotbar (Logic/Inventory) is a Tool in the Backpack; the others wait in the stash. Rounds live in the save
+--   * Each weapon on the hotbar (Logic/Inventory), owned or loose (carried only: looted, picked up), is a Tool in the
+--     Backpack; the other owned ones wait in the stash. Rounds live in the save
 --     (data.ammo[id], magazine included); the magazine count is session state.
 --   * FireWeapon(id, origin, direction): owned and equipped, not seated, downed or
 --     jailed; fire rate (interval x 0.8 for lag, plus a per-second bucket); origin within
@@ -95,6 +96,11 @@ end
 -- A police-kit weapon for this player right now (on duty).
 local function isKit(player: Player, id: string): boolean
 	return player:GetAttribute("Police") == true and table.find(Config.policeKit, id) ~= nil
+end
+
+-- May they use this gun of their own accord? They own it, or carry it loose (looted or picked up).
+local function mayUse(data: any, id: string): boolean
+	return data.ownedWeapons[id] == true or Inventory.isLoose(data.inventory, id)
 end
 
 local function totalOf(player: Player, id: string): number
@@ -302,12 +308,14 @@ local function giveTools(player: Player)
 			and (
 				if police
 					then isKit(player, id)
-					else data.ownedWeapons[id] == true and Inventory.carries(data.inventory, id)
+					else mayUse(data, id) and Inventory.carries(data.inventory, id)
 			)
 		local tool = findTool(player, id)
-		if wanted and tool == nil then
+		if wanted and (tool == nil or s.mags[id] == nil) then -- a new life forgets the magazines, not every Tool
 			s.mags[id] = if police then def.mag else math.min(def.mag, data.ammo[id] or 0)
-			buildTool(def).Parent = backpack
+			if tool == nil then
+				buildTool(def).Parent = backpack
+			end
 			publishTool(player, id)
 		elseif not wanted and tool ~= nil then
 			tool:Destroy()
@@ -712,7 +720,7 @@ local function onFire(player: Player, id: string, origin: Vector3, direction: Ve
 		return
 	end
 	local kit = isKit(player, id)
-	if not kit and (not data.ownedWeapons[id] or def.policeOnly or player:GetAttribute("Police") == true) then
+	if not kit and (not mayUse(data, id) or def.policeOnly or player:GetAttribute("Police") == true) then
 		return
 	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -945,7 +953,7 @@ local function onThrow(player: Player, origin: Vector3, velocity: Vector3)
 	end
 	local id = def.id
 	local kit = isKit(player, id)
-	if not kit and (not data.ownedWeapons[id] or def.policeOnly or player:GetAttribute("Police") == true) then
+	if not kit and (not mayUse(data, id) or def.policeOnly or player:GetAttribute("Police") == true) then
 		return
 	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -1013,7 +1021,7 @@ local function onReload(player: Player, id: string)
 	local def = Config.list[id]
 	local data = DataService:GetData(player)
 	local kit = isKit(player, id)
-	if def == nil or data == nil or not (kit or data.ownedWeapons[id]) or isStunned(player) then
+	if def == nil or data == nil or not (kit or mayUse(data, id)) or isStunned(player) then
 		return
 	end
 	if def.class == "grenade" then

@@ -123,6 +123,7 @@ Art.blips = sheet(
 )
 Art.blips.army = Art.blips.police
 Art.blips.mods = Art.blips.garage
+Art.blips.buyer = Art.blips.garage
 -- Phone apps and contacts.
 Art.apps = sheet(
 	"rbxassetid://101689722867858",

@@ -81,6 +81,12 @@ return function(): string
 	fire("DebugAddCash") -- has a handler only in Studio: this one may add $100
 	fire("ExitVehicle")
 	fire("Horn", true)
+	for _, address in { "s:P9", "back", "chest", "w9", "", "q" } do
+		fire("InvDrop", address) -- not a hotbar slot
+	end
+	for _ = 1, 20 do
+		fire("CitizenBody", head.Position) -- nobody died: no marker to search
+	end
 	-- Phase 4 remotes.
 	fire("BuyCar", "BrandtKestrel") -- not at the dealer
 	fire("BuyCar", "HaldenSentinel") -- not for sale
@@ -118,5 +124,16 @@ return function(): string
 	check("bagCap")
 	check("bag")
 	check("crew")
+	local markers = 0
+	for _, name in { "CitizenBodies", "Pickups" } do
+		local folder = workspace:FindFirstChild(name)
+		for _, part in if folder then folder:GetChildren() else {} do
+			local prompt = part:FindFirstChildOfClass("ProximityPrompt")
+			if prompt and prompt:GetAttribute("OnlyFor") == player.UserId then
+				markers += 1
+			end
+		end
+	end
+	table.insert(lines, `{if markers == 0 then "PASS" else "FAIL"} loot made up: {markers}`)
 	return table.concat(lines, "\n")
 end

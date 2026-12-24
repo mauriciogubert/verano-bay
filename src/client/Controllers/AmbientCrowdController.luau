@@ -42,7 +42,8 @@ local CAR_AHEAD = 13 -- a moving car this close in front makes them wait
 local TELL_EVERY, TELL_REACH, TELL_MOST = 0.25, 200, 26
 local PANIC_RADIUS = 90
 local CAR_SPEED, CAR_RADIUS = 28, 16
-local BODY_SECONDS = 16
+local BODY_SECONDS = 45 -- time to search it (LootService)
+local REST_SECONDS = 1.6 -- a flung body has come to rest: the server is told where, so that it can be searched
 local MAX_BODIES = 14
 local DAY_ONLY: { [string]: boolean } = { worker = true, farmer = true, beach = true }
 
@@ -632,6 +633,13 @@ local function kill(p: Person, velocity: Vector3, spin: number, how: string)
 	end
 	p.until_ = os.clock() + BODY_SECONDS
 	blame("CitizenHurt", how, p.root.Position)
+	if not blameless then
+		task.delay(REST_SECONDS, function()
+			if p.rig.Parent ~= nil then
+				Net.fireServer("CitizenBody", p.root.Position)
+			end
+		end)
+	end
 end
 
 local function wound(

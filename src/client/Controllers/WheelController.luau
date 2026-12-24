@@ -3,6 +3,8 @@
 -- weapon goes into the hands (a quick tap puts the weapon away, or takes the last one out again). Details: the
 -- weapon goes into the hands, a consumable is used once, an empty segment means bare hands. The mouse wheel and 1 to 8
 -- pick as well; 1 to 8 also work with the wheel shut (the weapon already in the hands is put away).
+--   Press and hold a filled segment (left mouse button or a finger) to pick its item up: let go over another segment to
+-- move or swap it, outside the ring to drop it, anywhere else to put it back. Police kit guns stay where they are.
 --   The wheel is a SurfaceGui on an invisible client-only part held in front of the camera, so leaning the part toward
 --   the pointer gives true perspective. Shapes and angles come from Logic/PanelMath, contents from InventoryStore.
 -- Roblox's own backpack bar and player list are switched off here: this replaces the one and shares Tab with the other.
@@ -43,6 +45,13 @@ local BLUR = 14
 local MOUSE_WAKE = 5 -- pixels the mouse must move to take over from the number keys
 local STICK_DEAD = 0.45
 local HOLD_SECONDS = 0.17 -- the key held this long is a hold, let go before is a tap
+local INNER = RING * 0.25 -- the ring's edges, for picking up and letting go (the outer one with some room to spare)
+local OUTER = RING / 2 * 1.08
+local DRAG_SECONDS = 0.15 -- a press this long picks the item up...
+local DRAG_SECONDS_TOUCH = 0.25 -- ...a finger's a little longer, or slow taps would count
+local DRAG_PIXELS = 8 -- ...and so does moving this far
+local BASE_CLEAR = 0.42 -- transparency of a segment, and of one whose item is being dragged
+local DIM_CLEAR = 0.72
 local PANEL_GUIS = { "Dealer" } -- the phone tells Modal
 
 local GREY = Color3.fromRGB(96, 102, 114)
@@ -66,6 +75,20 @@ type Segment = {
 	body: { ImageLabel },
 }
 
+-- The mouse button or a finger held down on a filled segment.
+type Press = {
+	i: number, -- the segment, and what lies in it
+	id: string,
+	slot: string,
+	from: Vector2, -- viewport pixels: where it began and where it is now
+	to: Vector2,
+	since: number,
+	finger: InputObject?, -- nil = the mouse
+	dragging: boolean,
+	target: number?, -- the segment it would go to
+	outside: boolean,
+}
+
 local WheelController = {}
 
 -- The screen as this controller sees it. Tests set Screen where no window is drawn (its real size is then 1 x 1).
@@ -85,6 +108,7 @@ local pointer: Vector2? = nil -- viewport pixels, nil = resting in the middle
 local pitch, pitchVel, yaw, yawVel = 0, 0, 0, 0
 local scale = 1
 local view: { [number]: Inventory.WheelEntry } = {}
+local press: Press? = nil
 
 local part: Part
 local gui: SurfaceGui
@@ -97,9 +121,12 @@ local armorLabel: TextLabel
 local badge: Frame
 local blur: BlurEffect
 local openContext: InputContext
+local grabContext: InputContext
 local stick: InputAction
 local touchGui: ScreenGui
 local catcher: TextButton
+local ghost: ImageLabel -- the dragged item's picture, at the pointer
+local dropLabel: TextLabel
 
 local function image(parent: Instance, id: string, color: Color3, transparency: number, rotation: number): ImageLabel
 	local label = Instance.new("ImageLabel")
@@ -146,7 +173,7 @@ local function buildSegment(parent: Instance, i: number): Segment
 	local grow = Instance.new("UIScale")
 	grow.Parent = root
 
-	local base = image(root, Art.wheel.fill, GREY, 0.42, rotation)
+	local base = image(root, Art.wheel.fill, GREY, BASE_CLEAR, rotation)
 	base.Name = "Base"
 	local fill = image(root, Art.wheel.fill, HOVER, 0.12, rotation)
 	fill.Name = "Fill"
@@ -288,9 +315,42 @@ local function refreshCentre()
 	countLabel.Text = `<font color="#429cff">&lt;</font>  {hovered} / {SEGMENTS}  <font color="#429cff">&gt;</font>`
 end
 
+local function dim(segment: Segment, faded: boolean)
+	local clear = if faded then DIM_CLEAR else 0
+	segment.base.ImageTransparency = if faded then DIM_CLEAR else BASE_CLEAR
+	segment.icon.ImageTransparency = clear
+	local picture = segment.icon:FindFirstChildOfClass("ViewportFrame")
+	if picture then
+		picture.ImageTransparency = clear
+	end
+	segment.ammo.TextTransparency = clear
+	local stroke = segment.ammo:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Transparency = clear
+	end
+end
+
+-- Forgets the press; a dragged item is back in its segment.
+local function stopPress()
+	local p = press
+	press = nil
+	if p ~= nil and p.dragging then
+		ghost.Visible = false
+		dim(segments[p.i], false)
+	end
+end
+
 -- Icons, counts and the arc of the segment in use.
 local function refresh()
 	view = InventoryStore.view()
+	local pressed = press
+	if pressed ~= nil then
+		local entry = view[pressed.i]
+		if entry == nil or entry.id ~= pressed.id or entry.at ~= pressed.slot then
+			stopPress() -- the server took it from under the pointer
+			pressed = nil
+		end
+	end
 	local current = currentSegment()
 	local fist = Inventory.fistSlot(view)
 	for i, segment in segments do
@@ -316,6 +376,9 @@ local function refresh()
 			segment.ammo.Text = ""
 		end
 		segment.arc.Visible = i == current
+	end
+	if pressed ~= nil and pressed.dragging then
+		dim(segments[pressed.i], true)
 	end
 	armorLabel.Text = tostring(math.ceil(Armor.total(player)))
 	refreshCentre()
@@ -388,6 +451,54 @@ local function layout(viewport: Vector2)
 	for _, segment in segments do
 		segment.ammo.TextSize = PanelMath.text(20, scale)
 	end
+	-- These two are drawn on the screen itself, in pixels.
+	ghost.Size = UDim2.fromOffset(ICON * scale, ICON * scale)
+	dropLabel.TextSize = PanelMath.text(24, scale) * scale
+end
+
+-- A viewport position on the leaning wheel, measured from its centre in design units.
+local function fromCentre(at: Vector2): Vector2?
+	local camera = Workspace.CurrentCamera
+	local direction = PanelMath.viewRay(camera.CFrame, camera.FieldOfView, viewportOf(camera), at)
+	local hit =
+		PanelMath.toCanvas(part.CFrame, part.Size, Vector2.new(CANVAS, CANVAS), camera.CFrame.Position, direction)
+	return if hit ~= nil then hit - Vector2.new(CENTRE, CENTRE) else nil
+end
+
+-- The slot behind a segment. On duty only the player's own supplies have one: the kit does not move, and an empty
+-- segment may hide a gun that was put aside.
+local function slotOf(i: number): string?
+	local entry = view[i]
+	if entry ~= nil then
+		return entry.at
+	end
+	return if player:GetAttribute("Police") == true then nil else `w{i}`
+end
+
+-- Picks the item up once the press is long or far enough, then keeps its picture at the pointer.
+local function carry(p: Press)
+	if not p.dragging then
+		local wait = if p.finger ~= nil then DRAG_SECONDS_TOUCH else DRAG_SECONDS
+		if os.clock() - p.since < wait and (p.to - p.from).Magnitude < DRAG_PIXELS then
+			return
+		end
+		p.dragging = true
+		manual = nil
+		hover(p.i)
+		dim(segments[p.i], true)
+		ItemPicture.set(ghost, p.id)
+		ghost.Visible = true
+	end
+	local at = fromCentre(p.to)
+	local reach = if at ~= nil then at.Magnitude else 0
+	p.outside = reach > OUTER
+	p.target = nil
+	if at ~= nil and not p.outside then
+		local i = PanelMath.segment(at.X, at.Y, INNER)
+		p.target = if i ~= nil and slotOf(i) ~= nil then i else nil
+	end
+	ghost.Position = UDim2.fromOffset(p.to.X, p.to.Y)
+	dropLabel.Visible = p.outside
 end
 
 -- One frame of the wheel. Also called by tests, where no frames are drawn.
@@ -434,8 +545,16 @@ function WheelController:Step(dt: number)
 	part.Size = Vector3.new(studs, studs, 0.05)
 	part.CFrame = camera.CFrame * CFrame.new(0, 0, -DISTANCE) * CFrame.Angles(pitch, yaw, 0)
 
-	-- What is pointed at. A number key holds until the mouse moves.
-	if state == "open" then
+	-- What is pointed at. A number key holds until the mouse moves. While an item is dragged the middle keeps its name.
+	local pressed = press
+	if pressed ~= nil then
+		if pressed.finger == nil and pointer ~= nil then
+			pressed.to = pointer
+		end
+		carry(pressed)
+	end
+	local dragged = if pressed ~= nil and pressed.dragging then pressed else nil
+	if state == "open" and dragged == nil then
 		if stickOn then
 			hover(PanelMath.segment((push :: Vector2).X, -(push :: Vector2).Y, 0) or hovered)
 		elseif pointer ~= nil then
@@ -450,7 +569,8 @@ function WheelController:Step(dt: number)
 	end
 
 	for i, segment in segments do
-		local on = state == "open" and i == hovered
+		local lit = if dragged ~= nil then dragged.target else hovered
+		local on = state == "open" and i == lit
 		segment.hover = CameraFeel.damp(segment.hover, if on then 1 else 0, dt, HOVER_TAU)
 		local h = segment.hover
 		local pop = if state == "open" then PanelMath.popIn(i, t) else PanelMath.popOut(i, t)
@@ -482,11 +602,60 @@ end
 
 -- The segment under a viewport position on the leaning wheel; nil in the middle.
 function WheelController:SegmentAt(at: Vector2): number?
-	local camera = Workspace.CurrentCamera
-	local direction = PanelMath.viewRay(camera.CFrame, camera.FieldOfView, viewportOf(camera), at)
-	local hit =
-		PanelMath.toCanvas(part.CFrame, part.Size, Vector2.new(CANVAS, CANVAS), camera.CFrame.Position, direction)
-	return if hit ~= nil then PanelMath.segment(hit.X - CENTRE, hit.Y - CENTRE, DEAD) else nil
+	local from = fromCentre(at)
+	return if from ~= nil then PanelMath.segment(from.X, from.Y, DEAD) else nil
+end
+
+-- The mouse button or a finger goes down on the open wheel. Only something of the player's own can be picked up.
+function WheelController:Press(at: Vector2, finger: InputObject?)
+	if state ~= "open" or (finger ~= nil and press ~= nil) then
+		return -- a second finger changes nothing
+	end
+	stopPress()
+	local from = fromCentre(at)
+	if from == nil or from.Magnitude > OUTER then
+		return
+	end
+	local i = PanelMath.segment(from.X, from.Y, INNER)
+	local entry = if i ~= nil then view[i] else nil
+	if i == nil or entry == nil or entry.at == nil then
+		return
+	end
+	press = {
+		i = i,
+		id = entry.id,
+		slot = entry.at,
+		from = at,
+		to = at,
+		since = os.clock(),
+		finger = finger,
+		dragging = false,
+		target = nil,
+		outside = false,
+	}
+end
+
+-- It comes up again: a dragged item moves, drops or goes back.
+function WheelController:Release(at: Vector2)
+	local p = press
+	if p == nil then
+		return
+	end
+	p.to = at
+	carry(p)
+	stopPress()
+	if not p.dragging then
+		return
+	end
+	if p.outside then
+		InventoryStore.drop(p.slot)
+	elseif p.target ~= nil and p.target ~= p.i then
+		local to = slotOf(p.target)
+		if to ~= nil then
+			hover(p.target)
+			InventoryStore.move(p.slot, to, 0)
+		end
+	end
 end
 
 function WheelController:IsOpen(): boolean
@@ -514,23 +683,27 @@ function WheelController:Open(byTouch: boolean?): boolean
 	gui.Enabled = true
 	blur.Enabled = true
 	openContext.Enabled = true
+	grabContext.Enabled = not touchMode
 	catcher.Visible = touchMode
 	Modal.set("Wheel", true, true)
 	WheelController:Step(0)
 	return true
 end
 
--- Shuts the wheel; pick: put the hovered segment to use.
+-- Shuts the wheel; pick: put the hovered segment to use. An item still being dragged only goes back.
 function WheelController:Close(pick: boolean)
 	if state ~= "open" then
 		return
 	end
+	local dragging = press ~= nil and press.dragging
+	stopPress()
 	state = "closing"
 	since = os.clock()
 	openContext.Enabled = false
+	grabContext.Enabled = false
 	catcher.Visible = false
 	Modal.set("Wheel", false)
-	if pick then
+	if pick and not dragging then
 		choose(hovered)
 	end
 end
@@ -538,8 +711,10 @@ end
 -- A number key: on the open wheel it moves the hover, otherwise it acts at once.
 function WheelController:Pick(i: number)
 	if state == "open" then
-		manual = UserInputService:GetMouseLocation()
-		hover(i)
+		if press == nil then
+			manual = UserInputService:GetMouseLocation()
+			hover(i)
+		end
 		return
 	end
 	if not allowed() then
@@ -657,10 +832,24 @@ local function buildInput()
 	openContext = newContext("ItemWheelOpen", 2000, true, false)
 	stick = newAction(openContext, "Point", Enum.InputActionType.Direction2D, { Enum.KeyCode.Thumbstick2 })
 	UserInputService.InputChanged:Connect(function(input: InputObject)
-		if state == "open" and input.UserInputType == Enum.UserInputType.MouseWheel and input.Position.Z ~= 0 then
+		if state ~= "open" or press ~= nil then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseWheel and input.Position.Z ~= 0 then
 			manual = UserInputService:GetMouseLocation()
 			hover((hovered - 1 + (if input.Position.Z > 0 then -1 else 1)) % SEGMENTS + 1)
 		end
+	end)
+
+	-- The left button drags. Goes ahead of a grenade in the hand, which sinks the click, but does not sink it itself:
+	-- whoever saw the button go down must see it come up.
+	grabContext = newContext("ItemWheelGrab", 2000, false, false)
+	local grab = newAction(grabContext, "Grab", Enum.InputActionType.Bool, { Enum.KeyCode.MouseLeftButton })
+	grab.Pressed:Connect(function()
+		WheelController:Press(UserInputService:GetMouseLocation())
+	end)
+	grab.Released:Connect(function()
+		WheelController:Release(UserInputService:GetMouseLocation())
 	end)
 end
 
@@ -699,10 +888,53 @@ local function buildTouch()
 	catcher.Visible = false
 	catcher.Selectable = false
 	catcher.Parent = cover
+	ghost = image(cover, "", Color3.new(1, 1, 1), 0, 0)
+	ghost.Name = "Dragged"
+	ghost.ResampleMode = Enum.ResamplerMode.Pixelated
+	ghost.ZIndex = 2
+	ghost.Visible = false
+	dropLabel = words(ghost, "Drop", 0, 0, 120, 30)
+	dropLabel.Position = UDim2.new(0.5, 0, 1, 8)
+	dropLabel.Text = "Drop"
+
+	local function at(input: InputObject): Vector2
+		return Vector2.new(input.Position.X, input.Position.Y) - catcher.AbsolutePosition
+	end
+	-- Hold a segment to drag it. The end of a drag is no tap, whichever of the two events comes first.
+	local dragged = false
+	catcher.InputBegan:Connect(function(input: InputObject)
+		local touch = input.UserInputType == Enum.UserInputType.Touch
+		if press == nil and (touch or input.UserInputType == Enum.UserInputType.MouseButton1) then
+			dragged = false
+		end
+		if touch then
+			WheelController:Press(at(input), input)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input: InputObject)
+		local p = press
+		if p ~= nil and p.finger == input then
+			p.to = at(input)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input: InputObject)
+		local p = press
+		if p == nil or p.finger ~= input then
+			return
+		end
+		if input.UserInputState == Enum.UserInputState.Cancel then
+			stopPress()
+		else
+			WheelController:Release(at(input))
+		end
+		dragged = p.dragging
+	end)
 	-- Tap a segment to take it, anywhere else to leave.
 	catcher.Activated:Connect(function(input: InputObject)
-		local at = Vector2.new(input.Position.X, input.Position.Y) - catcher.AbsolutePosition
-		local picked = WheelController:SegmentAt(at)
+		if dragged or (press ~= nil and press.dragging) then
+			return
+		end
+		local picked = WheelController:SegmentAt(at(input))
 		if picked ~= nil then
 			hover(picked)
 		end

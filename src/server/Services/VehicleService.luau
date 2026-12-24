@@ -86,6 +86,10 @@ type CarRecord = {
 	riders: boolean,
 }
 
+-- Places on the lot whose car somebody made their own or sold: a new one comes once nobody is near.
+local vacant: { { id: string, pad: CFrame } } = {}
+local VACANT_FAR = 150
+
 local ZERO_INPUT: Chassis.Input = { throttle = 0, steer = 0, handbrake = false }
 
 local VehicleService = {}
@@ -682,11 +686,15 @@ function VehicleService:Hold(model: Model, at: CFrame?)
 	setOwner(record, driverOf(record))
 end
 
--- It belongs to somebody now: no longer cleared away when it is left alone.
+-- It belongs to somebody now: no longer cleared away when it is left alone, nor taken back to the lot it came from.
 function VehicleService:MarkOwned(model: Model)
 	local record = cars[model]
 	if record then
 		record.stolen = false
+		if record.lotPad then
+			table.insert(vacant, { id = record.spec.id, pad = record.lotPad })
+			record.lotPad = nil
+		end
 	end
 end
 
@@ -1069,6 +1077,13 @@ local function checkLot(now: number)
 			VehicleService:Despawn(model)
 			spawnLotCar(id, pad)
 			print(`[Vehicle] returned {id} to the lot`)
+		end
+	end
+	for i = #vacant, 1, -1 do
+		local place = vacant[i]
+		if PlayerPositions.nearestDistance(place.pad.Position, viewers) > VACANT_FAR then
+			table.remove(vacant, i)
+			spawnLotCar(place.id, place.pad)
 		end
 	end
 end

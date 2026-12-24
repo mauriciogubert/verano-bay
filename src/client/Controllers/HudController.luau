@@ -59,6 +59,7 @@ local BLIP: { [string]: Color3 } = {
 	hospital = WHITE,
 	garage = Color3.fromRGB(196, 160, 255),
 	mods = Color3.fromRGB(255, 176, 64),
+	buyer = Color3.fromRGB(255, 214, 92),
 	bike = Color3.fromRGB(150, 235, 200),
 	dealer = Color3.fromRGB(150, 215, 255),
 	police = BLUE,

@@ -15,6 +15,7 @@
 local SPECS = {
 	"Items",
 	"Inventory",
+	"Loot",
 	"PanelMath",
 	"Schema",
 	"RateLimiter",
@@ -52,6 +53,9 @@ local SPECS = {
 	"Look",
 	"Prison",
 	"Phone",
+	"Garage",
+	"Safehouse",
+	"TrackPath",
 }
 
 return function(Shared: Instance): { passed: number, failed: number, lines: { string } }

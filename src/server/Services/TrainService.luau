@@ -1,25 +1,32 @@
 --!strict
 -- The South Shore freight job (Config/Robberies Train): the moving train, the ramp motorcycles and the helicopter
 -- extraction.
---   Train: the model tagged HeistTrain is one welded, unanchored, server-owned assembly driven by a LinearVelocity
---     back and forth along X between the attributes RunFrom and RunTo, so riders and vehicles are carried by physics.
+--   Train: the model tagged HeistTrain runs round the island for ever, stopping at the stations of Config/Railway.
+--     Each of its five cars is one welded, unanchored, server-owned body with a velocity drive that follows the
+--     curve (Logic/TrackPath), so riders and vehicles are carried by physics and can walk from car to car.
 --   Bikes: every BikePad keeps one Kaito Rush ready; a replacement comes once the last one has been ridden off.
 --   Extraction: the "flare" step calls a helicopter. It holds station over the train with a ladder down. Robbers grab
 --     the ladder; soon after the first one it leaves for the ExtractionPad, sets them down, and their Heat drops to 1.
 
 local CollectionService = game:GetService("CollectionService")
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+
+local Railway = require(ReplicatedStorage.Shared.Config.Railway)
+local TrackPath = require(ReplicatedStorage.Shared.Logic.TrackPath)
 
 local HeatService = require(script.Parent.HeatService)
 local RobberyService = require(script.Parent.RobberyService)
 local VehicleService = require(script.Parent.VehicleService)
 local Notify = require(script.Parent.Parent.Util.Notify)
 
-local TRAIN_SPEED = 55
-local TRAIN_ACCEL = 9
-local YARD_STOP = 14
+local GROUP = "Train"
+local LOOK = 1 / 30 -- seconds ahead the drive looks for its heading
+local PULL = 4 -- how fast (per second) a car is drawn back to its place
+local LOST, LOST_TURN = 14, 0.6 -- studs and radians: a car this far out is put straight back
 
 local HELI_SPEED = 135
 local HOVER = 30 -- studs from the deck up to the skids
@@ -33,9 +40,70 @@ local TrainService = {}
 
 -- Train ------------------------------------------------------------------------------------------
 
+type Car = {
+	root: BasePart,
+	at: number, -- studs along the track from the middle of the train
+	seat: CFrame, -- the root in the car's own frame
+	push: LinearVelocity,
+	turn: AngularVelocity,
+}
+
 local train: Model? = nil
-local trainRoot: BasePart? = nil
-local trainX, trainV = 0, 0
+local cars: { Car } = {}
+local trainS, trainV = 0, 0
+
+-- The car's own frame has the front along +X; the track looks along -Z.
+local FRONT = CFrame.Angles(0, math.pi / 2, 0)
+
+local function placeOf(path: TrackPath.TrackPath, car: Car, s: number): CFrame
+	return path:at(s + car.at) * FRONT * car.seat
+end
+
+-- The turn that takes one rotation to another, as an axis times an angle in radians.
+local function turnBetween(from: CFrame, to: CFrame): Vector3
+	local axis, angle = (to.Rotation * from.Rotation:Inverse()):ToAxisAngle()
+	return axis * angle
+end
+
+local function driveOf(root: BasePart): (LinearVelocity, AngularVelocity)
+	local at = Instance.new("Attachment")
+	at.Name = "Drive"
+	at.Parent = root
+	-- Driven by velocity, not by position: tires and riders react to the deck's velocity, so it has to be the true one.
+	local push = Instance.new("LinearVelocity")
+	push.Attachment0 = at
+	push.RelativeTo = Enum.ActuatorRelativeTo.World
+	push.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+	push.ForceLimitsEnabled = false
+	push.VectorVelocity = Vector3.zero
+	push.Parent = root
+	local turn = Instance.new("AngularVelocity")
+	turn.Attachment0 = at
+	turn.RelativeTo = Enum.ActuatorRelativeTo.World
+	turn.MaxTorque = math.huge
+	turn.AngularVelocity = Vector3.zero
+	turn.Parent = root
+	return push, turn
+end
+
+-- One step of the whole train: every car gets the speed and turn that bring it to its place on the track.
+local function moveCars(path: TrackPath.TrackPath, dt: number)
+	for _, car in cars do
+		local root = car.root
+		local here, ahead = placeOf(path, car, trainS), placeOf(path, car, trainS + trainV * LOOK)
+		local off = here.Position - root.Position
+		local tilt = turnBetween(root.CFrame, here)
+		if not (off.Magnitude < LOST and tilt.Magnitude < LOST_TURN) then -- also true when a number is not one
+			root.CFrame = here
+			root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+			off, tilt = Vector3.zero, Vector3.zero
+		end
+		-- The travel itself plus a gentle pull back on to the track, so error never builds up.
+		local pull = math.min(PULL, 0.5 / dt)
+		car.push.VectorVelocity = (ahead.Position - here.Position) / LOOK + off * pull
+		car.turn.AngularVelocity = turnBetween(here, ahead) / LOOK + tilt * pull
+	end
+end
 
 local function startTrain()
 	local model = CollectionService:GetTagged("HeistTrain")[1] :: Model?
@@ -43,57 +111,59 @@ local function startTrain()
 		warn("[Train] no HeistTrain in the map")
 		return
 	end
-	local root = model:FindFirstChild("TrainRoot", true) :: BasePart
-	local from, to = model:GetAttribute("RunFrom") :: number, model:GetAttribute("RunTo") :: number
-	train, trainRoot = model, root
-	local home = root.CFrame
-	local at = Instance.new("Attachment")
-	at.Name = "Drive"
-	at.Parent = root
-	-- Driven by velocity, not by position: tires and riders react to the deck's velocity, so it has to be the true one.
-	local drive = Instance.new("LinearVelocity")
-	drive.Attachment0 = at
-	drive.RelativeTo = Enum.ActuatorRelativeTo.World
-	drive.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
-	drive.ForceLimitsEnabled = false
-	drive.VectorVelocity = Vector3.zero
-	drive.Parent = root
-	local facing = Instance.new("AlignOrientation")
-	facing.Mode = Enum.OrientationAlignmentMode.OneAttachment
-	facing.Attachment0 = at
-	facing.RigidityEnabled = true
-	facing.CFrame = home.Rotation
-	facing.Parent = root
+	local path = TrackPath.main()
+	-- Neighbouring cars overlap at the couplings; they must not push each other about.
+	PhysicsService:RegisterCollisionGroup(GROUP)
+	PhysicsService:CollisionGroupSetCollidable(GROUP, GROUP, false)
+	for _, def in Railway.CARS do
+		local root = model:FindFirstChild("Root" .. def.name, true) :: BasePart?
+		if root == nil then
+			warn(`[Train] {def.name} has no root: run tools/studio/BuildRailway`)
+			cars = {}
+			return
+		end
+		local push, turn = driveOf(root)
+		local seat = root:GetAttribute("Seat") :: CFrame
+		table.insert(cars, { root = root, at = def.at, seat = seat, push = push, turn = turn })
+	end
+	train = model
+
+	local stations: { number } = {}
+	for _, at in Railway.STATIONS do
+		table.insert(stations, (path:nearest(Vector3.new(at[1], 0, at[2]))))
+	end
+	trainS = stations[1] -- the builder leaves it standing there
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") then
+			d.CollisionGroup = GROUP
 			d.Anchored = false
 		end
 	end
-	root:SetNetworkOwner(nil)
+	for _, car in cars do
+		car.root:SetNetworkOwner(nil)
+	end
 
-	trainX = home.Position.X
-	local heading = 1
+	local stop = if #stations > 1 then 2 else 1 -- the next station
 	local waitUntil = os.clock() + 4
 	RunService.PreSimulation:Connect(function(dt: number)
-		dt = math.min(dt, 0.05)
-		local goal = if heading > 0 then to else from
-		local left = math.abs(goal - trainX)
+		dt = math.clamp(dt, 1 / 240, 0.05)
+		local left = (stations[stop] - trainS) % path.length
+		local travel = 0
 		if os.clock() < waitUntil then
 			trainV = 0
 		elseif left < 0.5 then
-			trainX = goal
+			trainS = stations[stop]
 			trainV = 0
-			heading = -heading
-			waitUntil = os.clock() + YARD_STOP
+			stop = stop % #stations + 1
+			waitUntil = os.clock() + Railway.STOP_SECONDS
 		else
-			-- Accelerate away, and brake so that it stops at the buffers.
-			local limit = math.min(TRAIN_SPEED, math.sqrt(2 * TRAIN_ACCEL * left) + 0.6)
-			trainV = math.min(limit, trainV + TRAIN_ACCEL * dt)
-			trainX += heading * math.min(left, trainV * dt)
+			-- Accelerate away, and brake so that it stops right at the station.
+			local limit = math.min(Railway.SPEED, math.sqrt(2 * Railway.ACCEL * left) + 0.6)
+			trainV = math.min(limit, trainV + Railway.ACCEL * dt)
+			travel = math.min(left, trainV * dt)
 		end
-		-- Travel speed plus a gentle pull back onto the line, so error never builds up.
-		local off = Vector3.new(trainX, home.Position.Y, home.Position.Z) - root.Position
-		drive.VectorVelocity = Vector3.new(heading * trainV, 0, 0) + off * 4
+		moveCars(path, dt)
+		trainS = (trainS + travel) % path.length
 	end)
 end
 
@@ -248,10 +318,10 @@ local function board(l: Lift, player: Player)
 end
 
 local function callHelicopter()
-	if lift or trainRoot == nil then
+	if lift or train == nil then
 		return
 	end
-	local start = trainRoot.Position + Vector3.new(-120, 150, 520)
+	local start = train:GetPivot().Position + Vector3.new(-120, 150, 520)
 	local model, body, rung = buildHelicopter(start)
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
@@ -315,12 +385,13 @@ local function stepHelicopter(dt: number)
 		-- The ladder hangs on the helicopter's right, so it flies to the left of the deck.
 		local goal = deck.Position + Vector3.new(0, HOVER + 6, 0)
 		if l.phase == "inbound" then
-			if moveTowards(l, goal, HELI_SPEED + TRAIN_SPEED, dt) < 2 then
+			if moveTowards(l, goal, HELI_SPEED + Railway.SPEED, dt) < 2 then
 				setPhase(l, "hold")
 			end
 		else
 			l.pos = goal
-			l.look = l.look:Lerp(Vector3.new(1, 0, 0), math.min(1, dt * 1.5))
+			local way = deck.CFrame.RightVector * Vector3.new(1, 0, 1) -- the car's front, on a bend as well
+			l.look = l.look:Lerp(way.Unit, math.min(1, dt * 1.5))
 			local full = l.boardedAt ~= nil and now - l.boardedAt > BOARD_SECONDS
 			if full or now - l.since > HOLD_SECONDS then
 				setPhase(l, if #l.riders > 0 and pad then "leave" else "away")
@@ -388,21 +459,22 @@ end
 
 -- Debug and tests.
 function TrainService:GetStatus(): { [string]: any }
+	local path = TrackPath.main()
+	local worst = 0
+	for _, car in cars do
+		worst = math.max(worst, (placeOf(path, car, trainS).Position - car.root.Position).Magnitude)
+	end
+	local first = cars[1]
 	return {
-		x = trainX,
+		s = trainS,
+		length = path.length,
 		speed = trainV,
-		rootX = if trainRoot then trainRoot.Position.X else nil,
-		rootVelocity = if trainRoot then trainRoot.AssemblyLinearVelocity.X else nil,
+		cars = #cars,
+		worstError = worst, -- studs the car furthest from its place is off
+		position = if train then train:GetPivot().Position else nil,
+		velocity = if first then first.root.AssemblyLinearVelocity else nil,
 		helicopter = if lift then lift.phase else "none",
 	}
-end
-
--- Debug: a player grabs the ladder, with every check a real press gets.
-function TrainService:DebugBoard(player: Player): boolean
-	if lift then
-		board(lift, player)
-	end
-	return player:GetAttribute("Extracting") == true
 end
 
 -- Debug: a player grabs the ladder, with every check a real press gets.

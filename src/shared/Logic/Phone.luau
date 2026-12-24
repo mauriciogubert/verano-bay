@@ -94,8 +94,4 @@ function Phone.packagePay(distance: number): (number, number)
 	return tens(h.packageBase + distance * h.packagePerStud), math.ceil(distance / h.packageSpeed + h.packageSpare)
 end
 
-function Phone.carPay(worth: number): number
-	return tens(Config.hustle.carBase + math.min(worth, Config.hustle.most_worth) * Config.hustle.carShare)
-end
-
 return Phone

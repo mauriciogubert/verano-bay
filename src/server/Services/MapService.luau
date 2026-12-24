@@ -115,6 +115,9 @@ function MapService:Start()
 			add("mods", "Torque Bros garage", bay)
 		end
 	end
+	for _, bay in CollectionService:GetTagged("GoldGarage") do
+		add("buyer", "Car buyer", bay)
+	end
 	for _, machine in CollectionService:GetTagged("Atm") do
 		add("atm", "Cash machine", machine)
 	end

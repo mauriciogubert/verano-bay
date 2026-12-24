@@ -62,6 +62,9 @@ local Remotes: { [string]: RemoteDef } = {
 		ratePerSec = 3,
 		burst = 6,
 	},
+	-- CitizenBody(pos): where the body of a citizen this client killed came to rest. LootService makes it searchable
+	-- there, for this player only.
+	CitizenBody = { dir = "c2s", reliable = true, args = { { type = "Vector3" } }, ratePerSec = 2, burst = 6 },
 	-- HitConfirm(kind, headshot): kind is "player" | "npc" | "vehicle".
 	HitConfirm = { dir = "s2c", reliable = false },
 	-- Gun shop. ShopOpen(shopKind) opens the panel; the server re-checks the counter.
@@ -92,6 +95,8 @@ local Remotes: { [string]: RemoteDef } = {
 		burst = 24,
 	},
 	InvUse = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 14 } }, ratePerSec = 4, burst = 8 },
+	-- InvDrop(slot): what lies in this hotbar slot goes on the ground in front of the player.
+	InvDrop = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 4 } }, ratePerSec = 3, burst = 6 },
 	-- The bandage in the hand onto a broken limb (Logic/Limbs).
 	InvBandage = { dir = "c2s", reliable = true, args = { { type = "string", maxLen = 8 } }, ratePerSec = 3, burst = 6 },
 	InvEquip = {

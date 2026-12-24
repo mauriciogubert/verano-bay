@@ -18,9 +18,13 @@ Phase 4 (cops and robbers) is built and checked in Studio. Phases 1–4 were bui
 
 ## Last done
 
+- **2026-12-23 batch:** lockable safehouses with breakable windows, silver and gold garages, price tags, drive-in mod garages, searchable bodies, moving and dropping items on the wheel, and a train loop with ramps around the island.
+  - Seen working in a playtest: claiming and selling a car, the door, the lock, police coming in through a window, looting a civilian, an officer and a soldier, moving and dropping a gun on the wheel, losing stolen guns on death, and the mod garage.
+  - Not seen yet: a Rico car job, walking while pickpocketing, a full train lap, hopping on from a ramp, the level crossings and the helicopter.
+  - 483 Studio tests pass.
 - **Phase 1, cars:** VehicleMath and Chassis with a classic driver-owned network model, 9 vehicle specs, HUD, damage, smoke and fire, and the test track.
 - **Phase 2, the city:** a 6 × 6-block Downtown, a road graph and walk graph, a two-tier traffic system (150 logical plus 30 physical cars), traffic lights, pedestrians and carjacking.
-- **Phase 3, crime:** Eastside, the Lockup, progression, Heat, the robbery bag, corner-store robberies, police AI (cars, officers, helicopter, roadblocks, spikes), arrests and jail, weapons, health with a downed state, the shop and the HUD. The save schema moved to v2 (`ammo`).
+- **Phase 3, crime:** Eastside, the Lockup, Heat, the robbery bag, corner-store robberies, police AI (cars, officers, helicopter, roadblocks, spikes), arrests and jail, weapons, health with a downed state, the shop and the HUD. The save schema moved to v2 (`ammo`).
 - **Phase 4, cops and robbers:**
   - the Harborside district
   - the player police team, with stun, cuffs, bounties, strikes, a cruiser and spikes

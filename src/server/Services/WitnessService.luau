@@ -54,6 +54,7 @@ local WitnessService = {}
 local sources: { Source } = {}
 local calls: { Call } = {}
 local asked: { [number]: Call } = {} -- citizens asked for, not calling yet
+local hurtAt: { [Player]: number } = {} -- last time they hurt a citizen of their own crowd
 local nextId = 0
 local rng = Random.new()
 
@@ -307,7 +308,13 @@ local function onCitizenHurt(player: Player, how: string, pos: Vector3)
 	if at == nil or (at - pos).Magnitude > 450 or player:GetAttribute("Passive") == true and how ~= "car" then
 		return
 	end
+	hurtAt[player] = os.clock()
 	WitnessService:Report(player, if how == "car" then "HitPedestrian" else "KnockdownCivilian", pos)
+end
+
+-- Has this player's client reported hurting one of its own citizens in the last `seconds`? (LootService)
+function WitnessService:HurtCitizen(player: Player, seconds: number): boolean
+	return os.clock() - (hurtAt[player] or -math.huge) <= seconds
 end
 
 function WitnessService:Init()
@@ -326,6 +333,9 @@ function WitnessService:Init()
 	for _, player in Players:GetPlayers() do
 		setup(player)
 	end
+	Players.PlayerRemoving:Connect(function(player)
+		hurtAt[player] = nil
+	end)
 end
 
 -- Ends every call about this player without a report.

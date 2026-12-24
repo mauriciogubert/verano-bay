@@ -1,15 +1,17 @@
 --!strict
--- ModShopService: the working garages. Every "ModShop" part (Tools.BuildGarages) is a bay: drive in and stop, and the
--- mechanic goes to work. The client opens the menu (ModShopController) and previews on its own screen; money and changes
--- happen here. Your own cars keep what was done to them; a stolen one keeps it as long as it lasts, or for good once it
--- is registered. Trackers come out here and nowhere else.
--- Car attribute InShop: the user id it is being worked on for.
+-- ModShopService: the working garages. Every "ModShop" part (Tools.BuildGarages) is a bay inside, behind a shutter that
+-- opens by itself (GarageDoorService): drive in and stop, the shutter comes down and the mechanic goes to work. The
+-- client opens the menu (ModShopController) and previews on its own screen; money and changes happen here. Your own
+-- cars keep what was done to them; a stolen one keeps it as long as it lasts, or for good once it is registered.
+-- Trackers come out here and nowhere else.
+-- Car attribute InShop: the user id it is being worked on for. Bay attribute Busy: somebody is in there.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CarMods = require(ReplicatedStorage.Shared.Logic.CarMods)
+local Garage = require(ReplicatedStorage.Shared.Logic.Garage)
 local Graybox = require(ReplicatedStorage.Shared.Vehicles.Graybox)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Vehicles = require(ReplicatedStorage.Shared.Config.Vehicles)
@@ -17,6 +19,7 @@ local EconomyService = require(script.Parent.EconomyService)
 local GarageService = require(script.Parent.GarageService)
 local HeatService = require(script.Parent.HeatService)
 local VehicleService = require(script.Parent.VehicleService)
+local GarageCars = require(script.Parent.Parent.Util.GarageCars)
 local Notify = require(script.Parent.Parent.Util.Notify)
 
 local MAX_SPEED = 8
@@ -30,8 +33,7 @@ local visits: { [Player]: Visit } = {}
 local function bayOf(pos: Vector3): BasePart?
 	for _, inst in CollectionService:GetTagged("ModShop") do
 		local bay = inst :: BasePart
-		local p = bay.CFrame:PointToObjectSpace(pos)
-		if math.abs(p.X) < bay.Size.X / 2 and math.abs(p.Y) < 9 and math.abs(p.Z) < bay.Size.Z / 2 then
+		if Garage.inBay(bay.CFrame:PointToObjectSpace(pos), bay.Size) then
 			return bay
 		end
 	end
@@ -49,6 +51,9 @@ end
 local function leave(player: Player)
 	local visit = visits[player]
 	visits[player] = nil
+	if visit then
+		visit.bay:SetAttribute("Busy", nil)
+	end
 	if visit and visit.car.Parent then
 		visit.car:SetAttribute("InShop", nil)
 		VehicleService:Hold(visit.car, nil)
@@ -58,7 +63,7 @@ end
 local function open(player: Player)
 	local car = VehicleService:DrivenBy(player)
 	local root = car and car.PrimaryPart
-	if car == nil or root == nil or visits[player] or root.AssemblyLinearVelocity.Magnitude > MAX_SPEED then
+	if car == nil or root == nil or visits[player] or GarageCars.speed(root) > MAX_SPEED then
 		return
 	end
 	local bay = bayOf(root.Position)
@@ -81,6 +86,7 @@ local function open(player: Player)
 		return
 	end
 	visits[player] = { car = car, bay = bay }
+	bay:SetAttribute("Busy", true)
 	-- Straight into the bay, nose to the door.
 	local floor = bay.CFrame * CFrame.new(0, -bay.Size.Y / 2 + Graybox.rideHeight(spec), 0)
 	VehicleService:Hold(car, floor)

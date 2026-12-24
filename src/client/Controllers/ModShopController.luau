@@ -1,7 +1,8 @@
 --!strict
--- ModShopController: a garage from behind the wheel. Stop in a marked bay and the menu opens: kinds of work on the left,
--- what there is of it beside them. Pointing at something shows it on the car at once (on this screen only); buying it
--- goes through the server (ModShopService). The camera walks around the car and can be dragged.
+-- ModShopController: a garage from behind the wheel. Stop in the bay behind the shutter and the menu opens: kinds of
+-- work on the left, what there is of it beside them. Pointing at something shows it on the car at once (on this screen
+-- only); buying it goes through the server (ModShopService). The camera walks around the car and can be dragged; the
+-- walls between it and the car are gone for the while, on this screen only.
 
 local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
@@ -14,6 +15,7 @@ local Workspace = game:GetService("Workspace")
 local Art = require(ReplicatedStorage.Shared.Config.Art)
 local CarConfig = require(ReplicatedStorage.Shared.Config.CarMods)
 local CarMods = require(ReplicatedStorage.Shared.Logic.CarMods)
+local Garage = require(ReplicatedStorage.Shared.Logic.Garage)
 local HudText = require(ReplicatedStorage.Shared.Util.HudText)
 local Modal = require(ReplicatedStorage.Shared.Util.Modal)
 local Mods = require(ReplicatedStorage.Shared.Vehicles.Mods)
@@ -64,6 +66,9 @@ local lamps: Model
 local CAMERA_YAW = 24
 local FOV = 68
 local context: InputContext
+-- The garage around the car: its groups of parts (GarageKit) that are out of the camera's way.
+local room: Instance? = nil
+local cut: { [Instance]: boolean } = {}
 
 local function money(n: number): string
 	local text = tostring(math.floor(n))
@@ -422,11 +427,32 @@ local function layout()
 	scaler.Scale = math.clamp(camera.ViewportSize.Y / 860, 0.55, 1.6)
 end
 
+-- A wall, the roof or the shutter out of sight, and back.
+local function hideWall(group: Instance, hide: boolean)
+	for _, inst in group:GetDescendants() do
+		if inst:IsA("BasePart") then
+			inst.LocalTransparencyModifier = if hide then 1 else 0
+		elseif inst:IsA("SurfaceGui") then
+			inst.Enabled = not hide
+		end
+	end
+	cut[group] = if hide then true else nil
+end
+
+-- The group of the garage a part belongs to; not its floor.
+local function wallOf(part: Instance): Instance?
+	local at: Instance? = part
+	while at and at.Parent ~= room do
+		at = at.Parent
+	end
+	return if at and at.Name ~= "Floor" then at else nil
+end
+
 -- Work lights over the bay, stronger after dark.
 local function lights(at: CFrame)
 	lamps = Instance.new("Model")
 	lamps.Name = "GarageLights"
-	for _, spot in { Vector3.new(-9, 9, -13), Vector3.new(9, 9, -13), Vector3.new(0, 11, 3) } do
+	for _, spot in { Vector3.new(-6, 8, -13), Vector3.new(6, 8, -13), Vector3.new(0, 9, 3) } do
 		local part = Instance.new("Part")
 		part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = true, false, false, false
 		part.Transparency = 1
@@ -466,7 +492,11 @@ local function updateCamera(dt: number)
 	-- yaw 0 looks at the nose: the camera stands in front of the car.
 	local dir = (around.LookVector * Vector3.new(1, -1, 1)).Unit
 	local params = RaycastParams.new()
-	params.FilterDescendantsInstances = { model, player.Character :: Model }
+	local through: { Instance } = { model, player.Character :: Model }
+	for group in cut do
+		table.insert(through, group)
+	end
+	params.FilterDescendantsInstances = through
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	-- The menu covers the left: the car stands in the middle of the rest.
 	local free = panel.AbsoluteSize.X / math.max(1, camera.ViewportSize.X)
@@ -474,8 +504,19 @@ local function updateCamera(dt: number)
 	local distance = (5 + spec.size.Z * 0.78) * reach
 	local look = CFrame.lookAt(target + dir * distance, target)
 	local eye = look * CFrame.new(-halfWide * distance, 0, 0)
-	-- Trees and lamp posts between: closer.
 	local hit = Workspace:Spherecast(target, 0.8, eye.Position - target, params)
+	-- A wall of the garage between: away with it.
+	for _ = 1, 4 do
+		local wall = if hit and room and hit.Instance:IsDescendantOf(room) then wallOf(hit.Instance) else nil
+		if wall == nil then
+			break
+		end
+		hideWall(wall, true)
+		table.insert(through, wall)
+		params.FilterDescendantsInstances = through
+		hit = Workspace:Spherecast(target, 0.8, eye.Position - target, params)
+	end
+	-- Trees and lamp posts: closer.
 	if hit then
 		distance = math.max(9, distance * (hit.Distance - 0.5) / (eye.Position - target).Magnitude)
 		eye = CFrame.lookAt(target + dir * distance, target) * CFrame.new(-halfWide * distance, 0, 0)
@@ -504,6 +545,10 @@ local function close()
 		model.PrimaryPart.CFrame = home
 	end
 	home = nil
+	for group in table.clone(cut) do
+		hideWall(group, false)
+	end
+	room = nil
 	lamps:Destroy()
 	if model and model.Parent then
 		-- Back to what the server says.
@@ -518,6 +563,16 @@ local function close()
 	end
 end
 
+local function bayAt(pos: Vector3): BasePart?
+	for _, inst in CollectionService:GetTagged("ModShop") do
+		local bay = inst :: BasePart
+		if Garage.inBay(bay.CFrame:PointToObjectSpace(pos), bay.Size) then
+			return bay
+		end
+	end
+	return nil
+end
+
 local function openFor(model: Model)
 	if car == model then
 		return
@@ -525,6 +580,14 @@ local function openFor(model: Model)
 	car = model
 	home = (model.PrimaryPart :: BasePart).CFrame
 	lights(home)
+	local bay = bayAt(home.Position)
+	room = if bay then bay.Parent else nil
+	for _, name in { "Front", "Shutter", "Roof" } do
+		local group = room and room:FindFirstChild(name)
+		if group then
+			hideWall(group, true)
+		end
+	end
 	for _, name in HIDE do
 		local screen = (player :: any).PlayerGui:FindFirstChild(name)
 		if screen and screen.Enabled then
@@ -676,17 +739,6 @@ local function drivenCar(): Model?
 	return if seat and seat.Name == "DriverSeat" then seat:FindFirstAncestorOfClass("Model") else nil
 end
 
-local function bayAt(pos: Vector3): BasePart?
-	for _, inst in CollectionService:GetTagged("ModShop") do
-		local bay = inst :: BasePart
-		local p = bay.CFrame:PointToObjectSpace(pos)
-		if math.abs(p.X) < bay.Size.X / 2 and math.abs(p.Y) < 9 and math.abs(p.Z) < bay.Size.Z / 2 then
-			return bay
-		end
-	end
-	return nil
-end
-
 function ModShopController:Start()
 	build()
 	UserInputService.InputBegan:Connect(function(input, used)
@@ -761,7 +813,7 @@ function ModShopController:Start()
 			local bay = bayAt(root.Position)
 			if bay == nil then
 				doneBay = nil
-			elseif root.AssemblyLinearVelocity.Magnitude > 2.5 then
+			elseif (root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude > 2.5 then
 				still = 0
 			elseif still < 3 then
 				still += 1 -- standing for a moment: the server has seen it stop as well

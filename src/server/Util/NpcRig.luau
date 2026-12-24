@@ -8,7 +8,8 @@
 --     from the "NpcAnim" attribute, which setAnim writes. Axis signs come from
 --     docs/plans/r6-rig-calibration.md.
 --   * seat / unseat: weld a posed rig into a car, or stand it up beside it.
---   * knockDown: the ragdoll everybody uses (Util.Ragdoll), then destroy the rig.
+--   * knockDown: the ragdoll everybody uses (Util.Ragdoll), a body to search (tag Lootable, LootService), then destroy
+--     the rig.
 --
 -- Building the first rig calls Players:CreateHumanoidModelFromDescription, which yields.
 -- Every later build is a Clone of that template and does not yield. Callers that cannot
@@ -27,7 +28,7 @@ local Ragdoll = require(Shared.Util.Ragdoll)
 export type Look = { skin: Color3, shirt: Color3, pants: Color3 }
 
 local SIT_HEIGHT = 1.6 -- HumanoidRootPart above the seat's center
-local DESTROY_AFTER = 20 -- a knocked-down rig stays this long
+local DESTROY_AFTER = 45 -- a knocked-down rig stays this long: time to search it
 local JOINTS = { "RootJoint", "Neck", "Right Shoulder", "Left Shoulder", "Right Hip", "Left Hip" }
 local OFF_STATES = {
 	Enum.HumanoidStateType.Climbing,
@@ -372,7 +373,7 @@ end
 
 -- Knock down ----------------------------------------------------------------------------------
 
--- Limp (Util.Ragdoll), and gone after 20 s.
+-- Limp (Util.Ragdoll), open to a search, and gone after DESTROY_AFTER.
 function NpcRig.knockDown(rig: Model)
 	if rig:GetAttribute("NpcDown") == true then
 		return
@@ -391,6 +392,7 @@ function NpcRig.knockDown(rig: Model)
 	end
 	Ragdoll.limp(rig)
 	hrp.AssemblyLinearVelocity += Vector3.new(0, 6, 0)
+	CollectionService:AddTag(rig, "Lootable")
 	task.delay(DESTROY_AFTER, function()
 		if rig.Parent then
 			rig:Destroy()

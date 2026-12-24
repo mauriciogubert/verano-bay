@@ -629,7 +629,6 @@ street|talk 4516.7 2.9 -882.1 74|listen 4513.0 2.9 -883.1 254
 street|wave 4076.2 13.9 2147.5 229
 street|drink 3615.7 14.0 2237.2 220
 street|talk 4152.0 13.9 2342.5 71|listen 4148.4 13.9 2341.3 251
-street|idle 4561.6 14.0 1824.2 232
 street|talk 4154.4 14.0 2770.7 179|talk 4154.3 14.0 2774.5 359
 street|idle 3521.8 13.9 2799.7 93
 street|work 3462.3 14.0 2689.9 274
@@ -667,10 +666,7 @@ street|browse 1834.3 3.0 2173.1 4
 street|browse 1849.7 3.0 2172.4 4
 street|idle 1881.0 3.0 2171.9 4
 worker|stand 2579.7 3.0 -868.4 190
-worker|text 2587.9 3.0 -851.1 60
 street|talk 2578.4 3.0 -895.9 127|drink 2575.4 3.0 -893.6 307
-worker|stand 2427.3 3.0 2026.6 130
-worker|text 2416.3 3.0 2042.2 360
 street|talk 3182.6 3.0 1337.7 80|talk 3178.8 3.0 1337.1 260
 street|listen 3255.1 3.0 1316.0 16
 street|talk 3154.9 3.0 1344.0 134|listen 3152.2 3.0 1346.7 314
@@ -680,15 +676,11 @@ street|text 1335.7 2.9 1537.9 115
 street|text -618.3 3.6 2279.5 200
 street|talk 2170.2 2.9 2171.8 316|drink 2172.8 2.9 2169.1 136
 street|text 1861.0 3.0 357.2 130
-worker|stand -1640.2 3.8 1366.4 81
-worker|text -1659.3 3.8 1368.4 311
 street|talk 1251.1 2.9 778.0 57|talk 1247.9 2.9 775.9 237
 street|talk -1971.3 2.9 581.2 129|drink -1974.3 2.9 583.6 309
 street|talk -602.0 3.6 2276.8 124|listen -605.2 3.6 2278.9 304
 street|talk -1222.5 3.6 -436.8 342|talk -1221.3 3.6 -440.4 162
 street|text -1988.7 3.0 555.5 97
-worker|stand 1586.4 3.0 -1154.1 261
-worker|text 1605.4 3.0 -1156.1 131
 street|drink 1558.8 3.0 -1162.2 351
 street|text 3734.1 2.9 -229.8 200
 street|drink 1454.7 2.9 2150.7 68
@@ -699,15 +691,11 @@ street|text -1497.6 2.9 1379.8 163
 guard|listen -1237.5 3.5 1001.2 270
 street|idle -1232.5 3.5 997.5 90
 worker|stand -1239.0 3.5 -317.0 0
-worker|text -1244.0 3.5 -335.5 230
 guard|listen -1737.2 3.5 -49.5 180
 street|idle -1733.5 3.5 -44.5 0
 street|idle -1704.2 3.6 -36.5 0
 worker|stand -713.0 3.5 2295.0 90
-worker|text -731.5 3.5 2300.0 320
-worker|work -2039.2 3.2 -1356.2 268|talk -2033.3 3.2 -1365.6 338|listen -2031.9 3.2 -1369.2 158
 worker|stand 3460.8 3.5 -407.2 196
-worker|text 3470.7 3.5 -390.8 66
 street|text 1456.4 2.9 2127.8 88
 street|talk -1332.6 3.6 -431.0 234|listen -1329.5 3.6 -428.8 54
 street|talk -1619.6 2.9 1298.6 310|drink -1616.7 2.9 1296.1 130
@@ -715,8 +703,6 @@ street|drink -1609.1 2.9 1297.2 11
 street|browse -1368.7 3.5 -436.0 340
 street|talk 1111.7 3.0 -1971.1 254|listen 1115.3 3.0 -1970.1 74
 street|talk 1084.3 3.0 -1975.1 12|listen 1083.5 3.0 -1978.8 192
-worker|stand 1210.3 3.0 -1947.0 81
-worker|text 1191.3 3.0 -1944.9 311
 street|talk -85.7 3.6 2279.9 57|drink -88.8 3.6 2277.9 237
 street|talk 688.3 3.5 -2509.3 342|talk 689.4 3.5 -2512.9 162
 street|talk -1722.9 3.5 -349.7 319|listen -1720.4 3.5 -352.5 139
@@ -726,8 +712,6 @@ street|listen -1767.5 3.5 -351.5 180
 street|drink -1781.8 3.5 -349.5 200
 street|text -49.0 3.6 2280.5 180
 street|talk -1327.4 3.6 -758.7 148|listen -1329.4 3.6 -755.5 328
-worker|stand 2726.7 3.0 1728.0 139
-worker|text 2718.4 3.0 1745.2 9
 street|browse 2858.7 2.9 1575.6 221
 street|talk 4284.3 2.9 -68.3 134|listen 4281.5 2.9 -65.7 314
 street|idle 1299.5 2.9 1453.4 340
@@ -738,13 +722,9 @@ street|drink 4206.1 3.0 -91.3 156
 street|talk 4163.8 3.0 -110.6 359|listen 4163.9 3.0 -114.4 179
 street|text 4137.1 3.0 -124.6 156
 street|idle 2584.7 2.9 1774.9 47
-worker|stand 2794.3 3.0 1655.9 135
-worker|text 2784.7 3.0 1672.6 5
 street|idle -573.4 2.9 -1787.4 270
 street|browse 2322.3 2.9 2018.8 58
 street|talk 3533.5 3.5 -124.7 51|listen 3530.6 3.5 -127.1 231
-worker|stand 440.0 3.0 -1437.0 180
-worker|text 445.0 3.0 -1418.5 50
 street|talk 440.9 3.0 -1463.5 326|listen 443.0 3.0 -1466.7 146
 street|talk -100.4 3.6 2277.9 270|listen -96.6 3.6 2277.9 90
 street|browse 2226.9 3.0 923.9 175
@@ -759,8 +739,6 @@ street|talk 685.6 3.0 -2031.5 31|listen 683.7 3.0 -2034.8 211
 street|drink -1223.5 3.6 1230.5 70
 street|talk 1236.3 3.5 -310.0 303|drink 1239.5 3.5 -312.1 123
 street|idle 1456.4 2.9 2090.0 88
-worker|stand 576.0 3.5 -1239.0 270
-worker|text 594.5 3.5 -1244.0 140
 street|browse 2972.7 2.9 1498.8 208
 street|talk 2982.3 2.9 1489.7 201|drink 2983.7 2.9 1493.2 21
 street|browse 1239.5 3.5 -717.0 250
@@ -794,8 +772,6 @@ street|idle 1270.7 2.0 178.5 0
 street|browse 1227.5 3.5 114.2 270
 street|browse 1227.5 3.5 82.6 270
 street|text 460.5 3.5 -2287.4 290
-worker|stand -915.0 3.5 -1239.0 270
-worker|text -896.5 3.5 -1244.0 140
 street|talk -1918.9 2.9 602.4 317|drink -1916.4 2.9 599.6 137
 street|idle -1916.9 2.9 591.8 255
 street|idle -1912.7 2.9 637.7 295
@@ -811,8 +787,6 @@ street|idle -1940.0 3.5 -1075.8 250
 street|text 733.2 3.5 -2188.9 360
 street|talk 745.2 3.5 -2188.7 160|listen 743.9 3.5 -2185.1 340
 street|browse 722.7 3.5 -2188.9 360
-worker|stand 2349.3 3.0 -1117.6 276
-worker|text 2367.2 3.0 -1124.4 146
 street|drink 2322.7 3.0 -1118.4 6
 street|talk -1957.3 2.9 824.3 89|listen -1961.1 2.9 824.2 269
 street|text 3308.5 3.0 1373.6 178
@@ -823,31 +797,23 @@ street|drink 559.6 3.5 -2190.5 20
 street|browse 547.7 3.5 -2190.5 20
 street|text 3398.6 2.9 1340.7 179
 street|talk 4531.3 2.9 -67.5 65|drink 4527.9 2.9 -69.1 245
-worker|stand 1239.0 3.5 -929.0 180
-worker|text 1244.0 3.5 -910.5 50
 street|talk 1240.1 3.5 -954.7 334|listen 1241.8 3.5 -958.2 154
 street|talk 3419.2 3.0 1345.0 6|listen 3418.8 3.0 1341.2 186
 street|drink 3444.2 3.0 1332.3 199
 street|text 3460.0 3.0 1330.0 179
-worker|stand 2621.1 3.0 -1162.0 284
-worker|text 2637.9 3.0 -1171.3 154
 street|talk 2596.4 3.0 -1156.0 32|listen 2594.4 3.0 -1159.2 212
 street|browse -1920.1 2.9 1190.7 133
 street|talk 885.5 2.9 -2010.4 205|drink 887.1 2.9 -2007.0 25
 street|text -1223.5 3.6 351.4 110
 worker|stand -309.5 3.0 -1629.0 260
-worker|text -290.4 3.0 -1630.5 130
 street|talk -336.2 3.0 -1636.6 236|listen -333.1 3.0 -1634.5 56
 street|browse -1224.5 3.6 1340.7 70
 street|talk 4253.2 2.9 891.5 39|talk 4250.8 2.9 888.5 219
 street|talk 1220.0 3.6 -844.4 266|listen 1223.8 3.6 -844.1 86
 worker|stand 352.0 3.0 -1445.0 0
-worker|text 347.0 3.0 -1463.5 230
 street|text -1943.5 3.6 -508.1 250
 street|idle 1542.9 2.9 -1507.4 335
 street|text 3336.5 2.9 1300.5 38
-worker|stand 1316.1 3.0 -2015.2 264
-worker|text 1335.0 3.0 -2018.2 134
 street|browse 1288.8 3.0 -2021.7 334
 street|talk 90.7 3.5 2284.2 342|drink 91.9 3.6 2280.5 162
 street|talk 83.2 3.5 2284.2 14|listen 82.3 3.6 2280.5 194
@@ -858,9 +824,6 @@ street|drink 3906.4 2.9 1066.8 29
 street|idle 2579.1 3.6 828.7 196
 street|talk 2498.3 3.6 -720.3 152|drink 2496.5 3.6 -716.9 332
 worker|stand 735.4 3.0 -1968.4 106
-worker|text 719.0 3.0 -1958.4 336
-worker|stand -216.0 3.5 -1239.0 270
-worker|text -197.5 3.5 -1244.0 140
 street|browse 3557.8 2.9 1283.6 180
 street|talk 750.5 2.9 -2044.7 50|drink 747.6 2.9 -2047.2 230
 street|text -1224.5 3.6 438.7 110
@@ -875,7 +838,6 @@ street|talk 2068.5 3.5 333.1 249|listen 2072.0 3.5 334.5 69
 street|talk 2228.8 3.6 822.5 82|listen 2225.1 3.6 822.0 262
 street|talk 1222.8 3.6 1508.8 182|listen 1223.0 3.6 1512.6 2
 worker|stand 2467.4 3.5 877.4 106
-worker|text 2451.0 3.5 887.3 336
 street|talk 3707.9 2.9 1223.0 245|listen 3711.4 2.9 1224.6 65
 street|drink -1223.5 3.6 312.9 110
 street|idle -474.5 3.6 2279.5 180
@@ -895,8 +857,6 @@ street|idle 1321.5 3.5 456.6 90
 street|talk 1390.9 3.5 -736.8 35|drink 1388.7 3.5 -740.0 215
 street|drink 1390.5 2.9 -756.0 160
 street|talk 3377.2 3.6 -645.4 66|drink 3373.7 3.6 -646.9 246
-worker|stand -516.6 3.0 -1609.7 59
-worker|text -535.0 3.0 -1615.1 289
 street|browse 1269.7 3.5 716.5 0
 street|talk 1284.5 2.0 574.3 146|drink 1282.4 3.5 577.5 326
 street|talk 1279.8 2.0 719.8 334|drink 1281.5 3.5 716.4 154
@@ -911,8 +871,6 @@ street|talk 3788.4 2.0 -295.4 285|drink 3792.0 2.9 -296.4 105
 street|browse 1223.5 3.6 2179.2 270
 street|browse 1224.5 3.6 1128.6 290
 street|talk 460.5 3.5 -2322.3 122|drink 457.3 3.5 -2320.3 302
-worker|stand 1957.5 3.0 -1020.4 86
-worker|text 1938.7 3.0 -1016.6 316
 street|talk 1624.3 2.0 -699.5 173|talk 1623.9 2.0 -695.8 353
 street|text 2745.5 3.6 -789.8 356
 street|talk -1452.4 3.0 1316.8 105|listen -1456.0 3.0 1317.8 285
@@ -926,8 +884,6 @@ street|browse 2819.6 3.6 -812.6 36
 street|talk 1556.2 2.9 -1506.6 182|listen 1556.4 2.9 -1502.8 2
 street|talk 679.2 2.0 -1525.3 117|talk 675.8 3.0 -1523.5 297
 street|talk 1327.1 2.9 -1473.0 342|listen 1328.3 2.9 -1476.6 162
-worker|stand 3125.5 3.0 -1308.2 3
-worker|text 3119.6 3.0 -1326.5 233
 street|talk 1368.8 3.5 -52.0 201|listen 1370.2 3.5 -48.4 21
 street|browse 1378.2 3.5 -51.8 0
 street|drink 1346.1 3.5 -51.8 0
@@ -936,26 +892,19 @@ street|talk 1637.5 3.5 -55.7 254|listen 1641.1 3.5 -54.6 74
 street|talk 1663.4 3.5 -55.1 30|listen 1661.5 3.5 -58.4 210
 street|talk 1650.7 3.5 -54.6 316|drink 1653.3 3.5 -57.4 136
 worker|stand -1396.0 3.5 -741.0 90
-worker|text -1414.5 3.5 -736.0 320
 worker|work 1682.4 3.2 -1020.9 12|talk 1671.8 3.2 -1024.5 82|listen 1668.1 3.2 -1025.0 262
 street|drink 1067.2 2.9 -1498.5 154
 worker|work 3279.2 3.2 -1149.1 287|listen 3274.9 3.2 -1156.2 207
-worker|stand -1390.0 3.5 -1239.0 270
-worker|text -1371.5 3.5 -1244.0 140
 worker|stand -1885.0 3.5 -1239.0 270
-worker|text -1866.5 3.5 -1244.0 140
 street|talk 1258.0 2.9 -1481.1 141|listen 1255.6 3.0 -1478.1 321
 street|talk 3518.8 3.5 564.9 162|drink 3517.6 3.5 568.5 342
 street|browse -1586.1 3.5 -752.0 160
 street|talk 3392.2 3.5 602.7 110|listen 3388.6 3.5 604.0 290
 worker|work 3312.7 3.2 -1006.5 126|talk 3313.8 3.2 -995.4 196|listen 3314.8 3.2 -991.7 16
 street|text -1902.0 3.0 726.6 273
-worker|stand 3927.8 3.0 -197.6 77
-worker|text 3908.7 3.0 -196.9 307
 street|text -1900.1 2.9 962.7 272
 street|browse -1899.7 2.9 972.4 252
 worker|stand 3832.4 3.0 -215.5 83
-worker|text 3813.4 3.0 -212.8 313
 street|talk 1402.5 3.0 2268.2 281|listen 1406.2 3.0 2267.5 101
 street|browse 1484.1 2.9 -1454.6 175
 street|browse -1912.2 3.0 522.6 277
@@ -963,8 +912,6 @@ street|idle -1921.4 3.0 445.8 277
 street|talk -1349.9 2.9 1438.7 44|listen -1352.5 2.9 1436.0 224
 street|browse 1547.3 2.9 -1448.8 175
 street|text 4613.2 2.9 672.8 37
-worker|stand -577.4 3.0 -1848.6 196
-worker|text -567.4 3.0 -1832.3 66
 worker|work -1637.0 3.7 -1108.0 20|talk -1648.0 3.7 -1110.0 90|listen -1651.8 3.7 -1110.0 270
 street|talk 3015.4 2.0 801.2 31|listen 3013.5 2.2 798.0 211
 street|sitText 1638.3 3.8 -228.6 90
@@ -1136,16 +1083,8 @@ street|talk 3775.7 2.2 -645.1 112|listen 3773.6 2.2 -642.5 352
 street|cheer 3775.9 2.6 -660.4 270|wave 3781.9 2.6 -668.4 210
 street|listen 940.4 2.6 -2679.1 275|listen 943.4 2.6 -2677.8 35
 street|cheer 958.3 2.9 -2677.3 180|wave 966.3 2.9 -2671.3 120
-worker|stand -226.0 3.6 -2646.0 270
-worker|text -207.5 3.6 -2651.0 140
 street|browse -253.9 3.6 -2649.6 340
-worker|stand -130.0 3.6 -2646.0 270
-worker|text -111.5 3.6 -2651.0 140
-worker|stand -34.0 3.6 -2646.0 270
-worker|text -15.5 3.6 -2651.0 140
 street|talk -60.0 3.6 -2649.7 161|listen -61.2 3.6 -2646.2 341
-worker|stand 62.0 3.6 -2646.0 270
-worker|text 80.5 3.6 -2651.0 140
 beach|talk -41.1 3.2 -2795.7 151|talk -43.9 3.2 -2794.0 271|listen -41.0 3.2 -2792.4 31
 beach|talk -29.5 3.2 -2786.2 14|drink -30.5 3.2 -2789.8 194
 beach|cheer -51.0 3.4 -2798.0 270

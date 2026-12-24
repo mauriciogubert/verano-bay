@@ -147,7 +147,11 @@ function Build.train(t: any)
 	SiteKit.sweep(cars, {
 		"Bogie", "Wheel", "DeckSill", "LocoStripe", "LocoGlass", "LocoPlow", "LocoFan", "RailStake", "DeckPlank", "VaultRib", "CabooseGlass", "LightPanel",
 	}, { "Deck", "LocoHood", "LocoCab", "LocoNose", "Headlamp", "CatchRail", "Tarp", "SpoolStack", "VaultWall", "VaultRoof", "VaultEnd", "VaultLintel", "BullionRack", "Caboose", "CabooseRoof", "Walkway" })
-	cars.TrainRoot.Transparency = 1
+	for _, root in cars:GetChildren() do
+		if root:GetAttribute("Seat") then
+			root.Transparency = 1
+		end
+	end
 	local s = SiteKit.new(cars, t.origin)
 	for _, c in { { "FT_Loco", 120 }, { "FT_FlatA", 60 }, { "FT_Vault", 0 }, { "FT_FlatB", -60 }, { "FT_Caboose", -120 }, { "FT_Walk", -90 }, { "FT_Walk", -30 }, { "FT_Walk", 30 }, { "FT_Walk", 90 } } do
 		s:kit(c[1], CF(c[2], 0, 0))

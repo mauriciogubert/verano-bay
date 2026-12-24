@@ -55,7 +55,7 @@ type Run = {
 	kind: string, -- key in Config.Robberies
 	def: any, -- its Robbery
 	label: string,
-	volume: BasePart,
+	volumes: { BasePart }, -- one box round the place; the train has one round each car
 	steps: { StepRec },
 	state: string,
 	startedAt: number,
@@ -105,7 +105,15 @@ local function inside(run: Run, player: Player): boolean
 	if root ~= nil and run.def.roam and run.robbers[player] then
 		return true -- a job that leaves its site (a stolen car): its robbers count as inside anywhere
 	end
-	return root ~= nil and Zones.contains(run.volume, root.Position)
+	if root == nil then
+		return false
+	end
+	for _, volume in run.volumes do
+		if Zones.contains(volume, root.Position) then
+			return true
+		end
+	end
+	return false
 end
 
 -- Other services follow a run through this: called after a step is done, as fn(model, stepKind, player).
@@ -603,7 +611,7 @@ local function setup(model: Model)
 		warn(`[Robbery] {model:GetFullName()}: unknown Kind {tostring(kind)}`)
 		return
 	end
-	local volume: BasePart? = nil
+	local volumes: { BasePart } = {}
 	local steps: { StepRec } = {}
 	local lasers = {}
 	local doors = {}
@@ -616,7 +624,7 @@ local function setup(model: Model)
 			table.insert(doors, { part = d, flag = opensOn, transparency = d.Transparency })
 		end
 		if CollectionService:HasTag(d, "RobberyVolume") then
-			volume = d
+			table.insert(volumes, d)
 		elseif d.Name == "LaserBar" then
 			d.CanCollide = false
 			d.CanTouch = false
@@ -651,7 +659,7 @@ local function setup(model: Model)
 			})
 		end
 	end
-	if volume == nil or #steps == 0 then
+	if #volumes == 0 or #steps == 0 then
 		warn(`[Robbery] {model:GetFullName()}: missing volume or steps`)
 		return
 	end
@@ -663,7 +671,7 @@ local function setup(model: Model)
 		kind = kind :: string,
 		def = def,
 		label = (string.gsub(model.Name, "(%l)(%u)", "%1 %2")),
-		volume = volume :: BasePart,
+		volumes = volumes,
 		steps = steps,
 		state = "OPEN",
 		startedAt = 0,

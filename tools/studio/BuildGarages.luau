@@ -1,73 +1,119 @@
---!strict
--- Turns the forecourt of every Torque Bros into a working garage: a bay ("ModShop" part) with a glowing outline and a
--- wrench floating over it. Run again after BuildDistricts. Map.ModShops is made new every time.
-local CollectionService = game:GetService("CollectionService")
+-- Studio tool: a garage to drive into at every Torque Bros (NB_AutoShop), on the forecourt against its wall: walls, a
+-- roof and a shutter that opens by itself. The part "Bay" inside (tag "ModShop") is where the mechanic works
+-- (ModShopService). Run after BuildDistricts and BuildTraffic; safe to run again.
+--   require(game.ServerStorage.Tools.BuildGarages:Clone()).build()
+--   .plan() says what it would do and changes nothing.
+-- Two places fit the forecourt; it takes the one with the free driveway. Parked cars and small props in the way of that
+-- driveway are removed (the summary names them); trees, lamps and the like never are.
+local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
-
+local V, CF = Vector3.new, CFrame.new
 local Build = {}
-local SIZE = Vector3.new(13, 8, 22)
-local AT = CFrame.new(-13, 4.45, -24)
-local GLOW = Color3.fromRGB(255, 176, 64)
 
-function Build.build(): number
-	local map = Workspace:FindFirstChild("Map") :: Instance
+-- In the shop's own space: the front of the lot is z = -35, its building starts at -12.4 and the slab lies at 0.4.
+local FRONT, DEEP, FLOOR = -35, 22.2, 0.46
+local PLACES = { -13, -31.4 }
+local ROOM = {
+	wide = 16,
+	high = 11.6,
+	deep = DEEP,
+	wall = 0.6,
+	door = { 13, 9.4 },
+	foot = false,
+	tag = "ModShop",
+	label = "Torque Bros",
+	shutter = "#8d9299",
+	body = "#4a4e55",
+	trim = "#ffb040",
+	sign = { "DRIVE IN", "#ffb040" },
+}
+local COST = { car = 1, prop = 3, edge = 6, fixed = 30 }
+
+local function survey(kit, shop, x, skip)
+	local at = shop:GetPivot() * CF(x, FLOOR, FRONT)
+	local list, cost = {}, 0
+	local middle = kit.standing(at * CF(0, 4.6, -11), V(7.6, 6.8, 21), skip) -- as wide as a car
+	for thing in kit.standing(at * CF(0, 4.6, -11), V(12.6, 6.8, 21), skip) do
+		local kind = kit.kindOf(thing)
+		if kind == "fixed" and not middle[thing] then
+			kind = "edge" -- a car gets past it
+		end
+		cost += COST[kind]
+		table.insert(list, { thing = thing, kind = kind })
+	end
+	return { x = x, at = at, list = list, cost = cost }
+end
+
+local function run(kit, dry)
+	local map = Workspace:FindFirstChild("Map")
 	local old = map:FindFirstChild("ModShops")
-	if old then
+	if old and not dry then
 		old:Destroy()
+		old = nil
 	end
 	local folder = Instance.new("Folder")
 	folder.Name = "ModShops"
-	local shown: { Vector3 } = {}
-	local count = 0
+	local shown, removed, blocked = {}, {}, {}
+	local count, left = 0, 0
 	for _, shop in map:GetDescendants() do
 		if shop.Name ~= "NB_AutoShop" or not shop:IsA("Model") then
 			continue
 		end
 		count += 1
-		local model = Instance.new("Model")
-		model.Name = "Bay"
-		local cf = shop:GetPivot() * AT
-		local bay = Instance.new("Part")
-		bay.Name = "Bay"
-		bay.Size = SIZE
-		bay.CFrame = cf
-		bay.Transparency = 1
-		bay.Anchored, bay.CanCollide, bay.CanQuery, bay.CanTouch = true, false, false, false
+		local skip = { shop, Workspace.Terrain }
+		if old then
+			table.insert(skip, old)
+		end
+		local best
+		for _, x in PLACES do
+			local s = survey(kit, shop, x, skip)
+			if best == nil or s.cost < best.cost then
+				best = s
+			end
+		end
+		if best.x == PLACES[2] then
+			left += 1
+		end
+		local where = `{math.round(best.at.X)},{math.round(best.at.Z)}`
+		for _, item in best.list do
+			if item.kind == "fixed" then
+				table.insert(blocked, `{item.thing.Name} at {where}`)
+			elseif item.kind ~= "edge" then
+				table.insert(removed, `{item.thing.Name} at {where}`)
+				if not dry then
+					kit.setAside(item.thing)
+				end
+			end
+		end
+		if dry then
+			continue
+		end
+		local room = kit.room(folder, "Garage", best.at, ROOM)
+		-- One symbol on the map for garages close together.
 		local lonely = true
 		for _, pos in shown do
-			if (pos - cf.Position).Magnitude < 450 then
+			if (pos - best.at.Position).Magnitude < 450 then
 				lonely = false
 				break
 			end
 		end
 		if lonely then
-			table.insert(shown, cf.Position)
-			bay:SetAttribute("Blip", true)
+			table.insert(shown, best.at.Position)
+			room.Bay:SetAttribute("Blip", true)
 		end
-		CollectionService:AddTag(bay, "ModShop")
-		bay.Parent = model
-		model.PrimaryPart = bay
-		local function strip(x: number, z: number, w: number, l: number)
-			local p = Instance.new("Part")
-			p.Name = "Glow"
-			p.Size = Vector3.new(w, 0.12, l)
-			p.CFrame = cf * CFrame.new(x, -SIZE.Y / 2 + 0.04, z)
-			p.Material = Enum.Material.Neon
-			p.Color = GLOW
-			p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
-			p.Parent = model
-		end
-		-- Corners, like a parking bay's.
-		for _, sx in { -1, 1 } do
-			for _, sz in { -1, 1 } do
-				strip(sx * (SIZE.X / 2 - 1.4), sz * SIZE.Z / 2, 2.8, 0.3)
-				strip(sx * SIZE.X / 2, sz * (SIZE.Z / 2 - 1.9), 0.3, 3.8)
-			end
-		end
-		model.Parent = folder
 	end
-	folder.Parent = map
-	return count
+	folder.Parent = if dry then nil else map
+	local still = if #blocked > 0 then table.concat(blocked, ", ") else "nothing"
+	return `{count} mod garages, {left} of them on the left; {if dry then "would remove" else "removed"} {#removed}: `
+		.. `{table.concat(removed, ", ")}; still in a driveway: {still}`
+end
+
+function Build.build()
+	return run(require(ServerStorage.Tools.GarageKit:Clone()), false)
+end
+
+function Build.plan(kit)
+	return run(kit or require(ServerStorage.Tools.GarageKit:Clone()), true)
 end
 
 return Build

@@ -521,8 +521,8 @@ end
 
 local function think(officer: Officer, now: number)
 	local root, humanoid = officer.root, officer.humanoid
-	if root == nil or humanoid == nil then
-		return
+	if root == nil or humanoid == nil or humanoid.Health <= 0 then
+		return -- a body lies there until NpcRig clears it, then somebody new comes
 	end
 	local target: Player?, spot: BasePart?, best = nil, nil, math.huge
 	for _, player in Players:GetPlayers() do

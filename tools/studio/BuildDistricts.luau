@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 local Config = script.Parent:FindFirstChild("Config") or ReplicatedStorage.Shared.Config
 local City = require(Config.City)
 local Island = require(Config.Island)
+local TrackPath = require(ReplicatedStorage.Shared.Logic.TrackPath)
 local Kit = ServerStorage.Kit
 
 local Build = {}
@@ -525,6 +526,13 @@ local function claimAll()
 		end
 		claimLine(pts, Island.ROAD_WIDTH + 14, "highway")
 	end
+	-- The railway round the island, with room for a ramp on either side.
+	local track, line = TrackPath.main(), {}
+	for s = 0, track.length, 80 do
+		table.insert(line, track:at(s).Position)
+	end
+	table.insert(line, line[1])
+	claimLine(line, 52, "railway")
 	-- Heist sites, landmarks and the older parts of the island that stay.
 	-- The casino, the showroom and the garage: exactly what stands there, with a little room around it.
 	for _, name in { "GoldenTernDecor", "CorsoMarinaDecor", "NightHeronDecor" } do

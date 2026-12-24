@@ -2,7 +2,7 @@
 -- SafehouseService: the beds in the safehouses (tag SafehouseBed, attribute Safehouse). A night's sleep heals everything,
 -- and that is where the player starts the next time they join (data.home). The rest of a safehouse is other services':
 -- the bag is banked by walking in (BagService), the closet, armory and planning board are ShopService's prompts, and the
--- whole house is a Hideout (HeatService).
+-- whole house is a Hideout (HeatService). Its front door and windows are SafeDoorService's.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")

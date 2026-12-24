@@ -37,7 +37,8 @@ local DESPAWN_RADIUS = 320
 local FLEE_SECONDS = 10
 local COWER_SECONDS = 8
 local KNOCKDOWN_SECONDS = 12
-local BODY_SECONDS = 25 -- a body stays this long
+local BODY_SECONDS = 45 -- a body stays this long: time to search it (LootService)
+local REFILL_SECONDS = 25 -- and the pool gets somebody new after this
 
 type Ped = {
 	model: Model,
@@ -384,7 +385,8 @@ local function knockDown(p: Ped, velocity: Vector3, spin: number, now: number)
 	Ragdoll.fling(p.model, velocity, spin)
 end
 
--- Dead for good: the body is out of the crowd, limp, and gone after BODY_SECONDS. The pool gets a new person.
+-- Dead for good: the body is out of the crowd, limp, can be searched (tag Lootable) and is gone after BODY_SECONDS. The
+-- pool gets a new person.
 local function die(p: Ped)
 	interrupt(p)
 	peds[p.model] = nil
@@ -393,17 +395,17 @@ local function die(p: Ped)
 	CollectionService:RemoveTag(p.model, "AnimNpc")
 	Ragdoll.limp(p.model)
 	p.humanoid.Health = 0
-	local model, guest = p.model, p.guest
-	task.delay(BODY_SECONDS, function()
-		model:Destroy()
-		if not guest then
+	CollectionService:AddTag(p.model, "Lootable")
+	task.delay(BODY_SECONDS, p.model.Destroy, p.model)
+	if not p.guest then
+		task.delay(REFILL_SECONDS, function()
 			local fresh = buildPed(rng:NextInteger(100, 9999))
 			if fresh then
 				fresh.Parent = poolFolder
 				table.insert(pool, fresh)
 			end
-		end
-	end)
+		end)
+	end
 end
 
 local function getUp(p: Ped, now: number)

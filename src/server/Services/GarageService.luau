@@ -237,6 +237,7 @@ function GarageService:BuyCar(player: Player, id: string): (boolean, string?)
 		paint = "White",
 		wheels = "Stock",
 		upgrades = { engine = 0, brakes = 0, tires = 0, armor = 0 },
+		paid = spec.price,
 	}
 	publish(player)
 	Analytics.count(player, "CarBought", id)
@@ -276,6 +277,7 @@ function GarageService:Register(player: Player, model: Model): (boolean, string?
 		wheels = "Stock",
 		upgrades = { engine = 0, brakes = 0, tires = 0, armor = 0 },
 		mods = CarMods.decode(model:GetAttribute("Mods")),
+		paid = price,
 	}
 	local skin = model:FindFirstChild("Skin")
 	local paint = skin and skin:FindFirstChild("Paint")
@@ -298,6 +300,33 @@ function GarageService:Register(player: Player, model: Model): (boolean, string?
 	publish(player)
 	Analytics.count(player, "CarRegistered", id)
 	return true, nil
+end
+
+-- What the player once paid for this car of theirs (nil in old saves), and whether it is theirs at all.
+function GarageService:Paid(player: Player, model: Model): (boolean, number?)
+	local data = DataService:GetData(player)
+	local guid = model:GetAttribute("CarGuid")
+	local car = if data and type(guid) == "string" then data.ownedCars[guid] else nil
+	if car == nil or model:GetAttribute("OwnerUserId") ~= player.UserId then
+		return false, nil
+	end
+	return true, car.paid
+end
+
+-- Sold: the car is out of the player's garage for good. The caller pays and takes the model away. False when it is not
+-- theirs (any more), so nothing is paid twice.
+function GarageService:Forget(player: Player, model: Model): boolean
+	local data = DataService:GetData(player)
+	if data == nil or not GarageService:Paid(player, model) then
+		return false
+	end
+	data.ownedCars[model:GetAttribute("CarGuid") :: string] = nil
+	if active[player] == model then
+		active[player] = nil
+	end
+	model:SetAttribute("CarGuid", nil)
+	publish(player)
+	return true
 end
 
 -- What a garage did to one of the player's cars.

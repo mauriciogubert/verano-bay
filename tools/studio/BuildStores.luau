@@ -1,5 +1,6 @@
 -- Studio tool: gun stores, clothing stores, barbershops and safehouses you can walk into, all over the city.
 --   require(game.ServerStorage.Tools.BuildStores:Clone()).build()       run after BuildDistricts and BuildPolice; safe to run again
+-- (then run BuildSafeDoors: a rebuilt safehouse has no doors)
 -- Buildings come from Kit_Stores (ServerStorage.Kit.SV_*); real guns and armor hang inside them.
 -- Tags it leaves for the game: ShopCounter / Barber / ClothesCounter (counters), Armory, Closet, ClerkSpot,
 -- StoreFront (map blip: Kind, Label), SafehouseZone, SafehouseBed (attribute Safehouse), ContractBoard.

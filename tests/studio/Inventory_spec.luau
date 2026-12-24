@@ -17,6 +17,7 @@ return function(Shared: Instance): { [string]: () -> () }
 		for address, stack in model do
 			assert(I.accepts(address, stack.id), `{stack.id} lies in {address}`)
 			assert(stack.n >= 1 and stack.n <= I.stackAt(address, stack.id), `{stack.n} x {stack.id} in {address}`)
+			assert(not stack.loose or I.kindOf(address) == "wheel", `a loose {stack.id} lies in {address}`)
 		end
 	end
 
@@ -182,6 +183,7 @@ return function(Shared: Instance): { [string]: () -> () }
 		["nothing is ever duplicated or lost in 2,000 random moves"] = function()
 			local rng = Random.new(4242)
 			local m = I.starting({ P9 = true, MX = true, SR1 = true, FRAG = true })
+			assert(I.addLoose(m, "K7") ~= nil, "a loose gun among them")
 			for id, n in { bar = 37, soda = 23, medkit = 14, plate = 11 } do
 				expect.eq(I.add(m, id, n), 0)
 			end
@@ -206,8 +208,64 @@ return function(Shared: Instance): { [string]: () -> () }
 				moved += if ok then 1 else 0
 				expect.deepEq(totals(m), before)
 				sound(m)
+				expect.eq(I.isLoose(m, "K7"), true, "still loose")
 			end
 			assert(moved > 200, `only {moved} moves happened`)
+		end,
+		["a loose gun: a free hotbar slot or nothing, one of each"] = function()
+			local m: any = { w1 = { id = "P9", n = 1 }, ["s:K7"] = { id = "K7", n = 1 } }
+			expect.eq(I.addLoose(m, "M4"), "w2")
+			expect.deepEq(m.w2, { id = "M4", n = 1, loose = true })
+			expect.eq(I.isLoose(m, "M4"), true)
+			expect.eq(I.isLoose(m, "P9"), false, "owned")
+			expect.eq(I.isLoose(m, "MX"), false, "not there")
+			expect.eq(I.addLoose(m, "M4"), nil, "a second one")
+			expect.eq(I.addLoose(m, "K7"), nil, "owned, in the stash")
+			expect.eq(I.addLoose(m, "bar"), nil, "not a gun")
+			for i = 3, 8 do
+				m[`w{i}`] = { id = "bar", n = 10 }
+			end
+			expect.eq(I.addLoose(m, "MX"), nil, "full")
+			expect.eq(I.count(m, "MX"), 0)
+		end,
+		["a loose gun moves on the hotbar, never into the stash"] = function()
+			local m: any = {
+				w1 = { id = "M4", n = 1, loose = true },
+				w2 = { id = "P9", n = 1 },
+				["s:MX"] = { id = "MX", n = 1 },
+			}
+			expect.eq((I.move(m, "w1", "s:M4")), false, "into the stash")
+			expect.eq((I.quickMove(m, "w1")), false, "quick move")
+			expect.eq((I.move(m, "s:MX", "w1")), false, "pushed out by a gun from the stash")
+			expect.eq(m.w1.loose, true)
+			expect.eq((I.move(m, "w1", "w5")), true, "empty slot")
+			expect.eq(m.w5.loose, true)
+			expect.eq((I.move(m, "w2", "w5")), true, "swap")
+			expect.eq(m.w2.id, "M4")
+			expect.eq(m.w2.loose, true)
+			expect.eq(m.w5.loose, nil)
+			expect.eq(I.wheelView(m, nil)[2].loose, true, "the wheel knows")
+			expect.eq(I.copy(m).w2.loose, true, "copy")
+		end,
+		["reconcile keeps loose guns, and a bought one stops being loose"] = function()
+			local m: any = { w1 = { id = "M4", n = 1, loose = true }, w2 = { id = "K7", n = 1, loose = true } }
+			I.reconcile(m, { K7 = true }, 1)
+			expect.deepEq(m.w1, { id = "M4", n = 1, loose = true })
+			expect.deepEq(m.w2, { id = "K7", n = 1 })
+			expect.deepEq(I.dropLoose(m), { "M4" })
+			expect.eq(m.w1, nil)
+			expect.eq(m.w2.id, "K7")
+			expect.deepEq(I.dropLoose(m), {}, "nothing left")
+		end,
+		["validate keeps the loose flag on hotbar guns only"] = function()
+			local m = I.validate({
+				w1 = { id = "M4", n = 1, loose = true },
+				w2 = { id = "bar", n = 2, loose = true },
+				w3 = { id = "P9", n = 1, loose = "yes" },
+				["s:MX"] = { id = "MX", n = 1, loose = true },
+				b1 = { id = "K7", n = 1, loose = true },
+			})
+			expect.deepEq(m, { w1 = { id = "M4", n = 1, loose = true }, w3 = { id = "P9", n = 1 } })
 		end,
 		["worn gear adds up by region; the stash adds nothing"] = function()
 			local m: any = {}

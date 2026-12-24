@@ -70,6 +70,11 @@ function InventoryStore.use(address: string)
 	Net.fireServer("InvUse", address)
 end
 
+-- Drops what lies in a slot on the ground. Nothing changes here until the server answers with an InvSync.
+function InventoryStore.drop(address: string)
+	Net.fireServer("InvDrop", address)
+end
+
 -- Asks for a move (to "q": quick move) and shows it right away if the rules allow it.
 function InventoryStore.move(from: string, to: string, n: number): (boolean, string?)
 	local model = Inventory.copy(InventoryStore.model)

@@ -5,13 +5,16 @@
 --   "s:<item id>" the stash: everything else they own. It is only reached at an armory (hotbar) or a closet (worn).
 -- The same table is saved as it is (string keys only), sent to the client, and changed by the server.
 -- Weapons, gear and bags are one of a kind. The back slot always shows the player's bag tier and never moves.
+-- A stack with loose = true is a gun that is carried but not owned (taken off a body, or picked up). It lives on the
+-- hotbar only: never in the stash, and it is gone with the life or the visit (Inventory.dropLoose).
 
 local Items = require("../Config/Items")
 local Weapons = require("../Config/Weapons")
 
-export type Stack = { id: string, n: number }
+export type Stack = { id: string, n: number, loose: boolean? }
 export type Model = { [string]: Stack }
-export type WheelEntry = { id: string, n: number, at: string? } -- at: the slot it lives in (nil for a police kit gun)
+-- at: the slot it lives in (nil for a police kit gun). loose: carried, not owned.
+export type WheelEntry = { id: string, n: number, at: string?, loose: boolean? }
 
 local Inventory = {}
 
@@ -99,6 +102,42 @@ end
 function Inventory.carries(model: Model, id: string): boolean
 	local at = Inventory.find(model, id)
 	return at ~= nil and Inventory.kindOf(at) == "wheel"
+end
+
+-- Is this gun carried without being owned?
+function Inventory.isLoose(model: Model, id: string): boolean
+	local at = Inventory.find(model, id)
+	local stack = if at ~= nil then model[at] else nil
+	return stack ~= nil and stack.loose == true
+end
+
+-- Puts a gun that is not owned on a free hotbar slot. Returns the slot, or nil when there is none or they have one.
+function Inventory.addLoose(model: Model, id: string): string?
+	local def = Items.list[id]
+	if def == nil or def.kind ~= "weapon" or Inventory.count(model, id) > 0 then
+		return nil
+	end
+	for i = 1, Inventory.WHEEL do
+		local address = `w{i}`
+		if model[address] == nil then
+			model[address] = { id = id, n = 1, loose = true }
+			return address
+		end
+	end
+	return nil
+end
+
+-- Takes every loose gun away. Returns which.
+function Inventory.dropLoose(model: Model): { string }
+	local gone: { string } = {}
+	for address, stack in Inventory.copy(model) do
+		if stack.loose then
+			model[address] = nil
+			table.insert(gone, stack.id)
+		end
+	end
+	table.sort(gone)
+	return gone
 end
 
 -- Where new things go: gear to the stash, the rest onto the hotbar first.
@@ -202,6 +241,9 @@ function Inventory.move(model: Model, from: string, to: string, n: number?): (bo
 	if not Inventory.accepts(to, a.id) then
 		return false, "it does not go there"
 	end
+	if a.loose and Inventory.kindOf(to) ~= "wheel" then
+		return false, "that gun isn't yours to keep"
+	end
 	local amount = if n == nil or n <= 0 then a.n else math.min(math.floor(n), a.n)
 	amount = math.min(amount, Inventory.stackAt(to, a.id))
 	if amount < 1 then
@@ -222,6 +264,9 @@ function Inventory.move(model: Model, from: string, to: string, n: number?): (bo
 			model[from], model[to] = b, a
 			return true, nil
 		end
+		if b.loose then
+			return false, "the gun in that slot isn't yours to keep"
+		end
 		local home = Inventory.stashOf(b.id)
 		local there = model[home]
 		local have = if there ~= nil then there.n else 0
@@ -234,7 +279,7 @@ function Inventory.move(model: Model, from: string, to: string, n: number?): (bo
 		return true, nil
 	end
 	if b == nil then
-		model[to] = { id = a.id, n = amount }
+		model[to] = { id = a.id, n = amount, loose = a.loose }
 		lift(amount)
 		return true, nil
 	end
@@ -299,13 +344,18 @@ function Inventory.use(model: Model, address: string): (string?, string?)
 	return nil, nil
 end
 
--- Makes the model agree with what the save owns: every owned weapon is in it once, no other weapon is, and the back slot
--- shows the bag tier. A new weapon takes a free hotbar slot, or goes to the stash.
+-- Makes the model agree with what the save owns: every owned weapon is in it once, no other weapon is but the loose
+-- ones (bought, a loose gun becomes an owned one where it lies), and the back slot shows the bag tier. A new weapon
+-- takes a free hotbar slot, or goes to the stash.
 function Inventory.reconcile(model: Model, owned: { [string]: boolean }, bagTier: number): Model
 	for address, stack in Inventory.copy(model) do
 		local def = Items.list[stack.id]
-		if def ~= nil and def.kind == "weapon" and owned[def.id] ~= true then
-			model[address] = nil
+		if def ~= nil and def.kind == "weapon" then
+			if owned[def.id] == true then
+				model[address].loose = nil
+			elseif not stack.loose then
+				model[address] = nil
+			end
 		end
 	end
 	for _, id in Weapons.order do
@@ -364,7 +414,13 @@ function Inventory.validate(raw: any): Model
 		if unique(def) and Inventory.count(model, def.id) > 0 then
 			continue
 		end
-		local clean = { id = def.id, n = math.floor(stack.n) }
+		local clean: Stack = { id = def.id, n = math.floor(stack.n) }
+		if stack.loose == true then
+			if def.kind ~= "weapon" or Inventory.kindOf(address) ~= "wheel" then
+				continue
+			end
+			clean.loose = true
+		end
 		if Inventory.accepts(address, def.id) then
 			clean.n = math.min(clean.n, Inventory.stackAt(address, def.id))
 			model[address] = clean
@@ -381,7 +437,7 @@ end
 function Inventory.copy(model: Model): Model
 	local copy: Model = {}
 	for address, stack in model do
-		copy[address] = { id = stack.id, n = stack.n }
+		copy[address] = { id = stack.id, n = stack.n, loose = stack.loose }
 	end
 	return copy
 end
@@ -434,7 +490,7 @@ function Inventory.wheelView(model: Model, kit: { string }?): { [number]: WheelE
 		for i = 1, Inventory.WHEEL do
 			local stack = model[`w{i}`]
 			if stack ~= nil then
-				view[i] = { id = stack.id, n = stack.n, at = `w{i}` }
+				view[i] = { id = stack.id, n = stack.n, at = `w{i}`, loose = stack.loose }
 			end
 		end
 		return view

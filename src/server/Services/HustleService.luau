@@ -1,6 +1,7 @@
 --!strict
--- HustleService: side jobs by text. Now and then Rico (Config/Phone.hustle) wants a certain car brought to a garage, or a
--- package taken across town against the clock. HustleAnswer takes or refuses it; HustleAsk calls him for one.
+-- HustleService: side jobs by text. Now and then Rico (Config/Phone.hustle) wants a certain car in a certain color, or
+-- a package taken across town against the clock. The car goes into the nearest gold garage, where CarBuyerService asks
+-- here whether it is the one. HustleAnswer takes or refuses a job; HustleAsk calls him for one.
 -- PhoneSync "hustle": { state = "offer" | "on" | "done" | "over", text, at?, label?, ends?, pay? }.
 
 local CollectionService = game:GetService("CollectionService")
@@ -9,18 +10,18 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config.Phone)
-local CarMods = require(ReplicatedStorage.Shared.Logic.CarMods)
+local Garage = require(ReplicatedStorage.Shared.Logic.Garage)
 local Logic = require(ReplicatedStorage.Shared.Logic.Phone)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Vehicles = require(ReplicatedStorage.Shared.Config.Vehicles)
 local EconomyService = require(script.Parent.EconomyService)
 local HeatService = require(script.Parent.HeatService)
-local VehicleService = require(script.Parent.VehicleService)
+local TrafficService = require(script.Parent.TrafficService)
+local GarageCars = require(script.Parent.Parent.Util.GarageCars)
 local Notify = require(script.Parent.Parent.Util.Notify)
 local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
 
 local H = Config.hustle
-local CAR_RANGE = 34 -- from the garage's bay
 local ASK_WAIT = 90
 
 type Spot = { at: Vector3, label: string }
@@ -29,7 +30,7 @@ type Job = {
 	stage: string, -- "offer" | "fetch" | "bring"
 	from: Spot?,
 	to: Spot,
-	car: string?,
+	order: Garage.Order?, -- the car he wants
 	pay: number,
 	seconds: number,
 	ends: number,
@@ -41,8 +42,8 @@ local jobs: { [Player]: Job } = {}
 local nextAt: { [Player]: number } = {}
 local askedAt: { [Player]: number } = {}
 local fronts: { Spot } = {}
-local bays: { Spot } = {}
-local kinds: { string } = {}
+local buyers: { Spot } = {} -- the gold garages
+local orders: { Garage.Order } = {}
 local rng = Random.new()
 
 local function tell(player: Player, state: string, text: string, job: Job?, at: Spot?)
@@ -66,6 +67,7 @@ local function drop(player: Player)
 	if job and job.marker then
 		job.marker:Destroy()
 	end
+	TrafficService:Want(player, nil)
 	wait(player)
 end
 
@@ -142,6 +144,22 @@ local function far(from: Vector3, list: { Spot }, least: number, most: number): 
 	return if #fit > 0 then fit[rng:NextInteger(1, #fit)] else nil
 end
 
+local function nearest(from: Vector3, list: { Spot }): Spot?
+	local best: Spot?, away = nil, math.huge
+	for _, spot in list do
+		local d = (spot.at - from).Magnitude
+		if d < away then
+			best, away = spot, d
+		end
+	end
+	return best
+end
+
+-- "Toyoda Camri in red"
+local function named(order: Garage.Order): string
+	return `{Vehicles[order.id].displayName} in {order.color}`
+end
+
 local function offer(player: Player, kind: string?): boolean
 	local pos = PlayerPositions.of(player)
 	if pos == nil or jobs[player] then
@@ -150,24 +168,23 @@ local function offer(player: Player, kind: string?): boolean
 	local job: Job? = nil
 	local text = ""
 	local shown: Spot? = nil
-	if kind == "car" or (kind == nil and rng:NextNumber() < 0.5 and #kinds > 0) then
-		local to = far(pos, bays, 500, 3500)
-		local id = kinds[rng:NextInteger(1, #kinds)]
-		if to and Vehicles[id] then
-			local pay = Logic.carPay(CarMods.worth(Vehicles[id]))
+	if kind == "car" or (kind == nil and rng:NextNumber() < 0.5 and #buyers > 0) then
+		local to = nearest(pos, buyers)
+		if to and #orders > 0 then
+			local order = orders[rng:NextInteger(1, #orders)]
+			local pay = Garage.jobPay(Vehicles[order.id])
 			job = {
 				kind = "car",
 				stage = "offer",
 				from = nil,
 				to = to,
-				car = id,
+				order = order,
 				pay = pay,
 				seconds = H.carSeconds,
 				ends = os.clock() + H.answer,
 				marker = nil,
 			}
-			text =
-				`Got a buyer for a {Vehicles[id].displayName}. Any colour, any owner. Bring it to {to.label}: ${pay}. You in?`
+			text = `Got a buyer for a {named(order)}. That color, nothing else. Into {to.label}: ${pay}. You in?`
 			shown = to
 		end
 	else
@@ -180,7 +197,7 @@ local function offer(player: Player, kind: string?): boolean
 				stage = "offer",
 				from = from,
 				to = to,
-				car = nil,
+				order = nil,
 				pay = pay,
 				seconds = seconds,
 				ends = os.clock() + H.answer,
@@ -217,13 +234,14 @@ local function answer(player: Player, yes: boolean)
 		)
 		return
 	end
-	if job.kind == "car" then
+	if job.order then
 		job.stage = "bring"
 		job.ends = os.clock() + job.seconds
+		TrafficService:Want(player, job.order.id, job.order.looks) -- one will drive by
 		tell(
 			player,
 			"on",
-			`Find a {Vehicles[job.car :: string].displayName}, lose the police, drive it into {job.to.label}.`,
+			`Find a {named(job.order)}, or paint one. Lose the police, drive it into {job.to.label}.`,
 			job,
 			job.to
 		)
@@ -263,33 +281,28 @@ local function step(player: Player, now: number)
 			"over",
 			if job.stage == "offer" then "Too slow. Found somebody else." else "Time's up. The buyer walked."
 		)
-		return
 	end
-	if job.kind == "car" and job.stage == "bring" then
-		local model = VehicleService:DrivenBy(player)
-		local root = if model then model.PrimaryPart else nil
-		if
-			model
-			and root
-			and model:GetAttribute("VehicleId") == job.car
-			and (root.Position - job.to.at).Magnitude < CAR_RANGE
-		then
-			if model:GetAttribute("PersonalCar") == true then
-				if model:GetAttribute("HustleTold") ~= true then
-					model:SetAttribute("HustleTold", true)
-					tell(player, "on", "Not your own car. I don't want your papers anywhere near this.", job, job.to)
-				end
-			elseif HeatService:GetHeat(player) == 0 then
-				VehicleService:Eject(model)
-				task.delay(0.6, function()
-					if model.Parent then
-						VehicleService:Despawn(model)
-					end
-				end)
-				done(player, job)
-			end
-		end
+end
+
+-- Is this the car Rico is waiting for? "job": yes. "color": the right one in the wrong color.
+function HustleService:Match(player: Player, model: Model): string?
+	local job = jobs[player]
+	local order = if job and job.stage == "bring" then job.order else nil
+	local spec = GarageCars.spec(model)
+	if order == nil or spec == nil or spec.id ~= order.id then
+		return nil
 	end
+	return if GarageCars.color(model, spec) == order.color then "job" else "color"
+end
+
+-- The buyer has it: Rico pays. The caller takes the car away. False when it is not the one.
+function HustleService:Deliver(player: Player, model: Model): boolean
+	local job = jobs[player]
+	if job == nil or HustleService:Match(player, model) ~= "job" then
+		return false
+	end
+	done(player, job)
+	return true
 end
 
 function HustleService:Init()
@@ -342,20 +355,12 @@ function HustleService:Start()
 			})
 		end
 	end
-	for _, bay in CollectionService:GetTagged("ModShop") do
-		if bay:IsA("BasePart") and bay:GetAttribute("Blip") == true then
-			table.insert(bays, { at = bay.Position, label = `Torque Bros, {Logic.area(bay.Position)}` })
+	for _, bay in CollectionService:GetTagged("GoldGarage") do
+		if bay:IsA("BasePart") then
+			table.insert(buyers, { at = bay.Position, label = `the gold garage in {Logic.area(bay.Position)}` })
 		end
 	end
-	-- Only cars that are parked somewhere.
-	local seen = {}
-	for _, copy in CollectionService:GetTagged("ParkedCar") do
-		local id = copy:GetAttribute("Spec")
-		if type(id) == "string" and not seen[id] and Vehicles[id] and Vehicles[id].price > 0 then
-			seen[id] = true
-			table.insert(kinds, id)
-		end
-	end
+	orders = Garage.orders()
 	task.spawn(function()
 		while task.wait(0.5) do
 			local now = os.clock()

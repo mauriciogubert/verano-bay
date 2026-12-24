@@ -129,6 +129,39 @@ function TrafficLogic.lookFor(id: number): (string, number)
 	return chosen.id, roll % common + 1
 end
 
+-- The color indexes lookFor can give a car of the mix with this paint.
+function TrafficLogic.looksOf(paint: string?): { number }
+	if paint == "spec" then
+		return { 0 }
+	end
+	local first, last = 1, Traffic.commonColors
+	if paint == "bright" then
+		first, last = Traffic.commonColors + 1, #Traffic.colors
+	end
+	local list = {}
+	for i = first, last do
+		table.insert(list, i)
+	end
+	return list
+end
+
+-- Up to `most` traffic ids that look like this, searched upward from `from`. The look follows from the id, so a certain
+-- car in a certain color is a matter of the right id.
+function TrafficLogic.idsFor(specId: string, looks: { number }, from: number, most: number): { number }
+	local ids = {}
+	for i = 0, 65534 do
+		local id = (from + i) % 65535 + 1
+		local spec, color = TrafficLogic.lookFor(id)
+		if spec == specId and table.find(looks, color) then
+			table.insert(ids, id)
+			if #ids >= most then
+				break
+			end
+		end
+	end
+	return ids
+end
+
 -- Snapshot packing: 7 bytes per car (id u16, edge u16, progress u16 as a fraction of
 -- the edge's length, speed u8 in studs/s).
 TrafficLogic.BYTES_PER_CAR = 7

@@ -1,7 +1,7 @@
 --!strict
 -- InventoryService: owns every player's inventory (data.inventory, a Logic/Inventory model) and what it does to them.
---   * Clients ask through InvMove, InvUse, InvBandage and InvEquip; every answer is an InvSync with the whole model, so a refused
---     or bogus request simply puts the client's picture right again.
+--   * Clients ask through InvMove, InvUse, InvDrop, InvBandage and InvEquip; every answer is an InvSync with the whole
+--     model, so a refused or bogus request simply puts the client's picture right again.
 --   * Weapons stay Tools (WeaponService): the model only says which wheel slot each owned one sits in. It follows
 --     data.ownedWeapons and data.bagTier by itself (attributes OwnedWeapons and BagCap announce changes).
 --   * On police duty the wheel shows the kit instead of the player's own guns, which can't be moved meanwhile.
@@ -9,6 +9,11 @@
 --     closet (tag Closet: whatever is worn).
 --   * Worn gear guards its regions (Logic/Armor), full at the start of a life. A piece taken off keeps its damage until the
 --     next life, so changing clothes repairs nothing. It shows on the body (Util/WornGear).
+--   * A loose gun (looted off a body or picked up) is carried, not owned: it works from the hotbar, can't go in the
+--     stash or be bought rounds for, and is lost with its rounds on death, arrest or leaving. Buying it makes it owned.
+--   * InvDrop puts a hotbar stack on the ground (Util/Pickups) for anybody to take. An owned gun can't be given away
+--     like that, or one purchase would arm the whole server: it goes back to the stash, and only its owner can pick it
+--     up again.
 -- Player attributes set here: QteForgive, QteWindow (read by the quick-time events), ReloadMul, SpeedMul, Quiet, and
 -- SprintBoostUntil (server time). HealthService publishes the armor.
 
@@ -21,13 +26,17 @@ local Armor = require(Shared.Logic.Armor)
 local Items = require(Shared.Config.Items)
 local Inventory = require(Shared.Logic.Inventory)
 local Limbs = require(Shared.Logic.Limbs)
+local LootLogic = require(Shared.Logic.Loot)
+local Weapons = require(Shared.Config.Weapons)
 local Net = require(Shared.Net.Net)
 local DataService = require(script.Parent.DataService)
 local HealthService = require(script.Parent.HealthService)
+local QteService = require(script.Parent.QteService)
 local WeaponService = require(script.Parent.WeaponService)
 local HandItems = require(script.Parent.Parent.Util.HandItems)
 local Near = require(script.Parent.Parent.Util.Near)
 local Notify = require(script.Parent.Parent.Util.Notify)
+local Pickups = require(script.Parent.Parent.Util.Pickups)
 local WornGear = require(game:GetService("ReplicatedStorage").Shared.Util.WornGear)
 
 local REACH = 14 -- studs from an armory or a closet
@@ -80,6 +89,19 @@ local function canAct(player: Player): boolean
 		return false
 	end
 	return player:GetAttribute("Jailed") ~= true
+end
+
+-- Both hands free to drop, pick up or search? And why not (nil: no need to say).
+function InventoryService:CanHandle(player: Player): (boolean, string?)
+	local humanoid = humanoidOf(player)
+	if modelOf(player) == nil or humanoid == nil or not canAct(player) or QteService:IsActive(player) then
+		return false, nil
+	elseif onDuty(player) then
+		return false, "Not while you're on duty"
+	elseif humanoid.SeatPart ~= nil then
+		return false, "Get out first"
+	end
+	return true, nil
 end
 
 local function sync(player: Player)
@@ -250,6 +272,138 @@ function InventoryService:Take(player: Player, id: string, n: number?): number
 		sync(player)
 	end
 	return taken
+end
+
+-- A gun off a body or off the ground. "gun": it is on the hotbar now, loose. "rounds": they have one already, so only
+-- its rounds went in (the second result says how many). "full": no free slot. nil: not possible now.
+function InventoryService:GiveLoose(player: Player, id: string, rounds: number): (string?, number)
+	local data = DataService:GetData(player)
+	local def = Weapons.list[id]
+	if data == nil or def == nil or def.policeOnly or onDuty(player) or player:GetAttribute("Jailed") == true then
+		return nil, 0
+	end
+	local model: Inventory.Model = data.inventory
+	local add = LootLogic.roundsThatFit(id, data.ammo[id] or 0, rounds)
+	if data.ownedWeapons[id] == true or Inventory.count(model, id) > 0 then
+		if add > 0 then
+			WeaponService:AddAmmo(player, id, add)
+		end
+		return "rounds", add
+	end
+	if Inventory.addLoose(model, id) == nil then
+		return "full", 0
+	end
+	data.ammo[id] = add -- before the Tool is made: it comes with a full magazine if there are rounds for one
+	WeaponService:SyncTools(player)
+	sync(player)
+	return "gun", add
+end
+
+-- Loose guns and their rounds go: death, arrest, leaving.
+local function loseLoose(player: Player, leaving: boolean?)
+	local data = DataService:GetData(player)
+	if data == nil or type(data.inventory) ~= "table" then
+		return
+	end
+	local gone = Inventory.dropLoose(data.inventory)
+	for _, id in gone do
+		data.ammo[id] = nil
+	end
+	if #gone > 0 and not leaving then
+		WeaponService:SyncTools(player)
+		sync(player)
+	end
+end
+
+-- Somebody takes a pickup. True when nothing of it is left.
+local function takePickup(who: Player, item: Pickups.Pickup): boolean
+	local model = modelOf(who)
+	local def = Items.list[item.id]
+	local ok, why = InventoryService:CanHandle(who)
+	if not ok or model == nil then
+		if why then
+			Notify.send(who, why, "info")
+		end
+		return false
+	end
+	if item.owner == who then -- it has been in the stash all along
+		local stash = Inventory.stashOf(item.id)
+		if model[stash] ~= nil then
+			local moved, reason = Inventory.quickMove(model, stash)
+			if not moved then
+				Notify.send(who, reason or "Your eight slots are full", "info")
+				return false
+			end
+			WeaponService:SyncTools(who)
+			sync(who)
+		end
+		return true
+	elseif def.kind == "weapon" then
+		local what, added = InventoryService:GiveLoose(who, item.id, item.rounds)
+		if what == "gun" then
+			Notify.send(who, `{def.name}, until you lose it`, "good")
+			return true
+		elseif what == "rounds" and added > 0 then
+			Notify.send(who, `+{added} {def.name} rounds`, "good")
+			return true
+		elseif what == "rounds" then
+			Notify.send(who, "You already have one", "info")
+		elseif what == "full" then
+			Notify.send(who, "Your eight slots are full", "info")
+		end
+		return false
+	end
+	local got = InventoryService:Give(who, item.id, item.n)
+	item.n -= got
+	if got == 0 then
+		Notify.send(who, "You can't carry more of those", "info")
+	end
+	return item.n <= 0
+end
+
+-- Leaves something on the ground under pos for anybody (what a looter has no room for). past: not on top of this.
+function InventoryService:PutDown(pos: Vector3, id: string, n: number, rounds: number, by: Player?, past: Instance?)
+	local floor = Pickups.floorAt(pos, if past then { past } else nil) or pos
+	Pickups.put(floor, { id = id, n = n, rounds = rounds }, by, takePickup)
+end
+
+local function onDrop(player: Player, address: string)
+	local data = DataService:GetData(player)
+	local model = modelOf(player)
+	local character = player.Character
+	if data == nil or model == nil then
+		return
+	end
+	local stack = model[address]
+	local ok, why = InventoryService:CanHandle(player)
+	local pos = if character then Pickups.inFront(character) else nil
+	if why then
+		Notify.send(player, why, "info")
+	end
+	if not ok or stack == nil or pos == nil or Inventory.kindOf(address) ~= "wheel" then
+		sync(player)
+		return
+	end
+	local id, n = stack.id, stack.n
+	local def = Items.list[id]
+	if def.kind == "consumable" then
+		model[address] = nil
+		if Inventory.count(model, id) == 0 and character and HandItems.held(character) == id then
+			HandItems.drop(player)
+		end
+		Pickups.put(pos, { id = id, n = n, rounds = 0 }, player, takePickup)
+	elseif stack.loose then
+		local rounds = data.ammo[id] or 0
+		model[address] = nil
+		data.ammo[id] = nil
+		WeaponService:SyncTools(player)
+		Pickups.put(pos, { id = id, n = 1, rounds = rounds }, player, takePickup)
+	elseif Inventory.move(model, address, Inventory.stashOf(id)) then
+		WeaponService:SyncTools(player)
+		Pickups.put(pos, { id = id, n = 1, rounds = 0, owner = player }, player, takePickup)
+		Notify.send(player, `Your {def.name} stays yours. It waits at the armory if you leave it`, "info")
+	end
+	sync(player)
 end
 
 -- Whether a consumable would do anything now, and why not.
@@ -443,7 +597,14 @@ local function onLoaded(player: Player)
 	if data == nil then
 		return
 	end
+	-- What was only carried ended with the last visit, and rounds for guns that are gone with it.
 	data.inventory = Inventory.validate(data.inventory)
+	Inventory.dropLoose(data.inventory)
+	for _, id in Weapons.order do
+		if data.ownedWeapons[id] ~= true then
+			data.ammo[id] = nil
+		end
+	end
 	reconcile(player)
 	dress(player)
 end
@@ -457,10 +618,12 @@ end
 function InventoryService:Init()
 	Net.onServerEvent("InvMove", onMove)
 	Net.onServerEvent("InvUse", onUse)
+	Net.onServerEvent("InvDrop", onDrop)
 	Net.onServerEvent("InvBandage", onBandage)
 	Net.onServerEvent("InvEquip", onEquip)
 	local function setup(player: Player)
 		player.CharacterAdded:Connect(function(character)
+			loseLoose(player) -- a new life: only death makes a new character
 			character:WaitForChild("Humanoid", 10)
 			if player.Character == character then
 				dress(player)
@@ -468,6 +631,9 @@ function InventoryService:Init()
 		end)
 		player:GetAttributeChangedSignal("Jailed"):Connect(function()
 			HandItems.drop(player)
+			if player:GetAttribute("Jailed") == true then
+				loseLoose(player)
+			end
 		end)
 		for _, attribute in { "OwnedWeapons", "BagCap" } do
 			player:GetAttributeChangedSignal(attribute):Connect(function()
@@ -483,6 +649,7 @@ function InventoryService:Init()
 		setup(player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
+		loseLoose(player, true) -- not saved, if the save is still open; onLoaded strips it otherwise
 		states[player] = nil
 	end)
 	DataService.Loaded:Connect(onLoaded)

@@ -37,6 +37,7 @@ local HeatService = require(script.Parent.HeatService)
 local PoliceAIService = require(script.Parent.PoliceAIService)
 local Analytics = require(script.Parent.Parent.Util.Analytics)
 local Notify = require(script.Parent.Parent.Util.Notify)
+local PlayerPositions = require(script.Parent.Parent.Util.PlayerPositions)
 local Prison = require(ReplicatedStorage.Shared.Logic.Prison)
 
 local CAUGHT_PENALTY = 20
@@ -56,6 +57,7 @@ local lastBounty: { [string]: number } = {} -- "copUserId:suspectUserId" -> os.c
 
 local CUFF_SPEED = 3
 local CUFF_RANGE = 10
+local CHEST = Vector3.new(0, 2, 0) -- over the furniture: nobody is caught through a safehouse wall
 
 local function flat(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z)
@@ -242,6 +244,9 @@ local function onCuff(suspect: Player, cop: Player)
 	if a == nil or b == nil or (a.Position - b.Position).Magnitude > CUFF_RANGE then
 		return
 	end
+	if PlayerPositions.walled(a.Position + CHEST, b.Position + CHEST) then
+		return
+	end
 	if player_jailed(suspect) then
 		if cuffable(suspect) then
 			ArrestService:Caught(suspect, `{cop.DisplayName} took you back.`)
@@ -348,6 +353,7 @@ local function tick(dt: number)
 					and ohum
 					and ohum.Health > 0
 					and (oroot.Position - root.Position).Magnitude <= Police.bustFootRadius
+					and not PlayerPositions.walled(oroot.Position + CHEST, root.Position + CHEST)
 				then
 					near = true
 					break

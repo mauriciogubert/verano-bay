@@ -2481,8 +2481,6 @@ street|drink 3167.4 3.6 187.8 86
 street|talk 3157.0 3.6 150.1 236|talk 3160.2 3.6 152.2 56
 street|browse 3154.3 3.6 142.0 106
 street|drink 2450.0 3.6 491.8 216
-worker|stand 2954.3 4.0 -11.2 106
-worker|text 2937.9 4.0 -1.3 336
 street|talk 2842.8 3.6 -747.4 240|talk 2846.1 3.6 -745.5 60
 street|browse 3361.2 4.0 -424.4 106
 street|drink 2866.8 3.6 -2.2 196
@@ -2623,7 +2621,6 @@ vendor|serve 2349.8 3.6 -514.9 196
 street|browse 2351.1 3.6 -508.6 16
 street|talk 2151.3 3.6 -338.4 43|listen 2148.7 3.6 -341.2 223
 street|talk 2135.5 3.6 -334.3 53|listen 2132.4 3.6 -336.6 233
-street|sitTalk 3007.4 4.3 353.5 118|sit 3008.2 4.3 356.4 94
 street|browse 3042.0 3.6 99.4 16
 street|talk 2806.9 3.6 594.5 290|listen 2810.5 3.6 593.2 110
 street|talk 2844.9 3.6 -232.6 115|listen 2841.5 3.6 -231.0 295

@@ -23,10 +23,31 @@ function Crowd.build()
 	local function one(list)
 		return list[rng:NextInteger(1, #list)]
 	end
+	-- Garages and the way into them stay free (BuildGarages and BuildSafeGarages have run by now).
+	local bays = {}
+	for _, tag in { "SilverGarage", "GoldGarage", "ModShop" } do
+		for _, bay in game:GetService("CollectionService"):GetTagged(tag) do
+			if bay:IsA("BasePart") and bay:IsDescendantOf(Workspace) then
+				table.insert(bays, { bay = bay, lane = if tag == "ModShop" then 24 else 60 })
+			end
+		end
+	end
+	local function driveway(p)
+		for _, b in bays do
+			local q, half = b.bay.CFrame:PointToObjectSpace(p), b.bay.Size / 2
+			if math.abs(q.X) < half.X + 3 and q.Z < half.Z + 3 and q.Z > -half.Z - b.lane and math.abs(q.Y) < 12 then
+				return true
+			end
+		end
+		return false
+	end
 	-- A standing place near cf * (x, z): level ground, off the road, nothing solid there. Returns the root position.
 	local function stand(cf, x, z)
 		tried += 1
 		local p = (cf * CFrame.new(x, 0, z)).Position
+		if driveway(p) then
+			return nil
+		end
 		local hit = Workspace:Raycast(p + Vector3.new(0, 6, 0), Vector3.new(0, -9, 0))
 		if not hit or hit.Normal.Y < 0.9 or NOT_HERE[hit.Instance.Name] or math.abs(hit.Position.Y - p.Y) > 1.9 or hit.Material == Enum.Material.Water then
 			return nil

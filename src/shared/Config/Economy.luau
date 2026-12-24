@@ -49,6 +49,8 @@ return {
 		savings = "Gameplay",
 		bill = "Gameplay",
 		hustle = "Gameplay",
+		carSale = "Gameplay",
+		loot = "Gameplay",
 		scan = "Gameplay",
 		debug = "Gameplay",
 	},

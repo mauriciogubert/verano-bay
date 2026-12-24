@@ -27,6 +27,8 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
+local Garages = require(Shared.Config.Garages)
+local Railway = require(Shared.Config.Railway)
 local Traffic = require(Shared.Config.Traffic)
 local Vehicles = require(Shared.Config.Vehicles)
 local TrafficLogic = require(Shared.Logic.TrafficLogic)
@@ -173,6 +175,9 @@ for _, headway in Traffic.headways do
 	})
 end
 local rng = Random.new()
+-- A car somebody is looking for (HustleService): now and then one of the cars that appear near them is it.
+type Want = { specId: string, looks: { number }, at: number, id: number? }
+local searches: { [Player]: Want } = {}
 local stats = {
 	promotions = 0,
 	demotions = 0,
@@ -461,8 +466,9 @@ local function allocId(): number
 	error("[Traffic] out of agent ids")
 end
 
-local function newAgent(edge: Edge, progress: number, speed: number, place: Trips.Place?): Agent
-	local id = allocId()
+-- as: the id it gets, and with it its looks (free, see wantedId); nil: the next one.
+local function newAgent(edge: Edge, progress: number, speed: number, place: Trips.Place?, as: number?): Agent
+	local id = as or allocId()
 	local specId, colorIndex = TrafficLogic.lookFor(id)
 	local spec = Vehicles[specId]
 	local a: Agent = {
@@ -962,6 +968,17 @@ local function collectHazards(now: number)
 				player = driver,
 				car = true,
 			})
+		end
+	end
+	-- Level crossings with no stop line of their own: something stands in each lane while a train is near.
+	for _, c in Railway.CROSSINGS do
+		for _, pos in trainAt do
+			if math.abs(pos.X - c.at[1]) < Railway.CROSSING_CLEAR and math.abs(pos.Z - c.at[2]) < 120 then
+				for _, stop in c.stops do
+					local at = Vector3.new(stop[1], stop[2], stop[3])
+					addHazard({ pos = at, vel = Vector3.zero, reach = 2, long = 1, player = nil, car = true })
+				end
+			end
 		end
 	end
 end
@@ -1945,7 +1962,33 @@ local function leaveGarages(viewers: { PlayerPositions.Viewer })
 	end
 end
 
-local function spawnAround(_now: number)
+-- The id of a car this player is looking for, when it is time for one and none is around.
+local function wantedId(player: Player?, pos: Vector3, now: number): number?
+	local want = if player then searches[player] else nil
+	if want == nil or now < want.at then
+		return nil
+	end
+	for _, a in agents do
+		if a.specId == want.specId and (positionOf(a) - pos).Magnitude < Traffic.spawnRingMax then
+			local _, look = TrafficLogic.lookFor(a.id)
+			if table.find(want.looks, look) then
+				return nil
+			end
+		end
+	end
+	if want.id == nil or agents[want.id] then
+		want.id = nil
+		for _, id in TrafficLogic.idsFor(want.specId, want.looks, rng:NextInteger(0, 65534), 4) do
+			if agents[id] == nil then
+				want.id = id
+				break
+			end
+		end
+	end
+	return want.id
+end
+
+local function spawnAround(now: number)
 	local viewers = PlayerPositions.all()
 	-- Logical cars far from everyone go away. First, so a player who has just moved far gets their places in the cap.
 	for _, a in agents do
@@ -1975,6 +2018,10 @@ local function spawnAround(_now: number)
 		end
 		local target = math.min(Traffic.targetCarsPerPlayer, math.round(lanes / Traffic.laneStudsPerCar))
 		local need = math.min(target - near, Traffic.spawnPerSecondPerPlayer)
+		local special = wantedId(v.player, v.position, now)
+		if special then
+			need = math.max(need, 1)
+		end
 		-- The map is large: draw only from streets near this player.
 		local nearby: { Edge } = {}
 		if need > 0 then
@@ -2033,7 +2080,7 @@ local function spawnAround(_now: number)
 			local bay = if rng:NextNumber() < 0.38 then freeBay(v.position, viewers) else nil
 			if bay then
 				local into = (graph :: RoadGraph.Graph).into[bay.node][1]
-				local a = newAgent(into, into.length, 0, bay)
+				local a = newAgent(into, into.length, 0, bay, special)
 				if a.wander or a.specId == BUS then
 					removeAgent(a, false)
 				else
@@ -2048,11 +2095,16 @@ local function spawnAround(_now: number)
 					local room = math.max(best.edge.length - best.progress - 18, 0)
 					speed = math.min(speed, math.sqrt(Traffic.idm.decel * room))
 				end
-				local a = newAgent(best.edge, best.progress, speed)
+				local a = newAgent(best.edge, best.progress, speed, nil, special)
 				local list = occupancy[best.edge.index] or {}
 				occupancy[best.edge.index] = list
 				table.insert(list, a)
 				logical += 1
+			end
+			if special and agents[special] then
+				local want = searches[v.player :: Player]
+				want.at, want.id = now + Garages.matchEvery, nil
+				special = nil
 			end
 		end
 	end
@@ -2325,6 +2377,13 @@ local function adaptCap(dt: number, now: number)
 end
 
 -- Public API --------------------------------------------------------------------------------
+
+-- Let cars like this one turn up near the player from now on (specId nil: no more). looks: see TrafficLogic.looksOf.
+function TrafficService:Want(player: Player, specId: string?, looks: { number }?)
+	searches[player] = if specId and looks
+		then { specId = specId, looks = looks, at = os.clock() + 8, id = nil }
+		else nil
+end
 
 function TrafficService:GetPhase(intersectionId: string): (string, number)
 	local state = intersections[intersectionId]

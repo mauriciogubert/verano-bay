@@ -360,7 +360,7 @@ local function aiFor(unit: Unit): VehicleService.AIInput
 			local d = flat(s.pos - pos).Magnitude
 			local suspectSpeed = flat(s.vel).Magnitude
 			local response = HeatLogic.response(s.heat)
-			local direct = d <= Police.directRadius and PlayerPositions.hasSight(pos, s.pos)
+			local direct = d <= Police.directRadius and PlayerPositions.hasSight(pos, s.pos, true)
 			local onRoute = if direct then nil else routePoint(unit, pos, math.max(12, v * 0.45))
 			if onRoute then
 				aim = onRoute
@@ -990,6 +990,13 @@ onStealPrompt = function(unit: Unit, player: Player)
 	stealCruiser(unit, player)
 end
 
+-- Straight there, or by way of a safehouse's door or broken window when its walls are in between (SafeDoorService).
+local function walk(member: Member, oroot: BasePart, goal: Vector3)
+	local chased = if member.unit then member.unit.target else member.target
+	local way = service("SafeDoorService"):Guide(member.rig, oroot.Position, goal, chased)
+	member.humanoid:MoveTo(way or goal)
+end
+
 -- Officers on foot: run in while it is an arrest, keep off and shoot while it is a fight. True when standing still.
 local function closeIn(member: Member, s: Suspect, oroot: BasePart)
 	local response = HeatLogic.response(s.heat)
@@ -1005,7 +1012,7 @@ local function closeIn(member: Member, s: Suspect, oroot: BasePart)
 			return
 		end
 	end
-	member.humanoid:MoveTo(s.pos)
+	walk(member, oroot, s.pos)
 end
 
 local function updateOfficers()
@@ -1020,8 +1027,8 @@ local function updateOfficers()
 		end
 		local humanoid = member.humanoid
 		local oroot = member.rig:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if oroot == nil or humanoid.Health <= 0 then
-			continue
+		if oroot == nil or humanoid.Health <= 0 or member.rig:GetAttribute("Climbing") == true then
+			continue -- on the way through a window: SafeDoorService moves them
 		end
 		local unit = member.unit
 		if member.state == "out" and unit then
@@ -1045,7 +1052,7 @@ local function updateOfficers()
 			end
 			local seatIndex = freeSeatIndex(unit, member)
 			local door = doorPoint(unit, root, seatIndex)
-			humanoid:MoveTo(door)
+			walk(member, oroot, door)
 			if flat(door - oroot.Position).Magnitude <= Police.recallDoorRadius or now >= member.returnAt then
 				reseat(unit, member, seatIndex)
 			end
@@ -1518,7 +1525,7 @@ local function repathAll(now: number)
 			continue
 		end
 		local far = flat(s.pos - root.Position).Magnitude > Police.directRadius * 0.8
-			or not PlayerPositions.hasSight(root.Position, s.pos)
+			or not PlayerPositions.hasSight(root.Position, s.pos, true)
 		if not far then
 			continue
 		end

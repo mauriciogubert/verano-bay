@@ -8,6 +8,7 @@ export type OwnedCar = {
 	upgrades: { engine: number, brakes: number, tires: number, armor: number }, -- 0..3 each
 	impound: boolean?, -- the police have it
 	color: string?, -- hex; the paint a registered car came in
+	paid: number?, -- what buying or registering it cost (the car buyer gives part of it back)
 	mods: any?, -- Logic/CarMods; what a garage did to it (replaces the three above)
 }
 
@@ -20,7 +21,7 @@ export type SaveData = {
 	ownedWeapons: { [string]: boolean },
 	ammo: { [string]: number }, -- rounds per weapon, magazine included (schema v2)
 	bagTier: number, -- 1..3
-	inventory: { [string]: { id: string, n: number } }, -- slot address -> stack, see Logic/Inventory (schema v3)
+	inventory: { [string]: { id: string, n: number, loose: boolean? } }, -- by slot, see Logic/Inventory (schema v3)
 	cosmetics: { [string]: boolean },
 	look: { [string]: string }, -- Logic/Look
 	clothes: { [string]: boolean }, -- owned, by Wardrobe key or "#id"
