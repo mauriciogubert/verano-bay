@@ -25,6 +25,8 @@ local GRAVITY = 196.2
 local STEADY = 7 -- per second: how fast a slide is caught
 local STEADY_HANDBRAKE = 1.2 -- the handbrake lets the tail out, but not all the way round
 local SLIDE, SLIDE_BIKE, SLIDE_HANDBRAKE = 0.16, 0.35, 0.5 -- radians the tail may hang out before the nose is pulled back
+local REBOUND = 1.7 -- the dampers work harder letting the car back up, so it settles instead of bouncing
+local ROLL_FROM = { 0.45, 0.8 } -- where a tire feels ahead of its axle, in wheel radii
 local AIR_LEVEL = 3.5 -- in the air the car stays the right way up
 
 -- fly: what the pilot of an aircraft does; nil with nobody at the stick.
@@ -66,6 +68,7 @@ function Chassis.new(model: Model, spec: Vehicles.VehicleSpec): Chassis
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { model }
 	params.IgnoreWater = true
+	params.RespectCanCollide = true -- a wheel stands on what is solid, not on what is only drawn
 
 	local wheels: { Wheel } = {}
 	for i, offset in Graybox.mountOffsets(spec) do
@@ -120,6 +123,33 @@ local function approach(value: number, target: number, rate: number): number
 		return math.min(value + rate, target)
 	end
 	return math.max(value - rate, target)
+end
+
+-- The ground under one wheel: straight below the axle, and where the round front of the tire would meet it first.
+-- Returns what is below the axle (or what the tire leans on) and how far down the axle can come.
+function Chassis.ground(
+	origin: Vector3,
+	up: Vector3,
+	along: Vector3, -- the way it rolls
+	wheelRadius: number,
+	reach: number,
+	params: RaycastParams
+): (RaycastResult?, number)
+	local down = up * -reach
+	local hit = Workspace:Raycast(origin, down, params)
+	local best = if hit then hit.Distance else reach
+	for _, share in ROLL_FROM do
+		local ahead = share * wheelRadius
+		local touch = Workspace:Raycast(origin + along * ahead, down, params)
+		if touch then
+			local far = touch.Distance + VehicleMath.tireRise(ahead, wheelRadius)
+			if far < best then
+				best = far
+				hit = hit or touch
+			end
+		end
+	end
+	return hit, best
 end
 
 -- A bike balances the way its rider would: roll is steered back to upright, and in the air the nose levels out.
@@ -207,14 +237,29 @@ function Chassis.step(self: Chassis, input: Input, dt: number)
 	-- and throw the car over, so neither may do more than half of that corner's correction in one step.
 	local stiffness = math.min(s.stiffness, 0.6 * massShare / (dt * dt))
 	local damping = math.min(s.damping, 0.5 * massShare / dt)
+	local rebound = math.min(s.damping * REBOUND, 0.6 * massShare / dt)
 	local rayLength = s.restLength + spec.wheelRadius
+	-- Which way it rolls, and how far past that bumper to feel for a bump. Standing still with no pedal it does not feel.
+	local ahead = if math.abs(forwardSpeed) > 1 then math.sign(forwardSpeed) else math.sign(drive)
+	local along = cf.LookVector * (if ahead == 0 then 1 else ahead)
+	local feel = (spec.size.Z - spec.wheelbase) / 2 + VehicleMath.feeler(forwardSpeed)
+	local climb = VehicleMath.climb(spec.wheelRadius)
 	local drivenCount = 2
 	local grounded = 0
 	local maxSlip = 0
 
 	for _, wheel in self.wheels do
 		local origin = cf:PointToWorldSpace(wheel.offset)
-		local hit = Workspace:Raycast(origin, up * -rayLength, self.params)
+		local hit, distance = Chassis.ground(origin, up, along, spec.wheelRadius, rayLength, self.params)
+		if hit and not spec.tracks and ahead ~= 0 and wheel.front == (ahead > 0) then
+			-- A kerb coming up: the springs lift the nose before the bumper gets there. Only for what stands still, and
+			-- only for what the wheels can climb: anything higher is a wall.
+			local over = math.max(0, hit.Distance - climb)
+			local bump = Workspace:Raycast(origin + along * feel - up * over, up * -climb, self.params)
+			if bump and bump.Normal:Dot(up) > 0.6 and (not bump.Instance:IsA("BasePart") or bump.Instance.Anchored) then
+				distance = math.min(distance, over + bump.Distance)
+			end
+		end
 		if hit == nil then
 			wheel.grounded = false
 			wheel.compression = 0
@@ -225,10 +270,15 @@ function Chassis.step(self: Chassis, input: Input, dt: number)
 		wheel.grounded = true
 
 		-- Suspension: spring-damper along the hit normal, applied at the mount.
-		local compression = rayLength - hit.Distance
+		local compression = rayLength - distance
 		local pointVelocity = root:GetVelocityAtPosition(origin)
 		local compressionSpeed = -pointVelocity:Dot(up)
-		local load = VehicleMath.suspensionForce(compression, compressionSpeed, stiffness, damping)
+		local load = VehicleMath.suspensionForce(
+			compression,
+			compressionSpeed,
+			stiffness,
+			if compressionSpeed < 0 then rebound else damping
+		)
 		wheel.compression = compression
 		local normal = hit.Normal
 		root:ApplyImpulseAtPosition(normal * (load * dt), origin)

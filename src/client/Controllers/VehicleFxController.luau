@@ -14,6 +14,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Vehicles = require(Shared:WaitForChild("Config"):WaitForChild("Vehicles") :: ModuleScript)
 local Flight = require(Shared:WaitForChild("Logic"):WaitForChild("Flight") :: ModuleScript)
 local VehicleMath = require(Shared:WaitForChild("Logic"):WaitForChild("VehicleMath") :: ModuleScript)
+local Chassis = require(Shared:WaitForChild("Vehicles"):WaitForChild("Chassis") :: ModuleScript)
 local Graybox = require(Shared:WaitForChild("Vehicles"):WaitForChild("Graybox") :: ModuleScript)
 local CarMods = require(Shared:WaitForChild("Logic"):WaitForChild("CarMods") :: ModuleScript)
 local Wheels = require(Shared:WaitForChild("Vehicles"):WaitForChild("Wheels") :: ModuleScript)
@@ -134,6 +135,7 @@ local function attach(model: Model): CarFx?
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { model, fxFolder }
+	params.RespectCanCollide = true
 
 	local fx: CarFx = {
 		model = model,
@@ -338,8 +340,9 @@ local function update(fx: CarFx, dt: number, wheelsDue: boolean)
 				wheel.Transparency = if gone then 1 else 0
 			end
 			local origin = cf:PointToWorldSpace(fx.offsets[i] + shift)
-			local hit = Workspace:Raycast(origin, up * -rayLength, fx.params)
-			local drop = if hit then hit.Distance - spec.wheelRadius else s.restLength
+			local along = if forwardSpeed < 0 then -cf.LookVector else cf.LookVector
+			local hit, far = Chassis.ground(origin, up, along, spec.wheelRadius, rayLength, fx.params)
+			local drop = if hit then far - spec.wheelRadius else s.restLength
 			local center = origin - up * drop
 			local steer = if i <= 2 then CFrame.Angles(0, -math.rad(steerAngle), 0) else CFrame.identity
 			local wheelCf = CFrame.new(center) * rotation * steer * lean * CFrame.Angles(fx.spin, 0, 0)

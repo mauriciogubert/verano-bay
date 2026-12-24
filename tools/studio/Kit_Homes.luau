@@ -322,12 +322,20 @@ local function tube(K, pts, rs, n, cap)
 	K:loft(rings, { K.col }, { caps = cap })
 end
 
+-- Is this colour a lawn? Lawns are not drawn: the lot is marked K.lawn and Tools.BlendGround raises the real grass there.
+local function isLawn(c)
+	local col = if type(c) == "string" then Color3.fromHex(c) else c
+	return col.G > col.R * 1.08 and col.G > col.B * 1.6
+end
+
 -- The lot: a slab with skirt whose top is one flat plane cut into coloured rectangles { x0, z0, x1, z1, colour } (later ones
 -- win, colour = false leaves a hole), so drives and paths never z-fight with the lawn.
 local function ground(K, W, D, grass, rects, o)
 	o = o or {}
 	local y, bot = o.y or 0.4, o.bottom or -6
-	K:layer(o.layer or "trim"):color(o.side or shade(grass, -0.22)):box(0, bot, 0, W, y - bot, D, { skip = "t" })
+	local lawn = isLawn(grass)
+	K.lawn = K.lawn or lawn
+	K:layer(o.layer or "trim"):color(o.side or shade(grass, -0.22)):box(0, bot, 0, W, (if lawn then y - 0.6 else y) - bot, D, { skip = "t" })
 	local xs, zs = { -W / 2, W / 2 }, { -D / 2, D / 2 }
 	for _, r in rects do
 		for _, i in { 1, 3 } do
@@ -383,7 +391,11 @@ local function ground(K, W, D, grass, rects, o)
 					end
 				end
 				local x0, x1, z0, z1 = xs[j], xs[j2 + 1], zs[i], zs[i2 + 1]
-				K:quad(V(x0, y, z0), V(x0, y, z1), V(x1, y, z1), V(x1, y, z0), col)
+				if not lawn then
+					K:quad(V(x0, y, z0), V(x0, y, z1), V(x1, y, z1), V(x1, y, z0), col)
+				elseif not isLawn(col) then -- a paved piece of its own, standing in the grass
+					K:color(col):box((x0 + x1) / 2, y - 1.4, (z0 + z1) / 2, x1 - x0, 1.4, z1 - z0)
+				end
 			end
 		end
 	end
@@ -986,7 +998,9 @@ local function circleDrive(K, x, z, R, r, drive, inner, grass0)
 		local a = (i - 0.5) / 16 * 2 * pi
 		pts[i] = { x + cos(a) * r * k, z + sin(a) * r * k }
 	end
-	polyUp(K, pts, y, inner)
+	if not isLawn(inner) then
+		polyUp(K, pts, y, inner)
+	end
 	for q = 0, 3 do
 		local sx, sz = if q == 0 or q == 3 then 1 else -1, if q < 2 then 1 else -1
 		local p = { { x + sx * R, z + sz * R } }
@@ -994,7 +1008,7 @@ local function circleDrive(K, x, z, R, r, drive, inner, grass0)
 			local a = q * pi / 2 + (i - 0.5) / 16 * 2 * pi
 			table.insert(p, { x + cos(a) * R * k, z + sin(a) * R * k })
 		end
-		for i = 2, 4 do
+		for i = 2, if isLawn(grass0) then 1 else 4 do
 			polyUp(K, { p[1], p[i], p[i + 1] }, y, grass0)
 		end
 	end

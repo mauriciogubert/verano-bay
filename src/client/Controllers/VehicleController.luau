@@ -638,6 +638,12 @@ local function watchCharacter(character: Model)
 	check()
 end
 
+-- The mouse moved this many pixels: the view turns by it once, on the next frame.
+function VehicleController:TurnView(pixels: Vector2)
+	local moved = mouseMoved + pixels
+	mouseMoved = if moved.Magnitude > MOUSE_MOST then moved.Unit * MOUSE_MOST else moved
+end
+
 function VehicleController:Init()
 	-- The mouse turns the view on its own, with no button held.
 	for _, binding in actions.drag:GetChildren() do
@@ -651,8 +657,7 @@ function VehicleController:Init()
 			and input.UserInputType == Enum.UserInputType.MouseMovement
 			and UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
 		then
-			local moved = mouseMoved + Vector2.new(input.Delta.X, input.Delta.Y)
-			mouseMoved = if moved.Magnitude > MOUSE_MOST then moved.Unit * MOUSE_MOST else moved
+			VehicleController:TurnView(Vector2.new(input.Delta.X, input.Delta.Y))
 		end
 	end)
 	driving.Enabled = false

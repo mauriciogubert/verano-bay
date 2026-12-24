@@ -824,6 +824,17 @@ add({
 })
 Vehicles.Juggernaut.tracks = true
 
+-- Everything with wheels rides on soft springs with long travel. The springs give more and are longer by just as much, so
+-- every car still stands as high as it did.
+local SOFTER = 0.68
+for _, spec in Vehicles do
+	local spring = spec.suspension
+	local sag = spec.mass * 196.2 / 4 / spring.stiffness
+	spring.stiffness *= SOFTER
+	spring.restLength += sag / SOFTER - sag
+	spring.damping *= 0.95
+end
+
 -- Aircraft. size is the fuselage alone; top speed is in level flight. Nothing here is sold: they stand at Pelican Field,
 -- on a few roofs and at Fort Gannet (Tools.BuildAircraft), and whoever climbs in flies.
 type NewCraft = {

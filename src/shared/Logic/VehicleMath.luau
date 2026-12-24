@@ -37,6 +37,24 @@ function VehicleMath.suspensionForce(
 	return math.max(0, stiffness * compression + damping * compressionSpeed)
 end
 
+-- A wheel is round: ground that is `along` studs from the point under the axle only meets the tire once it is this much
+-- higher than the ground right under it.
+function VehicleMath.tireRise(along: number, wheelRadius: number): number
+	local a = math.min(math.abs(along), wheelRadius)
+	return wheelRadius - math.sqrt(wheelRadius * wheelRadius - a * a)
+end
+
+-- How high a kerb or a bump a car can climb: about as high as its wheels are.
+VehicleMath.CLIMB = 1.45 -- wheel radii
+function VehicleMath.climb(wheelRadius: number): number
+	return wheelRadius * VehicleMath.CLIMB
+end
+
+-- How far past the bumper the front springs feel for the next bump, in studs: far enough to be up when it comes.
+function VehicleMath.feeler(speed: number): number
+	return math.clamp(math.abs(speed) * 0.1, 0.8, 10)
+end
+
 -- Grip factor (0..1) for a slip angle in degrees: rises to 1 at 8 deg, falls linearly
 -- to 0.7 at 20 deg, then stays at 0.7.
 function VehicleMath.gripCurve(slipDeg: number): number

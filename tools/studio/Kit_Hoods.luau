@@ -627,9 +627,20 @@ function H.back(K, w, at, o)
 	end)
 end
 
+-- Is this colour a lawn? Lawns are not drawn: the lot is marked K.lawn and Tools.BlendGround raises the real grass there.
+local function isLawn(c)
+	local col = if type(c) == "string" then Color3.fromHex(c) else c
+	return col.G > col.R * 1.08 and col.G > col.B * 1.6
+end
+
 -- The solid ground of a lot.
 function H.slab(K, w, d, c, o)
 	on(K, "trim", c or "#b9b4aa")
+	if isLawn(c or "#b9b4aa") then
+		K.lawn = true
+		K:box(0, -4, 0, w, 3.8, d, { skip = "t" })
+		return
+	end
 	K:box(0, -4, 0, w, 4.4, d, o)
 end
 
