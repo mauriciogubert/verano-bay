@@ -305,11 +305,7 @@ local function giveTools(player: Player)
 	local jailed = player:GetAttribute("Jailed") == true
 	for id, def in Config.list do
 		local wanted = not jailed
-			and (
-				if police
-					then isKit(player, id)
-					else mayUse(data, id) and Inventory.carries(data.inventory, id)
-			)
+			and (if police then isKit(player, id) else mayUse(data, id) and Inventory.carries(data.inventory, id))
 		local tool = findTool(player, id)
 		if wanted and (tool == nil or s.mags[id] == nil) then -- a new life forgets the magazines, not every Tool
 			s.mags[id] = if police then def.mag else math.min(def.mag, data.ammo[id] or 0)
