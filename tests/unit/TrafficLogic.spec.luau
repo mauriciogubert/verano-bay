@@ -47,6 +47,20 @@ local function makeTests(): { [string]: () -> () }
 		expect.eq(TrafficLogic.signalFor("AR", "NS"), "R")
 	end
 
+	tests["conflict: people and cars in the way"] = function()
+		local function c(along, side, vside, mine, reach)
+			return TrafficLogic.conflict(along, side, vside, mine, reach, 2.4)
+		end
+		expect.eq(c(40, 0, 0, 40, 5), true, "standing in the lane")
+		expect.eq(c(40, 9, 0, 40, 5), false, "standing on the pavement")
+		expect.eq(c(-3, 0, 0, 40, 5), false, "behind")
+		expect.eq(c(40, 11, -9, 30, 5), true, "walking into the lane in time to be hit")
+		expect.eq(c(40, 11, 9, 30, 5), false, "walking away")
+		expect.eq(c(12, 11, -10, 40, 6.5), true, "cutting in just ahead")
+		expect.eq(c(150, 60, -60, 60, 6.5), false, "crosses long before we get there")
+		expect.eq(c(60, 4, 12, 20, 5), false, "leaving the lane before we get there")
+	end
+
 	tests["walk signal: cross a street only while its traffic is red, early in the green"] = function()
 		-- Crossing a north-south street is safe while east-west traffic has green.
 		expect.truthy(TrafficLogic.walkAllowed("EWG", "NS", 20), "start of green")
@@ -95,10 +109,18 @@ local function makeTests(): { [string]: () -> () }
 			expect.eq(again, vehicleId, "same id, same car")
 			expect.eq(colorAgain, color, "same id, same color")
 			expect.truthy(Vehicles[vehicleId] ~= nil, `known car {vehicleId}`)
-			if vehicleId == "VeranoTransitBus" or vehicleId == "BoxVan" then
+			local paint = nil
+			for _, entry in Traffic.mix do
+				if entry.id == vehicleId then
+					paint = entry.paint
+				end
+			end
+			if paint == "spec" then
 				expect.eq(color, 0, "spec color")
+			elseif paint == "bright" then
+				expect.truthy(color > Traffic.commonColors and color <= #Traffic.colors, "bright color")
 			else
-				expect.truthy(color >= 1 and color <= #Traffic.colors, "palette color")
+				expect.truthy(color >= 1 and color <= Traffic.commonColors, "palette color")
 			end
 			counts[vehicleId] = (counts[vehicleId] or 0) + 1
 		end

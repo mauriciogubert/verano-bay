@@ -8,9 +8,9 @@
 --     When the leader leaves, the longest-standing member leads.
 --   * Passive: SetPassive(on). Turning it on needs the Criminals team, Heat 0, not
 --     standing in a robbery and 30 s since the last change; turning it off always
---     works. Any Heat or stepping into a robbery turns it off. Players below rank 3
---     join passive. While passive you can't shoot (WeaponService), players can't hurt
---     you (HealthService) and crashes don't damage your car (VehicleService).
+--     works. Any Heat or stepping into a robbery turns it off. Nobody starts
+--     passive: it is a choice on the phone. While passive you can't shoot (WeaponService), players can't hurt
+--     you (HealthService) and crashes dent your car but don't damage it (VehicleService).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -18,8 +18,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Net = require(ReplicatedStorage.Shared.Net.Net)
-local DataService = require(script.Parent.DataService)
-local ProgressionService = require(script.Parent.ProgressionService)
 local Analytics = require(script.Parent.Parent.Util.Analytics)
 local Notify = require(script.Parent.Parent.Util.Notify)
 local Zones = require(script.Parent.Parent.Util.Zones)
@@ -27,7 +25,6 @@ local Zones = require(script.Parent.Parent.Util.Zones)
 local CREW_MAX = 4
 local INVITE_SECONDS = 60
 local PASSIVE_COOLDOWN = 30
-local NEW_PLAYER_RANK = 3
 local COMBAT_LOCK = 10 -- s after hurting or being hurt by a player before passive can go on
 
 local SocialService = {}
@@ -239,23 +236,6 @@ function SocialService:Start()
 			if ((player:GetAttribute("Heat") :: number?) or 0) > 0 and player:GetAttribute("Passive") == true then
 				SocialService:SetPassive(player, false)
 				Notify.send(player, "Passive mode off: you're wanted", "heat")
-			end
-		end)
-		task.spawn(function()
-			-- New players start passive once their data (and so their rank) is in.
-			for _ = 1, 50 do
-				if DataService:GetData(player) or player.Parent ~= Players then
-					break
-				end
-				task.wait(0.2)
-			end
-			if
-				player.Parent == Players
-				and DataService:GetData(player)
-				and ProgressionService:GetRank(player) < NEW_PLAYER_RANK
-			then
-				SocialService:SetPassive(player, true, true)
-				passiveChangedAt[player] = nil -- may turn it off and on freely at first
 			end
 		end)
 	end

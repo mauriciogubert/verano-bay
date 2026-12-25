@@ -37,6 +37,24 @@ function VehicleMath.suspensionForce(
 	return math.max(0, stiffness * compression + damping * compressionSpeed)
 end
 
+-- A wheel is round: ground that is `along` studs from the point under the axle only meets the tire once it is this much
+-- higher than the ground right under it.
+function VehicleMath.tireRise(along: number, wheelRadius: number): number
+	local a = math.min(math.abs(along), wheelRadius)
+	return wheelRadius - math.sqrt(wheelRadius * wheelRadius - a * a)
+end
+
+-- How high a kerb or a bump a car can climb: about as high as its wheels are.
+VehicleMath.CLIMB = 1.45 -- wheel radii
+function VehicleMath.climb(wheelRadius: number): number
+	return wheelRadius * VehicleMath.CLIMB
+end
+
+-- How far past the bumper the front springs feel for the next bump, in studs: far enough to be up when it comes.
+function VehicleMath.feeler(speed: number): number
+	return math.clamp(math.abs(speed) * 0.1, 0.8, 10)
+end
+
 -- Grip factor (0..1) for a slip angle in degrees: rises to 1 at 8 deg, falls linearly
 -- to 0.7 at 20 deg, then stays at 0.7.
 function VehicleMath.gripCurve(slipDeg: number): number
@@ -192,6 +210,34 @@ end
 function VehicleMath.steerAngle(input: number, speed: number, maxSteer: number, topSpeed: number): number
 	local t = math.clamp(math.abs(speed) / topSpeed, 0, 1)
 	return math.clamp(input, -1, 1) * maxSteer * (1 - 0.65 * t)
+end
+
+-- The same, but never more than the tires can use: past the angle that takes all the grip a car only ploughs on or
+-- spins. sideways: what the tires can do, studs/s^2. The spare degrees let the front tires reach their peak.
+VehicleMath.STEER_SPARE_DEG = 5
+function VehicleMath.usefulSteer(angle: number, speed: number, wheelbase: number, sideways: number): number
+	local v = math.abs(speed)
+	if v < 12 then
+		return angle
+	end
+	local most = math.deg(math.atan(sideways * wheelbase / (v * v))) + VehicleMath.STEER_SPARE_DEG
+	return math.clamp(angle, -most, most)
+end
+
+-- How fast the car should turn (radians/s, positive = to the left) for this steering angle, within its grip.
+function VehicleMath.yawFor(angle: number, forwardSpeed: number, wheelbase: number, sideways: number): number
+	local yaw = -forwardSpeed * math.tan(math.rad(angle)) / wheelbase
+	local most = sideways / math.max(math.abs(forwardSpeed), 6)
+	return math.clamp(yaw, -most, most)
+end
+
+-- Extra turning (radians/s, positive = to the left) that brings the nose back to where the car is going. slide: the
+-- angle from the nose to the way it moves (radians, positive = moving to the right of the nose). Nothing below
+-- `free`: that much slide belongs to the driver.
+VehicleMath.ALIGN = 6
+function VehicleMath.alignYaw(slide: number, free: number): number
+	local over = math.clamp(math.abs(slide) - free, 0, 0.9)
+	return -math.sign(slide) * over * VehicleMath.ALIGN
 end
 
 -- Aerodynamics as accelerations (studs/s^2) for a speed in studs/s.

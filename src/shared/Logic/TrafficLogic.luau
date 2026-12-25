@@ -58,6 +58,35 @@ function TrafficLogic.idmAccel(v: number, v0: number, gap: number, dv: number, p
 	return p.accel * (free - (desired / g) ^ 2)
 end
 
+-- Is something in, or about to be in, the way? along, side: where it is from here, down the lane and across it (0 = the
+-- middle of the lane). valong, vside: its speed the same ways. mine: own speed. reach: half of both widths plus room.
+-- soonest: movement further ahead than this many seconds is a guess, so it doesn't count.
+function TrafficLogic.conflict(
+	along: number,
+	side: number,
+	vside: number,
+	mine: number,
+	reach: number,
+	soonest: number
+): boolean
+	if along <= 0 then
+		return false
+	end
+	local arrive = along / math.max(mine, 9)
+	local inLane = math.abs(side) < reach
+	if math.abs(vside) < 0.6 then
+		return inLane
+	end
+	local enter, leave = (-side - reach * math.sign(vside)) / vside, (-side + reach * math.sign(vside)) / vside
+	if leave <= 0 then
+		return false -- moving away
+	end
+	if inLane then
+		return leave > arrive - 0.7
+	end
+	return enter < soonest and enter < arrive + 0.6 and leave > arrive - 0.5
+end
+
 -- Should a car stop at the line? distance: to the stop line (negative once past it).
 -- Red: stop if not past the line. Yellow: stop only if it can stop at a comfortable
 -- deceleration. Green: go.
@@ -83,18 +112,54 @@ function TrafficLogic.lookFor(id: number): (string, number)
 		total += entry.weight
 	end
 	local pick = (h % 10007) / 10007 * total
-	local chosen = Traffic.mix[#Traffic.mix].id
+	local chosen = Traffic.mix[#Traffic.mix]
 	for _, entry in Traffic.mix do
 		if pick < entry.weight then
-			chosen = entry.id
+			chosen = entry
 			break
 		end
 		pick -= entry.weight
 	end
-	if chosen == "VeranoTransitBus" or chosen == "BoxVan" then
-		return chosen, 0
+	local roll, common = math.floor(h / 10007), Traffic.commonColors
+	if chosen.paint == "spec" then
+		return chosen.id, 0
+	elseif chosen.paint == "bright" then
+		return chosen.id, common + roll % (#Traffic.colors - common) + 1
 	end
-	return chosen, (math.floor(h / 10007) % #Traffic.colors) + 1
+	return chosen.id, roll % common + 1
+end
+
+-- The color indexes lookFor can give a car of the mix with this paint.
+function TrafficLogic.looksOf(paint: string?): { number }
+	if paint == "spec" then
+		return { 0 }
+	end
+	local first, last = 1, Traffic.commonColors
+	if paint == "bright" then
+		first, last = Traffic.commonColors + 1, #Traffic.colors
+	end
+	local list = {}
+	for i = first, last do
+		table.insert(list, i)
+	end
+	return list
+end
+
+-- Up to `most` traffic ids that look like this, searched upward from `from`. The look follows from the id, so a certain
+-- car in a certain color is a matter of the right id.
+function TrafficLogic.idsFor(specId: string, looks: { number }, from: number, most: number): { number }
+	local ids = {}
+	for i = 0, 65534 do
+		local id = (from + i) % 65535 + 1
+		local spec, color = TrafficLogic.lookFor(id)
+		if spec == specId and table.find(looks, color) then
+			table.insert(ids, id)
+			if #ids >= most then
+				break
+			end
+		end
+	end
+	return ids
 end
 
 -- Snapshot packing: 7 bytes per car (id u16, edge u16, progress u16 as a fraction of

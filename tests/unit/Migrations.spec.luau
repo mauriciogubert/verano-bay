@@ -1,4 +1,4 @@
---!strict
+--!nonstrict
 local expect = require("./expect")
 local loadShared = require("./loadShared")
 
@@ -56,6 +56,41 @@ local function makeTests(): { [string]: () -> () }
 			local d: any = { version = 1, ammo = { P9 = 3 } }
 			Migrations.migrate(d, MigrationSteps, 2)
 			expect.deepEq(d.ammo, { P9 = 3 })
+		end,
+		["v2 -> v3 puts owned weapons on the wheel in shop order"] = function()
+			local d: any = {
+				version = 2,
+				cash = 777,
+				bagTier = 2,
+				ammo = { P9 = 3, MX = 40 },
+				ownedWeapons = { K7 = true, P9 = true, MX = true, FRAG = false },
+			}
+			local ok = Migrations.migrate(d, MigrationSteps, 3)
+			expect.eq(ok, true, "ok")
+			expect.eq(d.version, 3, "version")
+			expect.deepEq(d.inventory, {
+				w1 = { id = "P9", n = 1 },
+				w2 = { id = "MX", n = 1 },
+				w3 = { id = "K7", n = 1 },
+				back = { id = "bag2", n = 1 },
+			})
+			expect.eq(d.cash, 777, "cash untouched")
+			expect.eq(d.bagTier, 2, "bagTier untouched")
+			expect.deepEq(d.ammo, { P9 = 3, MX = 40 })
+			expect.deepEq(d.ownedWeapons, { K7 = true, P9 = true, MX = true, FRAG = false })
+		end,
+		["v1 -> v3 runs both steps, and an existing inventory stays"] = function()
+			local d: any = { version = 1, ownedWeapons = { P9 = true } }
+			expect.eq(Migrations.migrate(d, MigrationSteps, 3), true, "ok")
+			expect.eq(d.inventory.w1.id, "P9", "wheel")
+			local kept: any = { version = 2, ownedWeapons = { P9 = true }, inventory = { b4 = { id = "bar", n = 2 } } }
+			Migrations.migrate(kept, MigrationSteps, 3)
+			expect.deepEq(kept.inventory, { b4 = { id = "bar", n = 2 } })
+		end,
+		["v4 -> v5 drops ranks, XP and made-up characters"] = function()
+			local d: any = { version = 4, xp = 900, rank = 4, cash = 5, look = { Hat = "cap" }, lookDone = true }
+			expect.eq(Migrations.migrate(d, MigrationSteps, 5), true, "ok")
+			expect.deepEq(d, { version = 5, cash = 5, look = {} }, "everybody is their own avatar again")
 		end,
 	}
 end

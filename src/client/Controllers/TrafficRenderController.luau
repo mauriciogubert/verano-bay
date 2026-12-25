@@ -32,6 +32,12 @@ type Proxy = {
 	seenAt: number,
 	drawnPos: Vector3,
 	drawnLook: Vector3,
+	parked: boolean,
+	parts: { BasePart }, -- all of it, each anchored and moved by itself in one bulk call per frame
+	offsets: { CFrame },
+	owed: number, -- seconds not drawn yet (far cars are drawn less often)
+	still: boolean,
+	people: { BasePart }, -- the driver, hidden while the car is parked
 }
 
 local TrafficRenderController = {}
@@ -40,10 +46,23 @@ local graph: RoadGraph.Graph? = nil
 local proxies: { [number]: Proxy } = {}
 local folder: Folder
 local physicalIds: { [number]: boolean } = {}
+local PARKED = 255 -- the speed that means: at the kerb, nobody in it
+local PEOPLE = { "Torso", "Head", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
 local stats = { snapshots = 0, bytes = 0 }
 
 local function flat(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z)
+end
+
+-- The edge a car goes on along when it does not turn off (nil where it has a choice).
+local function onward(g: RoadGraph.Graph, node: number): RoadGraph.Edge?
+	local out = g.out[node]
+	for i = 2, #out do
+		if g.nodes[out[i].to].kind ~= "bay" and g.nodes[out[i].to].kind ~= "bus" then
+			return nil
+		end
+	end
+	return out[1]
 end
 
 local function ensureGraph(): RoadGraph.Graph?
@@ -59,18 +78,46 @@ end
 local function createProxy(id: number, edge: RoadGraph.Edge, progress: number): Proxy
 	local specId, colorIndex = TrafficLogic.lookFor(id)
 	local spec = Vehicles[specId]
-	local model = Graybox.buildProxy(spec, if colorIndex == 0 then nil else Traffic.colors[colorIndex])
+	local model = Graybox.buildProxy(spec, if colorIndex == 0 then nil else Traffic.colors[colorIndex], id)
 	model.Name = `TrafficProxy{id}`
 	local pos = RoadGraph.pointOnEdge(edge, progress)
 	local look = flat(edge.dir).Unit
 	local rideHeight = Graybox.rideHeight(spec)
 	local base = pos + Vector3.new(0, rideHeight, 0)
 	model:PivotTo(CFrame.lookAt(base, base + look)) -- placed before it is ever drawn
+	local root = model.PrimaryPart :: BasePart
+	local parts: { BasePart }, offsets: { CFrame } = {}, {}
+	local inverse = root.CFrame:Inverse()
+	for _, inst in model:GetDescendants() do
+		if inst:IsA("BasePart") then
+			table.insert(parts, inst)
+			table.insert(offsets, inverse * inst.CFrame)
+		end
+	end
+	for _, inst in model:GetDescendants() do
+		if inst:IsA("WeldConstraint") or inst:IsA("JointInstance") then
+			inst:Destroy()
+		end
+	end
+	for _, part in parts do
+		part.Anchored = true
+	end
+	local people: { BasePart } = {}
+	for _, name in PEOPLE do
+		local part = model:FindFirstChild(name)
+		if part and part:IsA("BasePart") then
+			table.insert(people, part)
+		end
+	end
 	model.Parent = folder
 	return {
 		id = id,
 		model = model,
-		root = model.PrimaryPart :: BasePart,
+		root = root,
+		parts = parts,
+		offsets = offsets,
+		owed = 0,
+		still = false,
 		rideHeight = rideHeight,
 		edge = edge,
 		progress = progress,
@@ -78,6 +125,8 @@ local function createProxy(id: number, edge: RoadGraph.Edge, progress: number): 
 		seenAt = 0,
 		drawnPos = pos,
 		drawnLook = look,
+		parked = false,
+		people = people,
 	}
 end
 
@@ -102,7 +151,14 @@ local function onSnapshot(data: buffer)
 		local proxy = p :: Proxy
 		proxy.edge = edge
 		proxy.progress = car.fraction * edge.length
-		proxy.speed = car.speed
+		local parked = car.speed == PARKED
+		proxy.speed = if parked then 0 else car.speed
+		if parked ~= proxy.parked then
+			proxy.parked = parked
+			for _, part in proxy.people do
+				part.Transparency = if parked then 1 else 0
+			end
+		end
 		proxy.seenAt = now
 	end
 end
@@ -121,8 +177,17 @@ local function refreshPhysical()
 	end
 end
 
-local function render(dt: number)
+local frame = 0
+local moved: { BasePart } = {}
+local goals: { CFrame } = {}
+
+local function render(frameTime: number)
 	local now = os.clock()
+	frame += 1
+	table.clear(moved)
+	table.clear(goals)
+	local camera = Workspace.CurrentCamera
+	local eye = if camera then camera.CFrame.Position else Vector3.zero
 	refreshPhysical()
 	for id, p in proxies do
 		-- Promoted (its physical car is here), or gone from the snapshots for 1 s.
@@ -131,26 +196,56 @@ local function render(dt: number)
 			proxies[id] = nil
 			continue
 		end
+		p.owed += frameTime
+		local far = (p.drawnPos - eye).Magnitude
+		local every = if far < 130 then 1 elseif far < 240 then 2 else 3
+		if (frame + id) % every ~= 0 then
+			continue
+		end
+		local dt = p.owed
+		p.owed = 0
 		-- Glide along the edge; carry on into the next one only where there is no
 		-- choice of way, otherwise wait at the end for the next snapshot.
 		p.progress += p.speed * dt
 		local g = graph :: RoadGraph.Graph
-		while p.progress > p.edge.length and #g.out[p.edge.to] == 1 do
+		while p.progress > p.edge.length and p.speed > 0 do
+			local next_ = onward(g, p.edge.to)
+			if next_ == nil then
+				break
+			end
 			p.progress -= p.edge.length
-			p.edge = g.out[p.edge.to][1]
+			p.edge = next_
 		end
 		p.progress = math.min(p.progress, p.edge.length)
 		local target = RoadGraph.pointOnEdge(p.edge, p.progress)
-		local look = flat(p.edge.dir).Unit
+		local look = p.edge.dir
+		if p.parked and g.out[p.edge.to][1] then
+			look = (g.out[p.edge.to][1].b - p.edge.a).Unit -- along the kerb
+		end
 		local alpha = 1 - math.exp(-dt * 12)
 		local jump = (target - p.drawnPos).Magnitude
+		if p.speed == 0 and jump < 0.02 and p.drawnLook:Dot(look) > 0.9999 then
+			if p.still then
+				continue
+			end
+			p.still = true
+		else
+			p.still = false
+		end
 		p.drawnPos = if jump > 40 then target else p.drawnPos:Lerp(target, alpha)
 		p.drawnLook = p.drawnLook:Lerp(look, 1 - math.exp(-dt * 6))
 		if p.drawnLook.Magnitude < 1e-3 then
 			p.drawnLook = look
 		end
 		local base = p.drawnPos + Vector3.new(0, p.rideHeight, 0)
-		p.root.CFrame = CFrame.lookAt(base, base + p.drawnLook.Unit)
+		local cf = CFrame.lookAt(base, base + p.drawnLook.Unit)
+		for i, part in p.parts do
+			table.insert(moved, part)
+			table.insert(goals, cf * p.offsets[i])
+		end
+	end
+	if #moved > 0 then
+		Workspace:BulkMoveTo(moved, goals, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 end
 

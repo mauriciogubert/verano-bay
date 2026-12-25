@@ -5,7 +5,7 @@
 return {
 	version = 1,
 	startingCash = 2500,
-	startingGarageSlots = 4,
+	startingGarageSlots = 12,
 	starterCarModelId = "KaitoMino",
 	starterWeapon = "P9",
 	debugGrant = 100,
@@ -19,7 +19,6 @@ return {
 		bountyShare = 0.5, -- of the suspect's bag; the rest is confiscated
 		bountyPerHeat = 250,
 		escapedMultiplier = 2, -- re-arresting a jail escapee
-		arrestXpPerHeat = 150,
 		dutyPayPerMinute = 100, -- only while someone in the server is wanted
 		strikeFine = 500,
 		recoveryShare = 0.25, -- of a dropped bag a cop picks up
@@ -37,8 +36,22 @@ return {
 		weapon = "Shop",
 		ammo = "Shop",
 		armor = "Shop",
+		item = "Shop",
 		car = "Shop",
 		bagTier = "Shop",
+		mods = "Shop",
+		repair = "Shop",
+		tracker = "Shop",
+		register = "Shop",
+		ride = "Shop",
+		tow = "Shop",
+		property = "Shop",
+		savings = "Gameplay",
+		bill = "Gameplay",
+		hustle = "Gameplay",
+		carSale = "Gameplay",
+		loot = "Gameplay",
+		scan = "Gameplay",
 		debug = "Gameplay",
 	},
 }

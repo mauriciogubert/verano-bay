@@ -14,7 +14,7 @@
 --   Map.Eastside        asphalt, low-rise blocks, the Eastside sites (Phase 3)
 --   Map.Connectors      the three roads from Downtown to Eastside, with sidewalks
 --   Map.Markings        lane lines and stop lines for every segment
---   Map.Lockup          the Verano County Lockup graybox (Phase 3)
+--   Map.Lockup          the Verano Bay Prison graybox (Phase 3)
 --   Map.RoadGraph       RoadNode parts (Model, Persistent streaming), section 7.2
 --   Map.WalkGraph       WalkNode parts (server only in practice)
 --   Map.Intersections   one Model per intersection: traffic signals + walk signals
@@ -795,7 +795,7 @@ local function buildMarkings(map: Instance)
 	marks:flush()
 end
 
--- The Verano County Lockup (graybox): a walled yard with a gate on the south side
+-- The Verano Bay Prison (graybox): a walled yard with a gate on the south side
 -- facing Eastside, and a row of 8 closed cells along the north wall.
 local function buildLockup(map: Instance)
 	local folder = Instance.new("Folder")
@@ -812,7 +812,7 @@ local function buildLockup(map: Instance)
 	local side = (s - gate) / 2
 	part(folder, "WallSW", Vector3.new(side, wallH, t), CFrame.new(c.X - s / 2 + side / 2, floor + wallH / 2, c.Z - s / 2), wallColor, Enum.Material.Concrete)
 	part(folder, "WallSE", Vector3.new(side, wallH, t), CFrame.new(c.X + s / 2 - side / 2, floor + wallH / 2, c.Z - s / 2), wallColor, Enum.Material.Concrete)
-	sign(folder, "VERANO COUNTY LOCKUP", Vector3.new(60, 6, 1), CFrame.new(c.X, floor + wallH + 4, c.Z - s / 2 - 1.5) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(40, 60, 110))
+	sign(folder, "VERANO BAY PRISON", Vector3.new(60, 6, 1), CFrame.new(c.X, floor + wallH + 4, c.Z - s / 2 - 1.5) * CFrame.Angles(0, math.pi, 0), Color3.fromRGB(40, 60, 110))
 
 	-- Cells: 14 x 14 x 12, closed on every side; the front is bars.
 	local cellW, cellD, cellH = 14, 14, 12
@@ -1229,6 +1229,12 @@ local function buildIntersections(map: Instance, walk: { NodeRec })
 
 		for _, pair in crossings[id] or {} do
 			local a, b = pair[1], pair[2]
+			-- No crosswalk over a closed street: it is a promenade there.
+			local lx, lz = (a.X + b.X) / 2 - int.x, (a.Z + b.Z) / 2 - int.z
+			local leg = if math.abs(lx) > math.abs(lz) then (if lx > 0 then 0 else 2) else (if lz > 0 then 1 else 3)
+			if int.nb[leg] == nil then
+				continue
+			end
 			local along = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
 			local crosses = if math.abs(along.X) > math.abs(along.Z) then "NS" else "EW"
 			local mid = Vector3.new((a.X + b.X) / 2, City.ROAD_TOP + 0.03, (a.Z + b.Z) / 2)
@@ -1326,6 +1332,15 @@ function GenerateGraybox.build(): { [string]: number }
 		end
 	end
 	return { parts = count, roadNodes = #road, walkNodes = #walk }
+end
+
+-- For BendCity: only the streets (markings, signals, graphs), on the straight plan.
+function GenerateGraybox.buildStreets(map: Instance)
+	buildMarkings(map)
+	local walk = GenerateGraybox.walkNodes()
+	buildGraph(map, "RoadGraph", "RoadNode", GenerateGraybox.roadNodes(), true)
+	buildGraph(map, "WalkGraph", "WalkNode", walk, false)
+	buildIntersections(map, walk)
 end
 
 return GenerateGraybox

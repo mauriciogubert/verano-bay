@@ -1,29 +1,38 @@
 --!strict
--- ShopController: the gun shop panel. ShopOpen (from the counter's prompt) shows it;
--- it closes with the X button or when the player walks away. Every button sends a
--- purchase the server checks again (distance, rank, ownership, cash).
+-- ShopController: the gun store's counter (ShopOpen from its prompt). Guns by kind, armor by body part, supplies. Every
+-- button sends a purchase that the server checks again (distance, ownership, cash).
 
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 
-local Config = require(ReplicatedStorage.Shared.Config.Weapons)
-local Net = require(ReplicatedStorage.Shared.Net.Net)
+local Shared = ReplicatedStorage.Shared
+local Art = require(Shared.Config.Art)
+local Config = require(Shared.Config.Weapons)
+local Economy = require(Shared.Config.Economy)
+local Items = require(Shared.Config.Items)
+local Inventory = require(Shared.Logic.Inventory)
+local InventoryStore = require(Shared.Util.InventoryStore)
+local Net = require(Shared.Net.Net)
+local Kit = require(script.Parent.Parent.Phone.Kit)
+local Panel = require(script.Parent.Parent.Store.Panel)
+local Counters = require(script.Parent.Parent.Store.Counters)
+local ItemInfo = require(script.Parent.Parent.Store.ItemInfo)
 
-local CLOSE_DISTANCE = 16
+local ACCENT = Color3.fromRGB(255, 158, 56)
 
 local ShopController = {}
 
 local player = Players.LocalPlayer
-local gui: ScreenGui
-local panel: Frame
-local list: ScrollingFrame
-local closeButton: TextButton
-local closeContext: InputContext
-local firstBuy: TextButton? = nil
-local openedAt: Vector3? = nil
+local chosen: { [string]: string } = {} -- tab -> card
+
+-- Armor tabs: which slots each shows.
+local GEAR = {
+	{ id = "head", name = "Helmets", item = "helmet2", slots = { "head" } },
+	{ id = "chest", name = "Vests", item = "vest4", slots = { "chest" } },
+	{ id = "limbs", name = "Arms and legs", item = "legs3", slots = { "arms", "legs" } },
+	{ id = "wear", name = "Gloves, shoes", item = "shoes3", slots = { "hands", "feet" } },
+	{ id = "face", name = "Masks", item = "mask3", slots = { "face" } },
+}
 
 local function owned(): { [string]: boolean }
 	local set = {}
@@ -36,238 +45,211 @@ local function owned(): { [string]: boolean }
 	return set
 end
 
-local function button(parent: Instance, text: string, width: number, enabled: boolean, onClick: () -> ()): TextButton
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.fromOffset(width, 30)
-	b.BackgroundColor3 = if enabled then Color3.fromRGB(46, 140, 67) else Color3.fromRGB(70, 70, 75)
-	b.AutoButtonColor = enabled
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 14
-	b.TextColor3 = Color3.new(1, 1, 1)
-	b.Text = text
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 6)
-	corner.Parent = b
-	b.Parent = parent
-	if enabled then
-		b.Activated:Connect(onClick)
-		if firstBuy == nil then
-			firstBuy = b
-		end
-	end
-	return b
+local function cash(): number
+	return (player:GetAttribute("Cash") :: number?) or 0
 end
 
-local function row(order: number): Frame
-	local f = Instance.new("Frame")
-	f.LayoutOrder = order
-	f.Size = UDim2.new(1, -8, 0, 40)
-	f.BackgroundTransparency = 1
-	local layout = Instance.new("UIListLayout")
-	layout.FillDirection = Enum.FillDirection.Horizontal
-	layout.VerticalAlignment = Enum.VerticalAlignment.Center
-	layout.Padding = UDim.new(0, 8)
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = f
-	f.Parent = list
-	return f
+local function whereIs(id: string): string
+	local at = Inventory.find(InventoryStore.model, id)
+	local kind = at and Inventory.kindOf(at)
+	return if kind == "wheel" then "Carried" elseif kind == "worn" then "Worn" else "In the stash"
 end
 
-local function nameLabel(parent: Instance, text: string)
-	local l = Instance.new("TextLabel")
-	l.Size = UDim2.fromOffset(150, 30)
-	l.BackgroundTransparency = 1
-	l.Font = Enum.Font.GothamBold
-	l.TextSize = 16
-	l.TextColor3 = Color3.new(1, 1, 1)
-	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.Text = text
-	l.Parent = parent
-end
-
-local function rebuild()
-	for _, child in list:GetChildren() do
-		if child:IsA("Frame") then
-			child:Destroy()
-		end
-	end
-	firstBuy = nil
-	local have = owned()
-	local rank = (player:GetAttribute("Rank") :: number?) or 1
-	local cash = (player:GetAttribute("Cash") :: number?) or 0
-	for i, id in Config.order do
-		local def = Config.list[id]
-		local r = row(i)
-		nameLabel(r, def.name)
-		if have[id] then
-			for _, count in Config.ammoPacks do
-				local cost = count * Config.ammoPrice
-				button(r, `+{count} ammo  ${cost}`, 130, cash >= cost, function()
-					Net.fireServer("BuyAmmo", id, count)
-				end)
-			end
-		elseif rank < def.rank then
-			button(r, `Rank {def.rank}`, 130, false, function() end)
-		else
-			button(r, `Buy  ${def.price}`, 130, cash >= def.price, function()
+local function gunDetail(id: string)
+	local def = Config.list[id]
+	local have = owned()[id] == true
+	Panel.clearDetail()
+	Panel.picture(id)
+	Panel.text(def.name, 24, nil, true)
+	ItemInfo.weapon(def)
+	if not have then
+		Panel.action(
+			if def.price == 0 then "Take it" else `Buy for {Kit.cash(def.price)}`,
+			cash() >= def.price,
+			function()
 				Net.fireServer("BuyWeapon", id)
-			end)
-		end
+			end
+		)
+		return
 	end
-	local r = row(#Config.order + 1)
-	nameLabel(r, "Armor vest")
-	local armor = (player:GetAttribute("Armor") :: number?) or 0
-	button(
-		r,
-		if armor >= Config.armorMax then "Full" else `Buy  ${Config.armorPrice}`,
-		130,
-		armor < Config.armorMax and cash >= Config.armorPrice,
-		function()
-			Net.fireServer("BuyArmor")
-		end
+	local restock = def.restock
+	local packs = if restock then restock.packs else Config.ammoPacks
+	for i = #packs, 1, -1 do
+		local count = packs[i]
+		local cost = count * (if restock then restock.price else Config.ammoPrice)
+		Panel.action(`+{count} {if restock then "more" else "rounds"}   {Kit.cash(cost)}`, cash() >= cost, function()
+			Net.fireServer("BuyAmmo", id, count)
+		end, true)
+	end
+	local tool = InventoryStore.tool(id)
+	local total = tool and tool:GetAttribute("Total")
+	Panel.text(
+		if type(total) == "number" then `You carry {total} rounds for it` else "Yours. It waits at the armory",
+		15,
+		ACCENT
 	)
 end
 
--- With a gamepad, put the selection on the first thing you can buy (or the X button).
-local function focusPanel()
-	local preferred = UserInputService.PreferredInput
-	if preferred ~= Enum.PreferredInput.Gamepad and preferred ~= Enum.PreferredInput.MicroGamepad then
-		return
-	end
-	task.spawn(function()
-		RunService.PreRender:Wait()
-		local selected = GuiService.SelectedObject
-		if panel.Visible and (selected == nil or not selected:IsDescendantOf(panel)) then
-			GuiService.SelectedObject = firstBuy or closeButton
+local function itemDetail(id: string)
+	local def = Items.list[id]
+	Panel.clearDetail()
+	Panel.picture(id)
+	Panel.text(def.name, 24, nil, true)
+	ItemInfo.item(def)
+	if def.kind == "gear" and InventoryStore.has(id) then
+		Panel.action(whereIs(id), false, function() end)
+	else
+		Panel.action(`Buy for {Kit.cash(def.price)}`, cash() >= def.price, function()
+			Net.fireServer("BuyItem", id)
+		end)
+		if def.kind == "consumable" then
+			Panel.text(`You have {Inventory.count(InventoryStore.model, id)}`, 15, ACCENT)
 		end
-	end)
-end
-
-local function close()
-	panel.Visible = false
-	closeContext.Enabled = false
-	openedAt = nil
-	local selected = GuiService.SelectedObject
-	if selected ~= nil and selected:IsDescendantOf(panel) then
-		GuiService.SelectedObject = nil
 	end
 end
 
-local function open()
-	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	openedAt = if root then root.Position else nil
-	rebuild()
-	panel.Visible = true
-	closeContext.Enabled = true
-	focusPanel()
+local function bagTier(): number
+	return if InventoryStore.has("bag3") then 3 elseif InventoryStore.has("bag2") then 2 else 1
 end
 
-local function build()
-	gui = Instance.new("ScreenGui")
-	gui.Name = "ShopPanel"
-	gui.ResetOnSpawn = false
+local function serviceDetail(id: string)
+	Panel.clearDetail()
+	if id == "repair" then
+		Panel.picture("plate")
+		Panel.text("Armor repair", 24, nil, true)
+		Panel.text("Everything you wear is made whole again: helmet, vest, arms and legs.", 16, Kit.SOFT)
+		Panel.action(`Repair for {Kit.cash(Config.armorPrice)}`, cash() >= Config.armorPrice, function()
+			Net.fireServer("BuyArmor")
+		end)
+	else
+		local tier = bagTier()
+		local price = Economy.bagTierPrices[tier + 1]
+		Panel.picture(`bag{math.min(3, tier + 1)}`)
+		Panel.text("Bigger heist bag", 24, nil, true)
+		Panel.text("Carry more loot out of every robbery.", 16, Kit.SOFT)
+		Panel.action(
+			if price then `Buy for {Kit.cash(price)}` else "You have the biggest",
+			price ~= nil and cash() >= price,
+			function()
+				Net.fireServer("BuyBagTier")
+			end
+		)
+	end
+end
 
-	panel = Instance.new("Frame")
-	panel.Name = "Panel"
-	panel.AnchorPoint = Vector2.new(0.5, 0.5)
-	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromOffset(470, 300)
-	panel.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
-	panel.BackgroundTransparency = 0.1
-	panel.Visible = false
-	panel.SelectionGroup = true
-	panel.SelectionBehaviorUp = Enum.SelectionBehavior.Stop
-	panel.SelectionBehaviorDown = Enum.SelectionBehavior.Stop
-	panel.SelectionBehaviorLeft = Enum.SelectionBehavior.Stop
-	panel.SelectionBehaviorRight = Enum.SelectionBehavior.Stop
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 10)
-	corner.Parent = panel
-	panel.Parent = gui
+local function show(tab: string, id: string)
+	chosen[tab] = id
+	if id == "repair" or id == "bag" then
+		serviceDetail(id)
+	elseif Config.list[id] then
+		gunDetail(id)
+	else
+		itemDetail(id)
+	end
+end
 
-	local title = Instance.new("TextLabel")
-	title.Position = UDim2.fromOffset(16, 8)
-	title.Size = UDim2.new(1, -60, 0, 32)
-	title.BackgroundTransparency = 1
-	title.Font = Enum.Font.GothamBlack
-	title.TextSize = 22
-	title.TextColor3 = Color3.new(1, 1, 1)
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Text = "GUN SHOP"
-	title.Parent = panel
+local function itemCard(tab: string, id: string): Panel.Card
+	local def = Items.list[id]
+	local have = def.kind == "gear" and InventoryStore.has(id)
+	return {
+		id = id,
+		name = def.name,
+		note = if have then whereIs(id) else Kit.cash(def.price),
+		noteColor = if have then ACCENT elseif cash() >= def.price then Kit.GREEN else Kit.SOFT,
+		item = id,
+		on = have,
+		tap = function()
+			show(tab, id)
+		end,
+	}
+end
 
-	local x = Instance.new("TextButton")
-	x.AnchorPoint = Vector2.new(1, 0)
-	x.Position = UDim2.new(1, -8, 0, 8)
-	x.Size = UDim2.fromOffset(32, 32)
-	x.BackgroundColor3 = Color3.fromRGB(150, 50, 45)
-	x.Font = Enum.Font.GothamBold
-	x.TextSize = 18
-	x.TextColor3 = Color3.new(1, 1, 1)
-	x.Text = "X"
-	local xc = Instance.new("UICorner")
-	xc.CornerRadius = UDim.new(0, 6)
-	xc.Parent = x
-	x.Parent = panel
-	closeButton = x
-	x.Activated:Connect(close)
-
-	list = Instance.new("ScrollingFrame")
-	list.Position = UDim2.fromOffset(12, 48)
-	list.Size = UDim2.new(1, -24, 1, -60)
-	list.BackgroundTransparency = 1
-	list.BorderSizePixel = 0
-	list.ScrollBarThickness = 6
-	list.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	list.CanvasSize = UDim2.new()
-	local layout = Instance.new("UIListLayout")
-	layout.Padding = UDim.new(0, 4)
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Parent = list
-	list.Parent = panel
-
-	gui.Parent = player:WaitForChild("PlayerGui")
-
-	-- ButtonB closes the panel; the context is only enabled while it is open.
-	closeContext = Instance.new("InputContext")
-	closeContext.Name = "ShopPanel"
-	closeContext.Priority = 900
-	closeContext.Sink = false
-	closeContext.Enabled = false
-	closeContext.Parent = player
-	local action = Instance.new("InputAction")
-	action.Name = "Close"
-	action.Type = Enum.InputActionType.Bool
-	local binding = Instance.new("InputBinding")
-	binding.KeyCode = Enum.KeyCode.ButtonB
-	binding.Parent = action
-	action.Parent = closeContext
-	action.Pressed:Connect(close)
+local function fill(tab: string)
+	local cards: { Panel.Card } = {}
+	if tab == "supplies" then
+		for _, id in Items.supplies do
+			table.insert(cards, itemCard(tab, id))
+		end
+		table.insert(cards, {
+			id = "repair",
+			name = "Armor repair",
+			note = Kit.cash(Config.armorPrice),
+			icon = Art.icons.hammer,
+			tap = function()
+				show(tab, "repair")
+			end,
+		})
+		local price = Economy.bagTierPrices[bagTier() + 1]
+		table.insert(cards, {
+			id = "bag",
+			name = "Heist bag",
+			note = if price then Kit.cash(price) else "Biggest one",
+			icon = Art.items[`bag{math.min(3, bagTier() + 1)}`],
+			tap = function()
+				show(tab, "bag")
+			end,
+		})
+	else
+		local slots
+		for _, g in GEAR do
+			if g.id == tab then
+				slots = g.slots
+			end
+		end
+		if slots then
+			for _, id in Items.gear do
+				if table.find(slots, Items.list[id].slot :: string) then
+					table.insert(cards, itemCard(tab, id))
+				end
+			end
+		else
+			local have = owned()
+			for _, id in Config.order do
+				local def = Config.list[id]
+				if def.kind == tab then
+					table.insert(
+						cards,
+						{
+							id = id,
+							name = def.name,
+							note = if have[id]
+								then whereIs(id)
+								elseif def.price == 0 then "Free"
+								else Kit.cash(def.price),
+							noteColor = if have[id] then ACCENT elseif cash() >= def.price then Kit.GREEN else Kit.SOFT,
+							item = id,
+							on = have[id],
+							tap = function()
+								show(tab, id)
+							end,
+						} :: Panel.Card
+					)
+				end
+			end
+		end
+	end
+	Panel.cards(cards)
+	show(tab, chosen[tab] or cards[1].id)
 end
 
 function ShopController:Start()
-	build()
-	Net.onClientEvent("ShopOpen", function(_kind: string)
-		open()
-	end)
-	for _, attr in { "OwnedWeapons", "Cash", "Rank", "Armor" } do
-		player:GetAttributeChangedSignal(attr):Connect(function()
-			if panel.Visible then
-				rebuild()
-				focusPanel()
-			end
-		end)
-	end
-	RunService.Heartbeat:Connect(function()
-		local at = openedAt
-		if at == nil then
-			return
+	Counters.on("GunShop", function()
+		local tabs: { Panel.Tab } = {}
+		local face: { [string]: string } = {}
+		for _, id in Config.order do
+			face[Config.list[id].kind] = face[Config.list[id].kind] or id
 		end
-		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if root == nil or (root.Position - at).Magnitude > CLOSE_DISTANCE then
-			close()
+		for _, k in Config.kinds do
+			table.insert(tabs, { id = k.id, name = k.name, item = face[k.id] })
 		end
+		for _, g in GEAR do
+			table.insert(tabs, { id = g.id, name = g.name, item = g.item })
+		end
+		table.insert(tabs, { id = "supplies", name = "Supplies", item = "medkit" })
+		Panel.open({ title = "BULLET BARN", icon = Art.icons.gun, accent = ACCENT, tabs = tabs, fill = fill })
 	end)
+	player:GetAttributeChangedSignal("OwnedWeapons"):Connect(Panel.refresh)
+	InventoryStore.changed:Connect(Panel.refresh)
 end
 
 return ShopController

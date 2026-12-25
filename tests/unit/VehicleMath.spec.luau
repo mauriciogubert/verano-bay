@@ -1,4 +1,4 @@
---!strict
+--!nonstrict
 local expect = require("./expect")
 local loadShared = require("./loadShared")
 
@@ -13,6 +13,31 @@ local function makeTests(): { [string]: () -> () }
 	local Vehicles = loadShared("Config/Vehicles")
 
 	return {
+		["alignYaw pulls the nose toward the way the car moves"] = function()
+			expect.eq(VM.alignYaw(0.1, 0.16), 0, "a small slide is the driver's")
+			expect.truthy(VM.alignYaw(0.6, 0.16) < 0, "moving right of the nose: turn right")
+			expect.truthy(VM.alignYaw(-0.6, 0.16) > 0, "moving left of the nose: turn left")
+			expect.truthy(math.abs(VM.alignYaw(0.6, 0.5)) < math.abs(VM.alignYaw(0.6, 0.16)), "free")
+		end,
+		["easy handling: steering stays within the grip"] = function()
+			for id, spec in Vehicles do
+				if spec.bike or spec.air then
+					continue
+				end
+				local sideways = (spec.grip.front + spec.grip.rear) / 2 * 1.95 * 196.2
+				for _, v in { 40, 90, 150 } do
+					local angle =
+						VM.usefulSteer(VM.steerAngle(1, v, spec.maxSteer, spec.topSpeed), v, spec.wheelbase, sideways)
+					expect.truthy(angle > 3, `{id} still steers at {v}`)
+					expect.truthy(
+						math.abs(VM.yawFor(angle, v, spec.wheelbase, sideways)) * v <= sideways + 0.01,
+						`{id} within grip at {v}`
+					)
+				end
+			end
+			expect.eq(VM.usefulSteer(30, 5, 10, 70), 30, "full lock when parking")
+			expect.truthy(VM.yawFor(10, 50, 10, 70) < 0, "right is a negative turn")
+		end,
 		["suspension: spring plus damper"] = function()
 			near(VM.suspensionForce(0.5, 0, 20000, 1500), 10000, 1e-6)
 			near(VM.suspensionForce(0.5, 2, 20000, 1500), 13000, 1e-6, "compressing")
@@ -126,6 +151,9 @@ local function makeTests(): { [string]: () -> () }
 		end,
 		["every car reaches its top speed on a straight"] = function()
 			for id, spec in Vehicles do
+				if spec.air then
+					continue
+				end
 				local state = VM.newDriveState()
 				local v, t, dt = 0, 0, 1 / 60
 				while t < 60 and v < spec.topSpeed - 0.5 do

@@ -1,8 +1,7 @@
 --!strict
 -- The robbery bag (GAME_PROMPT 7.8). It lives only in the server session: robbery
 -- cash goes in, capped by bag tier, and only moves to banked cash at a safehouse
--- with Heat <= 1. Robbery XP waits in the bag too and is paid when the bag is banked
--- (ASSUMPTION, phase-3-plan 3b), so a bust loses it.
+-- with Heat <= 1.
 --
 -- Player attributes: Bag (cash in the bag), BagCap.
 
@@ -17,12 +16,11 @@ local Economy = require(ReplicatedStorage.Shared.Config.Economy)
 local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
 local HeatService = require(script.Parent.HeatService)
-local ProgressionService = require(script.Parent.ProgressionService)
 local Analytics = require(script.Parent.Parent.Util.Analytics)
 local Notify = require(script.Parent.Parent.Util.Notify)
 local Zones = require(script.Parent.Parent.Util.Zones)
 
-type Bag = { cash: number, xp: number, robberies: number }
+type Bag = { cash: number, robberies: number }
 
 local BagService = {}
 
@@ -38,7 +36,7 @@ end
 local function bagOf(player: Player): Bag
 	local b = bags[player]
 	if b == nil then
-		b = { cash = 0, xp = 0, robberies = 0 }
+		b = { cash = 0, robberies = 0 }
 		bags[player] = b
 	end
 	return b
@@ -82,15 +80,14 @@ local function publish(player: Player)
 	updateDuffel(player)
 end
 
--- Adds robbery cash (clamped to the cap; the rest is lost) and pending XP. Returns
--- the cash actually added.
-function BagService:Add(player: Player, cash: number, xp: number?, robbery: boolean?): number
+-- Adds robbery cash (clamped to the cap; the rest is lost). robbery: a new one, for the statistics. Returns the cash
+-- actually added.
+function BagService:Add(player: Player, cash: number, robbery: boolean?): number
 	local b = bagOf(player)
 	local cap = capOf(player)
 	cash = math.max(0, math.floor(cash))
 	local added = math.min(cash, cap - b.cash)
 	b.cash += added
-	b.xp += math.max(0, math.floor(xp or 0))
 	if robbery then
 		b.robberies += 1
 	end
@@ -106,11 +103,30 @@ function BagService:Peek(player: Player): number
 	return if b then b.cash else 0
 end
 
+-- Up to `most` of it goes to the account (cash machines). Returns how much.
+function BagService:PayIn(player: Player, most: number): number
+	local b = bagOf(player)
+	local n = math.min(b.cash, most)
+	if n <= 0 or not EconomyService:Grant(player, n, "bank") then
+		return 0
+	end
+	b.cash -= n
+	if b.cash <= 0 then
+		local data = DataService:GetData(player)
+		if data then
+			data.stats.robberies += b.robberies
+		end
+		bags[player] = { cash = 0, robberies = 0 }
+	end
+	publish(player)
+	return n
+end
+
 -- Empties the bag (busted: confiscated). Returns the cash it held.
 function BagService:Take(player: Player): number
 	local b = bagOf(player)
 	local cash = b.cash
-	bags[player] = { cash = 0, xp = 0, robberies = 0 }
+	bags[player] = { cash = 0, robberies = 0 }
 	publish(player)
 	return cash
 end
@@ -134,6 +150,7 @@ function BagService:Drop(player: Player, pos: Vector3)
 	pickup:SetAttribute("Cash", cash)
 	CollectionService:AddTag(pickup, "DroppedBag")
 	local prompt = Instance.new("ProximityPrompt")
+	prompt.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
 	prompt.ActionText = "Grab bag"
 	prompt.ObjectText = `${cash}`
 	prompt.HoldDuration = 1
@@ -190,7 +207,7 @@ end
 
 local function tryBank(player: Player, now: number)
 	local b = bags[player]
-	if b == nil or (b.cash <= 0 and b.xp <= 0) then
+	if b == nil or b.cash <= 0 then
 		return
 	end
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -211,20 +228,15 @@ local function tryBank(player: Player, now: number)
 	if data == nil then
 		return
 	end
-	local cash, xp, robberies = b.cash, b.xp, b.robberies
-	bags[player] = { cash = 0, xp = 0, robberies = 0 }
-	if cash > 0 then
-		EconomyService:Grant(player, cash, "bank")
-		Analytics.robbery(player, 4, nil)
-		Analytics.onboarding(player, 3)
-	end
-	if xp > 0 then
-		ProgressionService:AddXP(player, xp, "robbery")
-	end
+	local cash, robberies = b.cash, b.robberies
+	bags[player] = { cash = 0, robberies = 0 }
+	EconomyService:Grant(player, cash, "bank")
+	Analytics.robbery(player, 4, nil)
+	Analytics.onboarding(player, 3)
 	data.stats.robberies += robberies
 	publish(player)
-	print(`[Bag] {player.Name} banked ${cash} and {xp} XP`)
-	Notify.send(player, `Banked ${cash}` .. (if xp > 0 then ` (+{xp} XP)` else ""), "good")
+	print(`[Bag] {player.Name} banked ${cash}`)
+	Notify.send(player, `Banked ${cash}`, "good")
 end
 
 function BagService:Init()

@@ -8,12 +8,20 @@ local RoadSpot = {}
 
 local graph: RoadGraph.Graph? = nil
 
+local LANE = { lane = true, entry = true, stop = true }
+
+-- Not in a bay, a garage or the middle of a junction.
+local function onLane(e: RoadGraph.Edge): boolean
+	local g = graph :: RoadGraph.Graph
+	return LANE[g.nodes[e.from].kind] == true and LANE[g.nodes[e.to].kind] == true
+end
+
 -- A CFrame on the lane (at road height) within maxDistance studs of pos, or nil.
 function RoadSpot.near(pos: Vector3, maxDistance: number): CFrame?
 	if graph == nil then
 		graph = RoadGraph.fromTag("RoadNode")
 	end
-	local edge, progress, distance = RoadGraph.nearestEdge(graph :: RoadGraph.Graph, pos)
+	local edge, progress, distance = RoadGraph.nearestEdge(graph :: RoadGraph.Graph, pos, onLane)
 	if edge == nil or distance > maxDistance then
 		return nil
 	end

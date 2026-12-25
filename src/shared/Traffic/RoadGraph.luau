@@ -16,6 +16,7 @@ export type NodeRecord = {
 	lanes: number?,
 	intersection: string?,
 	approach: string?,
+	kind: string?,
 }
 
 export type Node = {
@@ -25,7 +26,8 @@ export type Node = {
 	speedLimit: number,
 	lanes: number,
 	intersection: string, -- "" when not at an intersection
-	approach: string?, -- "EW" | "NS" on stop-line nodes
+	approach: string?, -- "EW" | "NS" at the lights; "STOP", "YIELD", "RAIL" or "DIAG" on other stop lines
+	kind: string, -- "lane" | "entry" | "stop" | "turn" | "bay" | "garage"
 }
 
 export type Edge = {
@@ -77,6 +79,7 @@ function RoadGraph.fromRecords(records: { NodeRecord }): Graph
 			lanes = r.lanes or 1,
 			intersection = r.intersection or "",
 			approach = r.approach,
+			kind = r.kind or "lane",
 		}
 		table.insert(graph.ids, r.id)
 	end
@@ -117,7 +120,7 @@ function RoadGraph.fromRecords(records: { NodeRecord }): Graph
 	return graph
 end
 
-function RoadGraph.fromInstances(parts: { Instance }): Graph
+local function recordsOf(parts: { Instance }): { NodeRecord }
 	local records: { NodeRecord } = {}
 	for _, inst in parts do
 		if not inst:IsA("BasePart") then
@@ -136,14 +139,52 @@ function RoadGraph.fromInstances(parts: { Instance }): Graph
 			lanes = inst:GetAttribute("Lanes") :: number?,
 			intersection = inst:GetAttribute("Intersection") :: string?,
 			approach = if type(approach) == "string" then approach else nil,
+			kind = inst:GetAttribute("Kind") :: string?,
 		})
 	end
-	return RoadGraph.fromRecords(records)
+	return records
 end
 
--- Every part with the tag, from CollectionService.
+function RoadGraph.fromInstances(parts: { Instance }): Graph
+	return RoadGraph.fromRecords(recordsOf(parts))
+end
+
+-- Adds the packed data of Shared.Traffic.LocalRoads (small streets, highways, garages, kerb bays) to the records of the
+-- four-lane streets: its own nodes, and new link lists for the nodes it joins.
+--   nodes: "id x y z speed kind approach junction links" per line; relink: "id links" per line.
+function RoadGraph.merge(records: { NodeRecord }, data: { nodes: { string }, relink: string }): { NodeRecord }
+	local links: { [number]: { number } } = {}
+	for id, list in string.gmatch(data.relink, "(%d+) ([%d,]+)") do
+		links[tonumber(id) :: number] = RoadGraph.parseLinks(list)
+	end
+	for _, r in records do
+		r.links = links[r.id] or r.links
+	end
+	for _, text in data.nodes do
+		for line in string.gmatch(text, "[^\n]+") do
+			local w = string.split(line, " ")
+			table.insert(records, {
+				id = tonumber(w[1]) :: number,
+				pos = Vector3.new(tonumber(w[2]) :: number, tonumber(w[3]) :: number, tonumber(w[4]) :: number),
+				speedLimit = tonumber(w[5]),
+				kind = w[6],
+				approach = if w[7] ~= "-" then w[7] else nil,
+				intersection = if w[8] ~= "-" then w[8] else "",
+				links = RoadGraph.parseLinks(w[9]),
+			})
+		end
+	end
+	return records
+end
+
+-- Every part with the tag, from CollectionService. The road graph also gets the roads kept as data.
 function RoadGraph.fromTag(tag: string): Graph
-	return RoadGraph.fromInstances(game:GetService("CollectionService"):GetTagged(tag))
+	local records = recordsOf(game:GetService("CollectionService"):GetTagged(tag))
+	local module = script.Parent:FindFirstChild("LocalRoads")
+	if tag == "RoadNode" and module and #records > 0 then
+		RoadGraph.merge(records, (require :: any)(module))
+	end
+	return RoadGraph.fromRecords(records)
 end
 
 function RoadGraph.pointOnEdge(edge: Edge, progress: number): Vector3

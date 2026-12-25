@@ -2,6 +2,7 @@
 -- Studio-only debug panel: shows the server's Cash attribute and a button that
 -- fires DebugAddCash, plus a fake gunshot (G key or button) for testing traffic and
 -- pedestrian reactions, and Heat buttons 0-5 (DebugSetHeat) for testing the police.
+-- Hidden until the ` key (it covers the map).
 -- Built in task.spawn because it waits for PlayerGui.
 
 local Players = game:GetService("Players")
@@ -22,11 +23,12 @@ local function buildPanel()
 
 	local frame = Instance.new("Frame")
 	frame.Name = "Panel"
-	frame.AnchorPoint = Vector2.new(0, 1)
-	frame.Position = UDim2.new(0, 12, 1, -12)
+	frame.AnchorPoint = Vector2.new(0, 0.5)
+	frame.Position = UDim2.new(0, 12, 0.5, 0)
 	frame.Size = UDim2.fromOffset(180, 142)
 	frame.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
 	frame.BackgroundTransparency = 0.2
+	frame.Visible = false
 	frame.Parent = gui
 
 	local label = Instance.new("TextLabel")
@@ -107,6 +109,16 @@ local function buildPanel()
 	binding.Parent = action
 	action.Pressed:Connect(function()
 		Net.fireServer("DebugGunshot")
+	end)
+	local toggle = Instance.new("InputAction")
+	toggle.Name = "ShowPanel"
+	toggle.Type = Enum.InputActionType.Bool
+	toggle.Parent = context
+	local toggleKey = Instance.new("InputBinding")
+	toggleKey.KeyCode = Enum.KeyCode.F4
+	toggleKey.Parent = toggle
+	toggle.Pressed:Connect(function()
+		frame.Visible = not frame.Visible
 	end)
 	context.Parent = gui
 

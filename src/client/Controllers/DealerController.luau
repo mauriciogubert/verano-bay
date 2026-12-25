@@ -1,7 +1,7 @@
 --!strict
 -- DealerController (GAME_PROMPT 7.1): the Bayview Motors panel. The server opens it
 -- (DealerOpen) from the dealer counter's prompt; Buy sends BuyCar(id) and the server
--- checks rank, cash, garage slots and distance. Closes on the X or 40 studs away.
+-- checks cash, garage slots and distance. Closes on the X or 40 studs away.
 
 local GuiService = game:GetService("GuiService")
 local HttpService = game:GetService("HttpService")
@@ -12,6 +12,8 @@ local UserInputService = game:GetService("UserInputService")
 
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Vehicles = require(ReplicatedStorage.Shared.Config.Vehicles)
+
+local Wheels = require(ReplicatedStorage.Shared.Vehicles.Wheels)
 
 local ACCENT = Color3.fromRGB(255, 140, 0)
 local PANEL = Color3.fromRGB(20, 22, 26)
@@ -47,6 +49,52 @@ local function owned(): { [string]: boolean }
 	return set
 end
 
+-- A picture of the car: its real meshes in a ViewportFrame, seen from the front corner.
+local function picture(spec: Vehicles.VehicleSpec, parent: Instance)
+	local view = Instance.new("ViewportFrame")
+	view.Name = "Picture"
+	view.Position = UDim2.fromOffset(4, 4)
+	view.Size = UDim2.fromOffset(132, 72)
+	view.BackgroundColor3 = Color3.fromRGB(52, 57, 66)
+	view.Ambient = Color3.fromRGB(170, 172, 180)
+	view.LightColor = Color3.fromRGB(255, 250, 240)
+	view.LightDirection = Vector3.new(0.6, -1, 0.7)
+	corner(view, 6)
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local skins = assets and assets:FindFirstChild("Vehicles")
+	local skin = skins and skins:FindFirstChild(spec.asset)
+	if skin then
+		local model = Instance.new("Model")
+		for _, p in skin:GetDescendants() do
+			if p:IsA("BasePart") then
+				local copy = p:Clone()
+				if copy:GetAttribute("Paint") == true then
+					copy.Color = spec.color
+				end
+				copy.Parent = model
+			end
+		end
+		local x = spec.size.X / 2 - spec.wheelInset
+		for _, sx in { -1, 1 } do
+			for _, sz in { -1, 1 } do
+				local wheel = Wheels.make(spec)
+				wheel.Anchored = true
+				wheel.CFrame = CFrame.new(sx * x, spec.wheelRadius, sz * spec.wheelbase / 2)
+				wheel.Parent = model
+			end
+		end
+		model.Parent = view
+		local camera = Instance.new("Camera")
+		camera.FieldOfView = 19
+		local far = spec.size.Z * 1.72
+		camera.CFrame =
+			CFrame.lookAt(Vector3.new(far * 0.66, far * 0.36, -far * 0.75), Vector3.new(0, spec.size.Y * 0.42, 0))
+		camera.Parent = view
+		view.CurrentCamera = camera
+	end
+	view.Parent = parent
+end
+
 local function fill()
 	for _, c in list:GetChildren() do
 		if c:IsA("Frame") then
@@ -67,13 +115,15 @@ local function fill()
 	for i, spec in specs do
 		local row = Instance.new("Frame")
 		row.LayoutOrder = i
-		row.Size = UDim2.new(1, 0, 0, 52)
+		row.Size = UDim2.new(1, -8, 0, 80)
 		row.BackgroundColor3 = ROW
 		corner(row, 6)
+		picture(spec, row)
 		local name = Instance.new("TextLabel")
 		name.BackgroundTransparency = 1
-		name.Position = UDim2.fromOffset(12, 4)
-		name.Size = UDim2.new(1, -120, 0, 24)
+		name.Position = UDim2.fromOffset(148, 16)
+		name.Size = UDim2.new(1, -258, 0, 24)
+		name.TextTruncate = Enum.TextTruncate.AtEnd
 		name.Font = Enum.Font.GothamBold
 		name.TextSize = 15
 		name.TextColor3 = Color3.new(1, 1, 1)
@@ -82,19 +132,19 @@ local function fill()
 		name.Parent = row
 		local info = Instance.new("TextLabel")
 		info.BackgroundTransparency = 1
-		info.Position = UDim2.fromOffset(12, 26)
-		info.Size = UDim2.new(1, -120, 0, 20)
+		info.Position = UDim2.fromOffset(148, 40)
+		info.Size = UDim2.new(1, -258, 0, 20)
+		info.TextTruncate = Enum.TextTruncate.AtEnd
 		info.Font = Enum.Font.Gotham
 		info.TextSize = 12
 		info.TextColor3 = Color3.fromRGB(170, 175, 185)
 		info.TextXAlignment = Enum.TextXAlignment.Left
-		info.Text =
-			string.format("%s  ·  %d mph  ·  rank %d", spec.class, math.round(spec.topSpeed * 0.626), spec.rank)
+		info.Text = string.format("%s  ·  %d mph", spec.class, math.round(spec.topSpeed * 0.626))
 		info.Parent = row
 		local buy = Instance.new("TextButton")
 		buy.AnchorPoint = Vector2.new(1, 0.5)
 		buy.Position = UDim2.new(1, -10, 0.5, 0)
-		buy.Size = UDim2.fromOffset(100, 34)
+		buy.Size = UDim2.fromOffset(92, 34)
 		buy.Font = Enum.Font.GothamBold
 		buy.TextSize = 14
 		corner(buy, 6)
@@ -107,7 +157,7 @@ local function fill()
 			if firstBuy == nil then
 				firstBuy = buy
 			end
-			buy.Text = "$" .. tostring(spec.price)
+			buy.Text = "$" .. tostring(spec.price):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
 			buy.BackgroundColor3 = ACCENT
 			buy.TextColor3 = PANEL
 			local id = spec.id
@@ -203,7 +253,7 @@ local function build()
 	layout.Parent = list
 	list.Parent = panel
 	local limit = Instance.new("UISizeConstraint")
-	limit.MaxSize = Vector2.new(420, 380)
+	limit.MaxSize = Vector2.new(560, 540)
 	limit.Parent = panel
 	panel.Size = UDim2.fromScale(0.9, 0.8)
 	panel.Parent = gui

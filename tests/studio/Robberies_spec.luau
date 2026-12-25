@@ -3,32 +3,16 @@ local expect = require("./expect")
 
 return function(Shared: Instance): { [string]: () -> () }
 	local Config = (require :: any)((Shared :: any).Config.Robberies)
-	local Hack = Config.Hack
 
 	return {
-		["hack marker is a triangle wave over [0, 1]"] = function()
-			expect.truthy(math.abs(Hack.marker(0) - 0) < 1e-6, "start")
-			expect.truthy(math.abs(Hack.marker(Hack.period / 4) - 0.5) < 1e-6, "quarter")
-			expect.truthy(math.abs(Hack.marker(Hack.period / 2) - 1) < 1e-6, "half")
-			expect.truthy(math.abs(Hack.marker(Hack.period * 3 / 4) - 0.5) < 1e-6, "three quarters")
-			expect.truthy(math.abs(Hack.marker(Hack.period * 10) - 0) < 1e-6, "wraps")
-		end,
-		["hack hit window is the zone plus the slack"] = function()
-			expect.eq(Hack.isHit(Hack.period / 4), true, "middle of the zone")
-			expect.eq(Hack.isHit(0), false, "left end")
-			expect.eq(Hack.isHit(Hack.period / 2), false, "right end")
-			-- marker 0.37 is inside the slack, 0.35 is not
-			expect.eq(Hack.isHit(0.37 * Hack.period / 2), true, "inside slack")
-			expect.eq(Hack.isHit(0.35 * Hack.period / 2), false, "outside slack")
-		end,
 		["crew split is even with the remainder to the robber"] = function()
-			local each, mine = Hack.split(1000, 3)
+			local each, mine = Config.split(1000, 3)
 			expect.eq(each, 333, "each")
 			expect.eq(mine, 334, "robber")
-			each, mine = Hack.split(500, 1)
+			each, mine = Config.split(500, 1)
 			expect.eq(each + 0, 500, "solo each")
 			expect.eq(mine, 500, "solo")
-			each, mine = Hack.split(3000, 4)
+			each, mine = Config.split(3000, 4)
 			expect.eq(each * 3 + mine, 3000, "nothing lost")
 		end,
 		["every robbery step is well formed"] = function()

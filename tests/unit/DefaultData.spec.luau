@@ -1,4 +1,4 @@
---!strict
+--!nonstrict
 local expect = require("./expect")
 local loadShared = require("./loadShared")
 
@@ -20,10 +20,12 @@ local function makeTests(): { [string]: () -> () }
 		["template has the starting values"] = function()
 			local t = DefaultData.template()
 			expect.eq(t.cash, 2500, "cash")
-			expect.eq(t.rank, 1, "rank")
-			expect.eq(t.version, 2, "version")
+			expect.eq(t.rank, nil, "no ranks, ever")
+			expect.eq(t.xp, nil, "no XP, ever")
+			expect.eq(t.version, 5, "version")
+			expect.eq(next(t.inventory), nil, "inventory empty")
 			expect.eq(t.ammo.P9, 48, "ammo.P9")
-			expect.eq(t.garageSlots, 4, "garageSlots")
+			expect.eq(t.garageSlots, 12, "garageSlots")
 			expect.eq(t.bagTier, 1, "bagTier")
 			expect.eq(t.ownedWeapons.P9, true, "ownedWeapons.P9")
 			expect.eq(next(t.ownedCars), nil, "ownedCars empty")
@@ -40,6 +42,12 @@ local function makeTests(): { [string]: () -> () }
 			expect.eq(DefaultData.initNew(t, 1700000000, "guid-1"), true, "returned")
 			expect.eq(t.createdAt, 1700000000, "createdAt")
 			expect.eq(t.ownedCars["guid-1"].modelId, "KaitoMino", "modelId")
+			expect.eq(t.inventory.w1.id, "P9", "P9 on the wheel")
+			local have = {}
+			for _, stack in t.inventory do
+				have[stack.id] = (have[stack.id] or 0) + stack.n
+			end
+			expect.deepEq(have, { P9 = 1, medkit = 1, bandage = 2, bar = 2, bag1 = 1 })
 		end,
 		["initNew leaves existing saves alone"] = function()
 			local t = DefaultData.template()

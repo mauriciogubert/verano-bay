@@ -18,9 +18,17 @@ Phase 4 (cops and robbers) is built and checked in Studio. Phases 1–4 were bui
 
 ## Last done
 
+- **2026-12-23, aircraft:** five aircraft to fly (`Logic/Flight`, `Vehicles/Aircraft`, `Util/Pilot`, `AircraftController`, `Tools.BuildAircraft`). A simulated body flew the same model at 30, 60 and 240 steps a second. 507 Studio tests pass. Nobody has flown one in the game yet.
+- **2026-12-23, music:** it plays in every building interior one can walk into, not only lobbies (`MusicController`). Not listened to yet.
+- **2026-12-23, sounds:** only guns, car engines, an occasional bird and music indoors; the rest of the sound pass and the older horn, siren, tire and crash sounds were removed at the owner's request (`DECISIONS.md`).
+- **2026-12-23, mod garages:** the room stands inside the shop building, with dimmer lamps. Driving in was seen working in a playtest. Not seen yet: driving out after turning the car in the menu (`ModShopController.straighten`), and the light level.
+- **2026-12-23 batch:** lockable safehouses with breakable windows, silver and gold garages, price tags, drive-in mod garages, searchable bodies, moving and dropping items on the wheel, and a train loop with ramps around the island.
+  - Seen working in a playtest: claiming and selling a car, the door, the lock, police coming in through a window, looting a civilian, an officer and a soldier, moving and dropping a gun on the wheel, losing stolen guns on death, and the mod garage.
+  - Not seen yet: a Rico car job, walking while pickpocketing, a full train lap, hopping on from a ramp, the level crossings and the helicopter.
+  - 483 Studio tests pass.
 - **Phase 1, cars:** VehicleMath and Chassis with a classic driver-owned network model, 9 vehicle specs, HUD, damage, smoke and fire, and the test track.
 - **Phase 2, the city:** a 6 × 6-block Downtown, a road graph and walk graph, a two-tier traffic system (150 logical plus 30 physical cars), traffic lights, pedestrians and carjacking.
-- **Phase 3, crime:** Eastside, the Lockup, progression, Heat, the robbery bag, corner-store robberies, police AI (cars, officers, helicopter, roadblocks, spikes), arrests and jail, weapons, health with a downed state, the shop and the HUD. The save schema moved to v2 (`ammo`).
+- **Phase 3, crime:** Eastside, the Lockup, Heat, the robbery bag, corner-store robberies, police AI (cars, officers, helicopter, roadblocks, spikes), arrests and jail, weapons, health with a downed state, the shop and the HUD. The save schema moved to v2 (`ammo`).
 - **Phase 4, cops and robbers:**
   - the Harborside district
   - the player police team, with stun, cuffs, bounties, strikes, a cruiser and spikes
@@ -51,7 +59,8 @@ Phase 4 (cops and robbers) is built and checked in Studio. Phases 1–4 were bui
 - The client `Loader` stops at the first controller whose `Start` throws, so one bad controller blocks every later one. Isolate each `Start`.
 - Police driving works but is rough: cars sometimes overshoot a turn and loop back.
 - Traffic: a median of 11 cars moving within 250 studs of an intersection, just under the target of 12.
-- There are no weapon or robbery sounds and no minimap tiles (no audio or art assets yet).
+- There are no minimap tiles (no art assets yet).
+- The gun, engine and lobby sounds were balanced by measurement. Listen for loop points and balance.
 - Not verified:
   - siren pull-over, honking, flee at ≤30% health, the adaptive traffic cap stepping down, and the 60 s despawn of an unseen stolen car
   - the bank drill pausing with no robber within 40 studs

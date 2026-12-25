@@ -1,6 +1,6 @@
 --!strict
 -- TeamService (GAME_PROMPT 7.5): the Criminals and Police teams.
---   * Going on duty: the PD duty desk or the SetTeam remote (phone). Needs rank 5, no
+--   * Going on duty: the PD duty desk or the SetTeam remote (phone). Needs no
 --     cop ban, room under the cap (ceil(players x 0.35)), Heat 0 and an empty bag.
 --     On duty the player gets the police kit instead of their own weapons.
 --   * Duty pay: $100 for each full minute on duty while someone in the server is wanted.
@@ -26,7 +26,6 @@ local DataService = require(script.Parent.DataService)
 local EconomyService = require(script.Parent.EconomyService)
 local HeatService = require(script.Parent.HeatService)
 local PoliceAIService = require(script.Parent.PoliceAIService)
-local ProgressionService = require(script.Parent.ProgressionService)
 local VehicleService = require(script.Parent.VehicleService)
 local WeaponService = require(script.Parent.WeaponService)
 local Analytics = require(script.Parent.Parent.Util.Analytics)
@@ -98,7 +97,6 @@ function TeamService:CanJoinWith(player: Player, policeCount: number, playerCoun
 		return false, "Still loading"
 	end
 	return PoliceLogic.canJoin(
-		ProgressionService:GetRank(player),
 		data.copBanUntil,
 		os.time(),
 		policeCount,
@@ -138,7 +136,7 @@ function TeamService:Join(player: Player): (boolean, string?)
 	WeaponService:RefreshTools(player)
 	placeAt(player, "PoliceSpawn")
 	Notify.send(player, "On duty. Cuff wanted players for bounties.", "good")
-	Analytics.count(player, "PoliceJoin", tostring(ProgressionService:GetRank(player)))
+	Analytics.count(player, "PoliceJoin")
 	print(`[Team] {player.Name} joined the police ({TeamService:PoliceCount()} on duty)`)
 	return true, nil
 end
@@ -222,6 +220,9 @@ local function deploySpikes(player: Player)
 	end
 	lastSpikes[player] = now
 	local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	if look.Magnitude < 0.01 then
+		look = Vector3.zAxis -- facing straight up or down: any flat direction will do
+	end
 	local ahead = if root.AssemblyLinearVelocity.Magnitude > 20 then -20 else 12 -- moving: drop it behind
 	local point = Vector3.new(root.Position.X, 0.25, root.Position.Z) + look.Unit * ahead
 	PoliceAIService:PlaceSpikes(point, Vector3.new(-look.Z, 0, look.X))
@@ -326,8 +327,9 @@ end
 function TeamService:Start()
 	for _, desk in CollectionService:GetTagged("PoliceStation") do
 		local prompt = Instance.new("ProximityPrompt")
+		prompt.Style = Enum.ProximityPromptStyle.Custom -- drawn by InteractController
 		prompt.ActionText = "Police duty"
-		prompt.ObjectText = "Verano PD"
+		prompt.ObjectText = (desk:GetAttribute("Label") :: string?) or "Police"
 		prompt.HoldDuration = 0.5
 		prompt.MaxActivationDistance = 10
 		prompt.RequiresLineOfSight = false

@@ -1,13 +1,13 @@
 --!strict
 -- HealthService (GAME_PROMPT 7.6): player health, armor, the downed state and respawns.
---   * 100 health; regenerates to 50 after 8 s without damage. Armor (0-50) soaks first.
+--   * Limb health (Logic/Limbs, Util/Body): each limb has its own. A broken arm or leg stops working until it is healed;
+--     head or chest at zero downs you. Limbs regenerate to half after 8 s without damage, broken ones much later.
+--     Worn armor soaks what hits its own region: head, chest, arms or legs (Logic/Armor).
 --   * Our damage never takes Humanoid.Health to 0. At 0 the player is downed instead:
---     the body goes limp (R15 Avatar Joint Upgrade rigs: the AnimationConstraints are
---     switched off and their built-in BallSocketConstraints take over; R6 and older
---     rigs: each Motor6D gets a BallSocketConstraint), the bag drops,
+--     the body goes limp (Util.Ragdoll; whatever did it may fling it), the bag drops,
 --     and after 12 s they respawn: in jail if police downed them while wanted,
 --     otherwise at St. Ines Medical Center for a $250 fee (never below $0), Heat cleared.
---   * Players.CharacterAutoLoads is off: this service calls LoadCharacter. A Humanoid
+--   * Players.CharacterAutoLoads is off: this service spawns characters, always as R6 (Util/R6Character). A Humanoid
 --     that dies some other way (the void) takes the same respawn path after 5 s.
 --   * Spawn protection: no damage for 20 s after spawning, or until the player fires.
 --   * Player vs player (Phase 4): passive players deal and take none; crew members
@@ -15,7 +15,8 @@
 --     cop gets the bounty); hitting a player cop is AttackPolice, downing one
 --     KnockdownPolice.
 --
--- Player attributes: Downed, ProtectedUntil (server time), Armor.
+-- Player attributes: Downed, ProtectedUntil (server time), and per region of armor what is
+-- left of it and its cap (Armor.ATTRIBUTE, Armor.CAP_ATTRIBUTE; the caps come from worn gear through InventoryService).
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -24,26 +25,31 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Economy = require(ReplicatedStorage.Shared.Config.Economy)
-local WeaponsConfig = require(ReplicatedStorage.Shared.Config.Weapons)
-local WeaponsLogic = require(ReplicatedStorage.Shared.Logic.Weapons)
+local Armor = require(ReplicatedStorage.Shared.Logic.Armor)
+local Net = require(ReplicatedStorage.Shared.Net.Net)
+local Limbs = require(ReplicatedStorage.Shared.Logic.Limbs)
+local Body = require(ReplicatedStorage.Shared.Util.Body)
+local Ragdoll = require(ReplicatedStorage.Shared.Util.Ragdoll)
 local ArrestService = require(script.Parent.ArrestService)
+local R6Character = require(script.Parent.Parent.Util.R6Character)
 local BagService = require(script.Parent.BagService)
 local EconomyService = require(script.Parent.EconomyService)
 local HeatService = require(script.Parent.HeatService)
 local Notify = require(script.Parent.Parent.Util.Notify)
+local WitnessService = require(script.Parent.WitnessService)
 
-local MAX_HEALTH = 100
-local REGEN_TO = 50
-local REGEN_DELAY = 8
-local REGEN_PER_SECOND = 10
 local DOWNED_SECONDS = 12
+local SPAWN_ATTEMPTS = 3
+local SPAWN_RETRY_SECONDS = 1
+local SPAWN_GIVE_UP_SECONDS = 5 -- after every attempt failed, the wait before the next round
 local DIED_SECONDS = 5
 local PROTECT_SECONDS = 20
 local HOSPITAL_FEE = Economy.hospitalFee
 
 type State = {
 	lastDamage: number,
-	armor: number,
+	armor: Armor.Pools,
+	armorCap: Armor.Pools,
 	downed: boolean,
 	policeDown: boolean, -- downed by police while wanted
 	downedBy: Player?, -- the player cop who downed them (gets the bounty)
@@ -58,7 +64,15 @@ local states: { [Player]: State } = {}
 local function stateOf(player: Player): State
 	local s = states[player]
 	if s == nil then
-		s = { lastDamage = 0, armor = 0, downed = false, policeDown = false, protectedUntil = 0, respawning = false }
+		s = {
+			lastDamage = 0,
+			armor = Armor.none(),
+			armorCap = Armor.none(),
+			downed = false,
+			policeDown = false,
+			protectedUntil = 0,
+			respawning = false,
+		}
 		states[player] = s
 	end
 	return s
@@ -71,80 +85,11 @@ end
 
 local function publish(player: Player, s: State)
 	player:SetAttribute("Downed", s.downed)
-	player:SetAttribute("Armor", s.armor)
+	for _, region in Armor.REGIONS do
+		player:SetAttribute(Armor.ATTRIBUTE[region], s.armor[region])
+		player:SetAttribute(Armor.CAP_ATTRIBUTE[region], s.armorCap[region])
+	end
 	player:SetAttribute("ProtectedUntil", s.protectedUntil)
-end
-
--- Makes the body go limp. The root joint stays, so the HumanoidRootPart rides along
--- with the torso.
-local function ragdoll(character: Model)
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if humanoid == nil or root == nil then
-		return
-	end
-	humanoid.RequiresNeck = false
-	humanoid.BreakJointsOnDeath = false
-	for _, joint in character:GetDescendants() do
-		-- Avatar Joint Upgrade rig: every joint already has a BallSocketConstraint
-		-- sibling, so switching the AnimationConstraint off is the whole ragdoll.
-		if joint:IsA("AnimationConstraint") and joint.Name ~= "Root" then
-			joint.Enabled = false
-			local socket = joint.Parent and joint.Parent:FindFirstChild(joint.Name .. "BallSocket")
-			if socket and socket:IsA("BallSocketConstraint") then
-				socket.Enabled = true
-			elseif joint.Attachment0 and joint.Attachment1 then
-				local made = Instance.new("BallSocketConstraint")
-				made.Name = joint.Name .. "BallSocket"
-				made.Attachment0 = joint.Attachment0
-				made.Attachment1 = joint.Attachment1
-				made.LimitsEnabled = true
-				made.UpperAngle = 70
-				made.Parent = joint.Parent
-			end
-			local part = joint.Parent
-			if part and part:IsA("BasePart") then
-				part.CanCollide = true
-			end
-		end
-	end
-	for _, motor in character:GetDescendants() do
-		if
-			motor:IsA("Motor6D")
-			and motor.Part0
-			and motor.Part1
-			and motor.Name ~= "RootJoint"
-			and motor.Name ~= "Root"
-		then
-			local a0 = Instance.new("Attachment")
-			a0.Name = "RagdollA0"
-			a0.CFrame = motor.C0
-			a0.Parent = motor.Part0
-			local a1 = Instance.new("Attachment")
-			a1.Name = "RagdollA1"
-			a1.CFrame = motor.C1
-			a1.Parent = motor.Part1
-			local socket = Instance.new("BallSocketConstraint")
-			socket.Name = "Ragdoll"
-			socket.Attachment0 = a0
-			socket.Attachment1 = a1
-			socket.LimitsEnabled = true
-			socket.UpperAngle = 70
-			socket.TwistLimitsEnabled = true
-			socket.TwistLowerAngle = -45
-			socket.TwistUpperAngle = 45
-			socket.Parent = motor.Part0
-			motor.Enabled = false
-			(motor.Part1 :: BasePart).CanCollide = true
-		end
-	end
-	-- The server simulates the collapse, so the client can't stand the body back up.
-	if root:CanSetNetworkOwnership() then
-		root:SetNetworkOwner(nil)
-	end
-	humanoid.PlatformStand = true
-	humanoid:ChangeState(Enum.HumanoidStateType.Physics)
-	root.AssemblyLinearVelocity += Vector3.new(0, 8, 0)
 end
 
 local function spotFor(tag: string): CFrame?
@@ -166,13 +111,23 @@ local function respawn(player: Player, where: string)
 	s.downed = false
 	s.policeDown = false
 	s.downedBy = nil
-	s.armor = 0
-	local ok, err = pcall(function()
-		player:LoadCharacter()
-	end)
+	s.armor = Armor.none()
+	-- Nothing else spawns characters (CharacterAutoLoads is off), so a failed build is tried again.
+	local ok = false
+	for attempt = 1, SPAWN_ATTEMPTS do
+		local err: any
+		ok, err = pcall(function()
+			R6Character.spawn(player) -- always R6, the player's own avatar (LookService)
+		end)
+		if ok or player.Parent ~= Players then
+			break
+		end
+		warn(`[Health] spawn failed for {player.Name} (try {attempt} of {SPAWN_ATTEMPTS}): {err}`)
+		task.wait(SPAWN_RETRY_SECONDS)
+	end
 	s.respawning = false
 	if not ok then
-		warn(`[Health] LoadCharacter failed for {player.Name}: {err}`)
+		task.delay(SPAWN_GIVE_UP_SECONDS, respawn, player, where)
 		return
 	end
 	if where == "hospital" then
@@ -191,9 +146,9 @@ local function onCharacter(player: Player, character: Model)
 	if humanoid == nil then
 		return
 	end
-	humanoid.MaxHealth = MAX_HEALTH
-	humanoid.Health = MAX_HEALTH
 	humanoid.BreakJointsOnDeath = false
+	Body.setup(character, "player")
+	humanoid.Health = humanoid.MaxHealth
 	s.downed = false
 	s.lastDamage = 0
 	s.protectedUntil = Workspace:GetServerTimeNow() + PROTECT_SECONDS
@@ -248,7 +203,7 @@ local function down(player: Player, source: string, attacker: Player?)
 		return
 	end
 	s.downed = true
-	s.armor = 0
+	s.armor = Armor.none()
 	s.policeDown = source == "police" and HeatService:GetHeat(player) > 0
 	local cop = if s.policeDown and attacker and attacker:GetAttribute("Police") == true then attacker else nil
 	s.downedBy = cop
@@ -262,12 +217,19 @@ local function down(player: Player, source: string, attacker: Player?)
 			weld:Destroy()
 		end
 	end
-	ragdoll(character)
+	Ragdoll.limp(character)
+	root.AssemblyLinearVelocity += Vector3.new(0, 8, 0)
 	if not s.policeDown then
 		BagService:Drop(player, root.Position)
 	end
 	print(`[Health] {player.Name} downed ({source}){if s.policeDown then ", jail next" else ""}`)
 	Notify.send(player, "You're down", "bad")
+	if attacker ~= nil and attacker ~= player and attacker.Parent == Players then
+		Net.fireClient("DownedFeed", attacker, player.DisplayName)
+		if attacker:GetAttribute("Police") ~= true and player:GetAttribute("Police") ~= true then
+			WitnessService:Report(attacker, "KnockdownCivilian", root.Position)
+		end
+	end
 	task.delay(DOWNED_SECONDS, function()
 		if player.Character ~= character or player.Parent ~= Players then
 			return
@@ -286,14 +248,15 @@ local function down(player: Player, source: string, attacker: Player?)
 	end)
 end
 
--- Applies damage from `source` ("gun" | "police" | ...) and returns what reached
--- health. Armor soaks first; headshot multipliers are the caller's job.
+-- Applies damage from `source` ("gun" | "police" | ...) to `limb`, or shared out by the source without one, and
+-- returns what got past the armor. Headshot multipliers are the caller's job.
 function HealthService:Damage(
 	player: Player,
 	amount: number,
 	source: string,
 	attacker: Player?,
-	_headshot: boolean?
+	_headshot: boolean?,
+	limb: string?
 ): number
 	local s = stateOf(player)
 	local humanoid = humanoidOf(player)
@@ -326,18 +289,24 @@ function HealthService:Damage(
 			HeatService:Crime(attacker, "AttackPolice", if root then root.Position else nil)
 		end
 	end
-	local toHealth, armorLeft = WeaponsLogic.applyArmor(amount, s.armor)
-	s.armor = armorLeft
+	local character = player.Character :: Model
+	local limbs = Body.of(character)
+	local toHealth, dead = 0, false
+	for name, share in if limb then { [limb] = amount } else Limbs.split(source, amount, math.random()) do
+		if source ~= "fall" then
+			share = Armor.absorb(s.armor, name, share)
+		end
+		toHealth += share
+		dead = Limbs.hit(limbs, name, share) or dead
+	end
+	Body.publish(character)
 	s.lastDamage = os.clock()
-	local after = humanoid.Health - toHealth
-	if after <= 0 then
-		humanoid.Health = 1 -- never 0 through our code: downed instead
+	player:SetAttribute("HurtAt", Workspace:GetServerTimeNow()) -- closes the inventory
+	if dead then
 		if hitCop and attacker then
 			HeatService:Crime(attacker, "KnockdownPolice", nil)
 		end
 		down(player, source, attacker)
-	else
-		humanoid.Health = after
 	end
 	publish(player, s)
 	return toHealth
@@ -346,6 +315,47 @@ end
 function HealthService:IsDowned(player: Player): boolean
 	local s = states[player]
 	return s ~= nil and s.downed
+end
+
+-- Bowls a standing player over without downing them: limp and flying for `seconds`, then back on their feet.
+function HealthService:Tumble(player: Player, velocity: Vector3, spin: number, seconds: number)
+	local s = stateOf(player)
+	local character = player.Character
+	local humanoid = humanoidOf(player)
+	if
+		character == nil
+		or humanoid == nil
+		or humanoid.Health <= 0
+		or s.downed
+		or s.respawning
+		or Ragdoll.isLimp(character)
+	then
+		return
+	end
+	player:SetAttribute("StunnedUntil", Workspace:GetServerTimeNow() + seconds)
+	Ragdoll.fling(character, velocity, spin)
+	task.delay(seconds, function()
+		if player.Character ~= character or s.downed or humanoid.Health <= 0 then
+			return
+		end
+		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if root == nil then
+			return
+		end
+		local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+		look = if look.Magnitude > 0.1 then look.Unit else Vector3.zAxis
+		local at = root.Position + Vector3.new(0, 2.5, 0)
+		Ragdoll.restore(character)
+		for _, part in character:GetDescendants() do
+			if part:IsA("BasePart") then
+				part.AssemblyLinearVelocity, part.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+			end
+		end
+		character:PivotTo(CFrame.lookAt(at, at + look))
+		if root:CanSetNetworkOwnership() then
+			root:SetNetworkOwner(player)
+		end
+	end)
 end
 
 -- Firing a weapon ends spawn protection.
@@ -357,14 +367,61 @@ function HealthService:EndProtection(player: Player)
 	end
 end
 
-function HealthService:GetArmor(player: Player): number
-	return stateOf(player).armor
+-- What is left of the armor, by region (a copy).
+function HealthService:GetArmor(player: Player): Armor.Pools
+	return table.clone(stateOf(player).armor)
 end
 
-function HealthService:SetArmor(player: Player, armor: number)
+function HealthService:IsArmorFull(player: Player): boolean
 	local s = stateOf(player)
-	s.armor = math.clamp(armor, 0, WeaponsConfig.armorMax)
+	return Armor.isFull(s.armor, s.armorCap)
+end
+
+-- What the worn gear can hold and what is in it now.
+function HealthService:SetArmor(player: Player, armor: Armor.Pools, caps: Armor.Pools)
+	local s = stateOf(player)
+	s.armorCap = table.clone(caps)
+	for _, region in Armor.REGIONS do
+		s.armor[region] = math.clamp(armor[region] or 0, 0, caps[region] or 0)
+	end
 	publish(player, s)
+end
+
+-- Gives `amount` back to every piece worn.
+function HealthService:RepairArmor(player: Player, amount: number)
+	local s = stateOf(player)
+	Armor.repair(s.armor, s.armorCap, amount)
+	publish(player, s)
+end
+
+-- Gives `amount` percent back to every limb of a living, standing player. Returns whether it could.
+function HealthService:Heal(player: Player, amount: number): boolean
+	local s = stateOf(player)
+	local humanoid = humanoidOf(player)
+	if humanoid == nil or humanoid.Health <= 0 or s.downed or s.respawning then
+		return false
+	end
+	local character = player.Character :: Model
+	Limbs.heal(Body.of(character), amount)
+	Body.publish(character)
+	return true
+end
+
+-- A bandage on one broken arm or leg. Returns whether it was broken.
+function HealthService:Bandage(player: Player, limb: string): boolean
+	local s = stateOf(player)
+	local character = player.Character
+	local humanoid = humanoidOf(player)
+	if character == nil or humanoid == nil or humanoid.Health <= 0 or s.downed or s.respawning then
+		return false
+	end
+	local done = Limbs.bandage(Body.of(character), limb)
+	Body.publish(character)
+	return done
+end
+
+function HealthService:IsUnhurt(player: Player): boolean
+	return player.Character == nil or Limbs.isFull(Body.of(player.Character :: Model))
 end
 
 function HealthService:Init()
@@ -401,12 +458,14 @@ function HealthService:Start()
 		acc = 0
 		local now = os.clock()
 		for player, s in states do
-			if s.downed or now - s.lastDamage < REGEN_DELAY then
+			local idle = now - s.lastDamage
+			if s.downed or s.respawning or idle < Limbs.REGEN_DELAY then
 				continue
 			end
+			local character = player.Character
 			local humanoid = humanoidOf(player)
-			if humanoid and humanoid.Health > 0 and humanoid.Health < REGEN_TO then
-				humanoid.Health = math.min(REGEN_TO, humanoid.Health + REGEN_PER_SECOND * step)
+			if character and humanoid and humanoid.Health > 0 and Limbs.regen(Body.of(character), step, idle) then
+				Body.publish(character)
 			end
 		end
 	end)

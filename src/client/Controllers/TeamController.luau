@@ -29,9 +29,45 @@ local function syncPrompt(prompt: Instance)
 	end
 end
 
+-- Abandoned AI cruisers carry "NonPolicePrompt": police never see the Drive prompt. The range is
+-- zeroed instead of Enabled, because the server rewrites Enabled and would undo a local value.
+local nonPoliceRange: { [ProximityPrompt]: number } = {}
+
+local function syncNonPolice(prompt: Instance)
+	if not prompt:IsA("ProximityPrompt") then
+		return
+	end
+	if isPolice() then
+		if nonPoliceRange[prompt] == nil then
+			nonPoliceRange[prompt] = prompt.MaxActivationDistance
+			prompt.MaxActivationDistance = 0
+		end
+	else
+		local range = nonPoliceRange[prompt]
+		if range ~= nil then
+			prompt.MaxActivationDistance = range
+			nonPoliceRange[prompt] = nil
+		end
+	end
+end
+
+local function restoreNonPolice(prompt: Instance)
+	if not prompt:IsA("ProximityPrompt") then
+		return
+	end
+	local range = nonPoliceRange[prompt]
+	if range ~= nil then
+		prompt.MaxActivationDistance = range
+		nonPoliceRange[prompt] = nil
+	end
+end
+
 local function syncAll()
 	for _, prompt in CollectionService:GetTagged("CuffPrompt") do
 		syncPrompt(prompt)
+	end
+	for _, prompt in CollectionService:GetTagged("NonPolicePrompt") do
+		syncNonPolice(prompt)
 	end
 	context.Enabled = isPolice()
 	touchFrame.Visible = isPolice() and UserInputService.PreferredInput == Enum.PreferredInput.Touch
@@ -97,6 +133,8 @@ function TeamController:Start()
 	gui.Parent = player:WaitForChild("PlayerGui")
 
 	CollectionService:GetInstanceAddedSignal("CuffPrompt"):Connect(syncPrompt)
+	CollectionService:GetInstanceAddedSignal("NonPolicePrompt"):Connect(syncNonPolice)
+	CollectionService:GetInstanceRemovedSignal("NonPolicePrompt"):Connect(restoreNonPolice)
 	player:GetAttributeChangedSignal("Police"):Connect(syncAll)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(syncAll)
 	syncAll()
