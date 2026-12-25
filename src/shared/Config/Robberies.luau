@@ -40,6 +40,7 @@ export type Robbery = {
 	payout: { number }, -- min, max total: of the share steps, or of a delivery another service judges
 	stepDistance: number,
 	roam: boolean?, -- the job leaves its site: robbers may go anywhere without ending it
+	ride: string?, -- map blip kind of the bikes it is reached with: a marked job leads to one first, then to the job
 	steps: { [string]: Step },
 }
 
@@ -305,6 +306,7 @@ local Robberies: { [string]: Robbery } = {
 	Train = {
 		label = "Freight train",
 		heat = "Train",
+		ride = "bike",
 		difficulty = 5,
 		cooldown = 0,
 		opensEvery = 1080,

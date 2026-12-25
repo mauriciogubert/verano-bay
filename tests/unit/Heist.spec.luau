@@ -99,6 +99,14 @@ local function makeTests(): { [string]: () -> () }
 			expect.eq(Heist.textSize(15, Heist.scale(Vector2.new(667, 317))), 14)
 			expect.truthy(Heist.textSize(20, Heist.scale(Vector2.new(1920, 1080))) > 20)
 		end,
+		["the freight train leads to a bike first, then to the train"] = function()
+			local ride = defs.Train.ride
+			expect.eq(ride, "bike")
+			expect.eq(Heist.bikeFirst(ride, false, false), true, "marked on foot or in a car")
+			expect.eq(Heist.bikeFirst(ride, true, false), false, "once on a bike")
+			expect.eq(Heist.bikeFirst(ride, false, true), false, "already robbing it")
+			expect.eq(Heist.bikeFirst(defs.Bank.ride, false, false), false, "other jobs go straight there")
+		end,
 		["the close-up sits between the head and the target"] = function()
 			local head = Vector3.new(0, 5, 8)
 			local eye, aim = Heist.closeUp(head, CFrame.new(0, 3, 0), Vector3.new(14, 10, 0.6))

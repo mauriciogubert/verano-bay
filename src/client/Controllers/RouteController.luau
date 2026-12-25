@@ -1,7 +1,9 @@
 --!strict
 -- RouteController: the way to the marked place, as a glowing blue ribbon on the road (and, through RouteStore, on the
 -- minimap and the maps app). The place is the player attribute Waypoint (a marker put on the map) or the position of
--- the job named by MarkedJob. The route follows the lanes, shortens as you go and is found again when you leave it.
+-- the job named by MarkedJob. A job with a `ride` (the freight train) leads to the nearest ramp bike first, and to the
+-- job itself once the player has been on one. The route follows the lanes, shortens as you go and is found again when
+-- you leave it.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,6 +11,9 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Art = require(ReplicatedStorage.Shared.Config.Art)
+local Robberies = require(ReplicatedStorage.Shared.Config.Robberies)
+local Vehicles = require(ReplicatedStorage.Shared.Config.Vehicles)
+local Heist = require(ReplicatedStorage.Shared.Logic.Heist)
 local Route = require(ReplicatedStorage.Shared.Logic.Route)
 local RoadGraph = require(ReplicatedStorage.Shared.Traffic.RoadGraph)
 local HudText = require(ReplicatedStorage.Shared.Util.HudText)
@@ -37,6 +42,8 @@ local pieces: { Beam } = {}
 local sign: BillboardGui
 local signText: TextLabel
 local signPart: Part
+local ridden = false -- on a bike since the job was marked
+local bike: { at: Vector3, label: string }? = nil -- the one to fetch, kept so that the route does not swing about
 
 local function build()
 	ribbon = Instance.new("Part")
@@ -100,12 +107,54 @@ local function build()
 	sign.Parent = player:WaitForChild("PlayerGui")
 end
 
+local function onBike(): boolean
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local seat = humanoid and humanoid.SeatPart
+	local model = seat and seat:FindFirstAncestorOfClass("Model")
+	local id = model and model:GetAttribute("VehicleId")
+	local spec = if type(id) == "string" then Vehicles[id] else nil
+	return spec ~= nil and spec.bike == true
+end
+
+local function nearestBlip(blips: { Instance }, kind: string): { at: Vector3, label: string }?
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root == nil then
+		return nil
+	end
+	local best: { at: Vector3, label: string }?, away = nil, math.huge
+	for _, blip in blips do
+		local at = blip:GetAttribute("Position")
+		if blip:GetAttribute("Kind") == kind and typeof(at) == "Vector3" and (at - root.Position).Magnitude < away then
+			best, away = { at = at, label = tostring(blip:GetAttribute("Label")) }, (at - root.Position).Magnitude
+		end
+	end
+	return best
+end
+
 local function goal(): (Vector3?, string)
+	RouteStore.bike, RouteStore.chasing = nil, false
 	local marked = player:GetAttribute("MarkedJob")
 	if type(marked) == "string" then
 		local folder = ReplicatedStorage:FindFirstChild("MapBlips")
-		for _, blip in if folder then folder:GetChildren() else {} do
+		local blips = if folder then folder:GetChildren() else {}
+		for _, blip in blips do
 			if blip:GetAttribute("RobberyId") == marked then
+				local def = Robberies.defs[blip:GetAttribute("RobberyKind") :: string]
+				local ride = def and def.ride
+				if ride then
+					local riding = onBike()
+					ridden = ridden or riding
+					RouteStore.chasing = riding
+					if Heist.bikeFirst(ride, ridden, player:GetAttribute("HeistSite") == marked) then
+						bike = bike or nearestBlip(blips, ride)
+						if bike then
+							RouteStore.bike = bike.at
+							return bike.at, bike.label
+						end
+					end
+				end
 				local at = blip:GetAttribute("Position")
 				return if typeof(at) == "Vector3" then at else nil, tostring(blip:GetAttribute("Label"))
 			end
@@ -247,8 +296,16 @@ local function step()
 	end
 end
 
+-- A job marked afresh, or a new life: the bike comes first again. Looked up at once, as the minimap reads it too.
+local function restart()
+	ridden, bike = false, nil
+	goal()
+end
+
 function RouteController:Start()
 	build()
+	player:GetAttributeChangedSignal("MarkedJob"):Connect(restart)
+	player.CharacterAdded:Connect(restart)
 	task.spawn(function()
 		-- The road nodes stay loaded; wait for the last of them.
 		local count = -1

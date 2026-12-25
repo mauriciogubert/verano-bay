@@ -33,6 +33,12 @@ function Heist.objectiveText(robbery: string, id: string): (string?, string?)
 	return nil, nil
 end
 
+-- Whether the way to a marked job leads to its bike first. ridden = a bike has been taken since it was marked;
+-- working = the player is already on the job.
+function Heist.bikeFirst(ride: string?, ridden: boolean, working: boolean): boolean
+	return ride ~= nil and not ridden and not working
+end
+
 -- What a robbery pays, lowest to highest. goal = the sum of everything on the site (nil when unknown).
 function Heist.reward(def: any, goal: number?): (number, number)
 	if def.payout[2] > 0 then

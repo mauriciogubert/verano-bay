@@ -479,8 +479,8 @@ local function drawMap(now: number, dt: number)
 	local cfg = if type(marked) == "string" then jobs[marked] else nil
 	local kind = "store"
 	if cfg then
-		target = cfg:GetAttribute("Position")
-		kind = (cfg:GetAttribute("Kind") :: string?) or kind
+		target = RouteStore.bike or cfg:GetAttribute("Position")
+		kind = if RouteStore.bike then "bike" else (cfg:GetAttribute("Kind") :: string?) or kind
 	end
 	jobBlip.Visible = typeof(target) == "Vector3"
 	if typeof(target) == "Vector3" then
@@ -502,7 +502,8 @@ local function drawMap(now: number, dt: number)
 		local big = icon * (if cfg then 1.25 + 0.12 * math.sin(now * 5) else 1.5)
 		jobBlip.Size = UDim2.fromOffset(big, big)
 		local dx, dz = target.X - pos.X, target.Z - pos.Z
-		if dx * dx + dz * dz < ARRIVED * ARRIVED then
+		local onTheWay = cfg ~= nil and (RouteStore.bike ~= nil or RouteStore.chasing)
+		if dx * dx + dz * dz < ARRIVED * ARRIVED and not onTheWay then
 			player:SetAttribute(if cfg then "MarkedJob" else "Waypoint", nil)
 		end
 	end
